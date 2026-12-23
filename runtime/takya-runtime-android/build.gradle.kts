@@ -45,11 +45,24 @@ publishing {
             pom {
                 name.set("Takya runtime (Android)")
                 description.set("Runtime for apps hardened by Takya: string decoder and integrity checks")
+                url.set("https://github.com/nubitio/takya")
                 licenses {
                     license {
                         name.set("Apache-2.0")
                         url.set("https://www.apache.org/licenses/LICENSE-2.0")
                     }
+                }
+                developers {
+                    developer {
+                        id.set("nubit")
+                        name.set("Nubit Labs")
+                        url.set("https://github.com/nubitio")
+                    }
+                }
+                scm {
+                    connection.set("scm:git:https://github.com/nubitio/takya.git")
+                    developerConnection.set("scm:git:ssh://git@github.com/nubitio/takya.git")
+                    url.set("https://github.com/nubitio/takya")
                 }
             }
         }
