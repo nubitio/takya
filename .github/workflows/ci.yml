@@ -90,10 +90,11 @@ jobs:
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Build the takya CLI
+        run: cargo build -p takya-cli
       - name: Build the protected sample
-        run: |
-          cargo build -p takya-cli
-          ./gradlew -p samples/sample-kotlin-compose :app:assembleRelease
+        working-directory: samples/sample-kotlin-compose
+        run: ./gradlew :app:assembleRelease
       - name: Boot an emulator and smoke-test the protected APK
         env:
           API: "34"
