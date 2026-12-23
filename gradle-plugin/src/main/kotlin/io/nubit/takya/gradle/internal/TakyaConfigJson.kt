@@ -1,0 +1,79 @@
+package io.nubit.takya.gradle.internal
+
+import java.io.File
+
+data class TakyaConfigModel(
+    val variant: String?,
+    val mapping: String?,
+    val report: String?,
+    val stringEncryptionEnabled: Boolean,
+    val includePackages: List<String>,
+    val excludePackages: List<String>,
+    val minLength: Int,
+    val seed: String?,
+    val resourceObfuscationEnabled: Boolean,
+    val resourceWhitelist: List<String>,
+    val integrityEnabled: Boolean,
+    val expectedCertSha256: String?,
+)
+
+/**
+ * Deterministic `takya-config/v1` serializer. Field order is stable so the
+ * Gradle Configuration Cache and the Rust CLI see identical bytes.
+ */
+object TakyaConfigJson {
+    const val SCHEMA: String = "takya-config/v1"
+
+    fun render(model: TakyaConfigModel): String {
+        val sb = StringBuilder()
+        sb.append("{\n")
+        sb.append("  \"schema\": ").append(quote(SCHEMA)).append(",\n")
+        sb.append("  \"variant\": ").append(nullable(model.variant)).append(",\n")
+        sb.append("  \"mapping\": ").append(nullable(model.mapping)).append(",\n")
+        sb.append("  \"report\": ").append(nullable(model.report)).append(",\n")
+        sb.append("  \"stringEncryption\": {\n")
+        sb.append("    \"enabled\": ").append(model.stringEncryptionEnabled).append(",\n")
+        sb.append("    \"includePackages\": ").append(stringArray(model.includePackages)).append(",\n")
+        sb.append("    \"excludePackages\": ").append(stringArray(model.excludePackages)).append(",\n")
+        sb.append("    \"minLength\": ").append(model.minLength).append(",\n")
+        sb.append("    \"seed\": ").append(nullable(model.seed)).append("\n")
+        sb.append("  },\n")
+        sb.append("  \"resourceObfuscation\": {\n")
+        sb.append("    \"enabled\": ").append(model.resourceObfuscationEnabled).append(",\n")
+        sb.append("    \"whitelist\": ").append(stringArray(model.resourceWhitelist)).append("\n")
+        sb.append("  },\n")
+        sb.append("  \"integrity\": {\n")
+        sb.append("    \"enabled\": ").append(model.integrityEnabled).append(",\n")
+        sb.append("    \"expectedCertSha256\": ").append(nullable(model.expectedCertSha256)).append("\n")
+        sb.append("  }\n")
+        sb.append("}\n")
+        return sb.toString()
+    }
+
+    fun write(file: File, model: TakyaConfigModel) {
+        file.parentFile?.mkdirs()
+        file.writeText(render(model))
+    }
+
+    private fun nullable(value: String?): String = if (value == null) "null" else quote(value)
+
+    private fun stringArray(values: List<String>): String =
+        values.joinToString(prefix = "[", postfix = "]") { quote(it) }
+
+    private fun quote(value: String): String {
+        val escaped =
+            buildString(value.length + 2) {
+                value.forEach { ch ->
+                    when (ch) {
+                        '\\' -> append("\\\\")
+                        '"' -> append("\\\"")
+                        '\n' -> append("\\n")
+                        '\r' -> append("\\r")
+                        '\t' -> append("\\t")
+                        else -> append(ch)
+                    }
+                }
+            }
+        return "\"$escaped\""
+    }
+}

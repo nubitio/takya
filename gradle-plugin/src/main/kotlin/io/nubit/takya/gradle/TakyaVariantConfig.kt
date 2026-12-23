@@ -1,0 +1,49 @@
+package io.nubit.takya.gradle
+
+import io.nubit.takya.gradle.specs.IntegritySpec
+import io.nubit.takya.gradle.specs.ResourceObfuscationSpec
+import io.nubit.takya.gradle.specs.SigningSpec
+import io.nubit.takya.gradle.specs.StringEncryptionSpec
+import org.gradle.api.Action
+import org.gradle.api.Named
+import org.gradle.api.model.ObjectFactory
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Nested
+import javax.inject.Inject
+
+abstract class TakyaVariantConfig @Inject constructor(
+    private val variantName: String,
+    objects: ObjectFactory,
+) : Named {
+    val enabled: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
+
+    @get:Nested
+    val stringEncryption: StringEncryptionSpec = objects.newInstance(StringEncryptionSpec::class.java)
+
+    @get:Nested
+    val resourceObfuscation: ResourceObfuscationSpec = objects.newInstance(ResourceObfuscationSpec::class.java)
+
+    @get:Nested
+    val integrity: IntegritySpec = objects.newInstance(IntegritySpec::class.java)
+
+    @get:Nested
+    val signing: SigningSpec = objects.newInstance(SigningSpec::class.java)
+
+    override fun getName(): String = variantName
+
+    fun stringEncryption(action: Action<in StringEncryptionSpec>) {
+        action.execute(stringEncryption)
+    }
+
+    fun resourceObfuscation(action: Action<in ResourceObfuscationSpec>) {
+        action.execute(resourceObfuscation)
+    }
+
+    fun integrity(action: Action<in IntegritySpec>) {
+        action.execute(integrity)
+    }
+
+    fun signing(action: Action<in SigningSpec>) {
+        action.execute(signing)
+    }
+}

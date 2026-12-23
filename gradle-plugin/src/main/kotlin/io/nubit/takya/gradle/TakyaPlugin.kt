@@ -1,0 +1,122 @@
+package io.nubit.takya.gradle
+
+import io.nubit.takya.gradle.internal.BinaryResolver
+import io.nubit.takya.gradle.internal.SigningSupport
+import io.nubit.takya.gradle.tasks.GenerateTakyaConfigTask
+import io.nubit.takya.gradle.tasks.GenerateTakyaKeepRulesTask
+import io.nubit.takya.gradle.tasks.TakyaProtectTask
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import java.io.File
+
+class TakyaPlugin : Plugin<Project> {
+    override fun apply(project: Project) {
+        val extension = project.extensions.create("takya", TakyaExtension::class.java)
+        registerStandaloneTasks(project, extension)
+        hookAndroidIfPresent(project, extension)
+    }
+
+    private fun registerStandaloneTasks(project: Project, extension: TakyaExtension) {
+        val keep =
+            project.tasks.register("generateTakyaKeepRules", GenerateTakyaKeepRulesTask::class.java) { task ->
+                task.group = "takya"
+                task.description = "Write Takya R8 -keep rules"
+                task.outputFile.set(project.layout.buildDirectory.file("takya/takya-rules.pro"))
+            }
+        val config =
+            project.tasks.register("generateTakyaConfig", GenerateTakyaConfigTask::class.java) { task ->
+                task.group = "takya"
+                task.description = "Write deterministic takya-config.json"
+                task.variantName.convention("standalone")
+                task.stringEncryptionEnabled.convention(true)
+                task.includePackages.convention(emptyList())
+                task.excludePackages.convention(emptyList())
+                task.minLength.convention(1)
+                task.resourceObfuscationEnabled.convention(false)
+                task.resourceWhitelist.convention(emptyList())
+                task.integrityEnabled.convention(false)
+                task.configFile.set(project.layout.buildDirectory.file("takya/takya-config.json"))
+            }
+        project.tasks.register("takyaProtect", TakyaProtectTask::class.java) { task ->
+            task.group = "takya"
+            task.description = "Protect a .dex, .apk or .aab with the Takya CLI"
+            task.configFile.set(config.flatMap { it.configFile })
+            task.reportFile.set(project.layout.buildDirectory.file("takya/takya-report.json"))
+            task.outputFile.convention(project.layout.buildDirectory.file("takya/protected-output"))
+            task.takyaBinary.fileProvider(
+                project.provider {
+                    val search =
+                        listOf(
+                            project.layout.buildDirectory.dir("takya/cli").get().asFile,
+                            File(project.gradle.gradleUserHomeDir, "takya/cli"),
+                        )
+                    BinaryResolver.resolve(
+                        localBinaryPath = extension.localBinaryPath.orNull?.asFile,
+                        cliVersion = extension.cliVersion.get(),
+                        searchDirectories = search,
+                        logger = project.logger,
+                    ).file
+                },
+            )
+            task.signingEnabled.convention(false)
+            task.zipalignPath.fileProvider(
+                project.provider {
+                    SigningSupport.findBuildTool(
+                        SigningSupport.resolveSdkDir(extension.sdkDirectory.orNull?.asFile),
+                        null,
+                        "zipalign",
+                    )
+                },
+            )
+            task.apksignerPath.fileProvider(
+                project.provider {
+                    SigningSupport.findBuildTool(
+                        SigningSupport.resolveSdkDir(extension.sdkDirectory.orNull?.asFile),
+                        null,
+                        "apksigner",
+                    )
+                },
+            )
+            task.jarsignerPath.fileProvider(
+                project.provider { SigningSupport.findJarsigner(null) },
+            )
+        }
+        project.afterEvaluate {
+            val variant =
+                extension.variants.findByName("release")
+                    ?: extension.variants.firstOrNull()
+            if (variant != null) {
+                config.configure { task ->
+                    task.variantName.set(variant.name)
+                    task.stringEncryptionEnabled.set(variant.stringEncryption.enabled)
+                    task.includePackages.set(variant.stringEncryption.includePackages)
+                    task.excludePackages.set(variant.stringEncryption.excludePackages)
+                    task.minLength.set(variant.stringEncryption.minLength)
+                    task.seed.set(variant.stringEncryption.seed)
+                    task.resourceObfuscationEnabled.set(variant.resourceObfuscation.enabled)
+                    task.resourceWhitelist.set(variant.resourceObfuscation.whitelist)
+                    task.integrityEnabled.set(variant.integrity.enabled)
+                    task.expectedCertSha256.set(variant.integrity.expectedCertSha256)
+                }
+            }
+        }
+        keep.configure { }
+    }
+
+    private fun hookAndroidIfPresent(project: Project, extension: TakyaExtension) {
+        val configure = {
+            try {
+                Class.forName("com.android.build.api.variant.ApplicationAndroidComponentsExtension")
+                val hook = Class.forName("io.nubit.takya.gradle.android.TakyaAndroidHook")
+                val instance = hook.getField("INSTANCE").get(null)
+                hook.getMethod("configure", Project::class.java, TakyaExtension::class.java)
+                    .invoke(instance, project, extension)
+            } catch (error: ClassNotFoundException) {
+                project.logger.info("Takya: AGP is not on the classpath; Android variant wiring skipped")
+            } catch (error: ReflectiveOperationException) {
+                throw IllegalStateException("Takya failed to configure AGP integration", error)
+            }
+        }
+        project.pluginManager.withPlugin("com.android.application") { configure() }
+    }
+}

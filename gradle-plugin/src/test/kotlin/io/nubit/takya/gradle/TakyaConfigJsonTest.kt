@@ -1,0 +1,57 @@
+package io.nubit.takya.gradle
+
+import io.nubit.takya.gradle.internal.TakyaConfigJson
+import io.nubit.takya.gradle.internal.TakyaConfigModel
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class TakyaConfigJsonTest {
+    @Test
+    fun rendersDeterministicVersionedJson() {
+        val json =
+            TakyaConfigJson.render(
+                TakyaConfigModel(
+                    variant = "release",
+                    mapping = null,
+                    report = null,
+                    stringEncryptionEnabled = true,
+                    includePackages = listOf("io.nubit.sample"),
+                    excludePackages = listOf("io.nubit.sample.legacy"),
+                    minLength = 4,
+                    seed = "74616b7961",
+                    resourceObfuscationEnabled = false,
+                    resourceWhitelist = listOf("drawable/ic_launcher*"),
+                    integrityEnabled = false,
+                    expectedCertSha256 = null,
+                ),
+            )
+        val expected =
+            """
+            {
+              "schema": "takya-config/v1",
+              "variant": "release",
+              "mapping": null,
+              "report": null,
+              "stringEncryption": {
+                "enabled": true,
+                "includePackages": ["io.nubit.sample"],
+                "excludePackages": ["io.nubit.sample.legacy"],
+                "minLength": 4,
+                "seed": "74616b7961"
+              },
+              "resourceObfuscation": {
+                "enabled": false,
+                "whitelist": ["drawable/ic_launcher*"]
+              },
+              "integrity": {
+                "enabled": false,
+                "expectedCertSha256": null
+              }
+            }
+
+            """.trimIndent()
+        assertEquals(expected, json)
+        assertTrue(json.contains("\"schema\": \"takya-config/v1\""))
+    }
+}

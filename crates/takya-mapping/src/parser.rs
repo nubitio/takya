@@ -96,8 +96,8 @@ pub fn parse_mapping(text: &str) -> Result<MappingFile> {
         if line.is_empty() {
             continue;
         }
-        if line.starts_with('#') {
-            mapping.comments.push(line.to_string());
+        if line.trim_start().starts_with('#') {
+            mapping.comments.push(line.trim().to_string());
             continue;
         }
         if !line.starts_with(' ') && !line.starts_with('\t') {
@@ -307,5 +307,30 @@ com.example.Kept -> com.example.Kept:
         assert_eq!(secret.methods[0].original_start_line, Some(10));
         assert_eq!(secret.methods[1].obfuscated_name, "c");
         assert_eq!(package_of("Lcom/example/Secret;"), "com.example");
+    }
+
+    #[test]
+    fn parse_r8_mapping_format_2_2_metadata_and_synthesized_members() {
+        let text = "\
+# compiler: R8
+# {\"id\":\"com.android.tools.r8.mapping\",\"version\":\"2.2\"}
+_COROUTINE._BOUNDARY -> a.a:
+# {\"id\":\"sourceFile\",\"fileName\":\"CoroutineDebugging.kt\"}
+    long androidx.tracing.Trace.sTraceTagApp -> a
+    5:17:kotlin.coroutines.CoroutineContext kotlin.coroutines.CoroutineContext$Element$DefaultImpls.minusKey(kotlin.coroutines.CoroutineContext$Element,kotlin.coroutines.CoroutineContext$Key):73:73 -> B
+      # {\"id\":\"com.android.tools.r8.residualsignature\",\"signature\":\"(LX0/g;LX0/h;)LX0/i;\"}
+    5:9:kotlin.coroutines.CoroutineContext kotlin.coroutines.CoroutineContext$Element$DefaultImpls.plus(kotlin.coroutines.CoroutineContext$Element,kotlin.coroutines.CoroutineContext):59 -> C
+";
+        let mapping = parse_mapping(text).unwrap();
+        assert_eq!(mapping.classes.len(), 1);
+        assert_eq!(mapping.classes[0].fields[0].obfuscated_name, "a");
+        assert_eq!(mapping.classes[0].methods.len(), 2);
+        assert_eq!(mapping.classes[0].methods[0].obfuscated_name, "B");
+        assert!(
+            mapping
+                .comments
+                .iter()
+                .any(|c| c.contains("residualsignature"))
+        );
     }
 }
