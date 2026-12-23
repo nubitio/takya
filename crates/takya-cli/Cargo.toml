@@ -1,0 +1,25 @@
+[package]
+name = "takya-cli"
+description = "Takya command-line interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "takya"
+path = "src/main.rs"
+
+[dependencies]
+takya-dex.workspace = true
+clap.workspace = true
+zip.workspace = true
+anyhow.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
