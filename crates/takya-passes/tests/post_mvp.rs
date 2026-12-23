@@ -166,6 +166,42 @@ fn native_vault_mode_sets_mode_field() {
         })
         .collect();
     assert!(names.iter().any(|n| n == "MODE"), "{names:?}");
+    assert!(names.iter().any(|n| n == "NONCE"), "{names:?}");
+    let key = vault.static_values.clone().unwrap_or_default();
+    let _ = key;
+    // Native mode must not persist the raw ChaCha20 key in fill-array-data.
+    let raw = takya_passes::derive_key(Some(b"native-seed")).unwrap();
+    let insns = vault
+        .class_data
+        .as_ref()
+        .unwrap()
+        .direct_methods
+        .iter()
+        .find(|m| {
+            parsed
+                .string_lossy(parsed.methods[m.method_idx as usize].name_idx)
+                .as_deref()
+                == Some("<clinit>")
+        })
+        .unwrap()
+        .code
+        .as_ref()
+        .unwrap()
+        .insns
+        .clone();
+    let raw_units: Vec<u16> = raw
+        .chunks(2)
+        .map(|c| u16::from(c[0]) | (u16::from(*c.get(1).unwrap_or(&0)) << 8))
+        .collect();
+    assert!(
+        !insns.windows(raw_units.len()).any(|w| w == raw_units),
+        "native vault clinit must not embed the raw key"
+    );
+    let (masked, nonce) = takya_passes::mask_native_key(&raw);
+    assert_eq!(
+        takya_passes::unmask_native_key(&masked, &nonce).unwrap(),
+        raw
+    );
 }
 
 #[test]

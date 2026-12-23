@@ -96,3 +96,5 @@ Si la app falla al arrancar con `IllegalStateException: Takya vault key is missi
 3. Revisar `takya-report.json` y probar el APK firmado.
 4. Desactivar dry-run, fijar `expectedCertSha256` de Play, repetir la prueba.
 5. Activar pases opt-in (`vaultMode = "native"`, `@TakyaFlatten`, `@TakyaEncrypt`, `stripSourceFile`) solo en el código que lo necesite.
+
+`@TakyaFlatten` reescribe métodos con `try`/`catch` y `packed-switch` / `sparse-switch`. Se omiten constructores, `fill-array-data` y frames cerca de 255 registros; el motivo queda en `warnings` de `takya-report.json`. `vaultMode = "native"` exige `libtakya_runtime_jni.so` y guarda la clave enmascarada.

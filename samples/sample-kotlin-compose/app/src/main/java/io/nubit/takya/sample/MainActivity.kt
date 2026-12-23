@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
                 "jni unavailable"
             }
         val label = ApiClient.displayLabel() + " | integrity.valid=${integrity.valid} | $native"
-        val cases = StringCases.all()
+        val cases = StringCases.all() + FlattenCases.all()
         cases.forEach { Log.i("TakyaSample", it) }
         // Whitelisted in `resourceObfuscation`, so the lookup by name must keep working.
         val identifierFound = resources.getIdentifier("app_name", "string", packageName) != 0

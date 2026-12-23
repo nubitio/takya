@@ -2,11 +2,31 @@
 
 use sha2::{Digest, Sha256};
 
+use crate::vault::unmask_vault_key;
+use crate::wipe::{wipe_bytes, wipe_key};
+
 const PAYLOAD_MAGIC: &[u8; 4] = b"TKY1";
 const NONCE_DOMAIN: &[u8] = b"takya-string-v1";
 
 /// Decrypt vault entry `index` using the 32-byte key and `TKY1` payload blob.
 pub fn decrypt_vault_entry(key: &[u8], payload: &[u8], index: i32) -> Result<String, String> {
+    decrypt_with_key_bytes(key, payload, index)
+}
+
+/// Unmask `masked_key` with `vault_nonce`, then decrypt. Wipes recovered key material.
+pub fn decrypt_masked_vault_entry(
+    masked_key: &[u8],
+    vault_nonce: &[u8],
+    payload: &[u8],
+    index: i32,
+) -> Result<String, String> {
+    let mut key = unmask_vault_key(masked_key, vault_nonce)?;
+    let result = decrypt_with_key_bytes(&key, payload, index);
+    wipe_key(&mut key);
+    result
+}
+
+fn decrypt_with_key_bytes(key: &[u8], payload: &[u8], index: i32) -> Result<String, String> {
     if key.len() != 32 {
         return Err("Takya vault key is missing".into());
     }
@@ -21,8 +41,11 @@ pub fn decrypt_vault_entry(key: &[u8], payload: &[u8], index: i32) -> Result<Str
     let mut key_bytes = [0u8; 32];
     key_bytes.copy_from_slice(key);
     let nonce = nonce_for_index(&key_bytes, id as u32);
-    let plain = chacha20_xor(&key_bytes, &nonce, ciphertext);
-    String::from_utf8(plain).map_err(|e| format!("utf-8 decrypt failed: {e}"))
+    let mut plain = chacha20_xor(&key_bytes, &nonce, ciphertext);
+    wipe_key(&mut key_bytes);
+    let text = String::from_utf8(plain.clone()).map_err(|e| format!("utf-8 decrypt failed: {e}"));
+    wipe_bytes(&mut plain);
+    text
 }
 
 fn decode_payload(blob: &[u8]) -> Result<Vec<Vec<u8>>, String> {
@@ -144,5 +167,32 @@ mod tests {
         let cipher = chacha20_xor(&key, &nonce, text.as_bytes());
         let payload = encode_payload(&[cipher]);
         assert_eq!(decrypt_vault_entry(&key, &payload, 0).unwrap(), text);
+    }
+
+    #[test]
+    fn decrypts_masked_native_key() {
+        let key = [7u8; 32];
+        let text = "native-plain";
+        let nonce = nonce_for_index(&key, 0);
+        let cipher = chacha20_xor(&key, &nonce, text.as_bytes());
+        let payload = encode_payload(&[cipher]);
+        use sha2::Digest;
+        let mut hasher = sha2::Sha256::new();
+        hasher.update(key);
+        hasher.update(b"takya-native-vault-nonce-v1");
+        let vault_nonce: [u8; 32] = hasher.finalize().into();
+        let mut mask_hasher = sha2::Sha256::new();
+        mask_hasher.update(sha2::Sha256::digest(b"takya-runtime-jni-vault-pepper-v1"));
+        mask_hasher.update(vault_nonce);
+        mask_hasher.update(b"takya-native-vault-mask-v1");
+        let mask: [u8; 32] = mask_hasher.finalize().into();
+        let mut masked = [0u8; 32];
+        for i in 0..32 {
+            masked[i] = key[i] ^ mask[i];
+        }
+        assert_eq!(
+            decrypt_masked_vault_entry(&masked, &vault_nonce, &payload, 0).unwrap(),
+            text
+        );
     }
 }

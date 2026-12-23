@@ -68,6 +68,11 @@ expect "$log" "unicode=ñandú 日本 🔐"
 expect "$log" "surrogate=8:55357"
 expect "$log" "switch=picked-second"
 expect "$log" "lambda=lambda-literal(in)"
+expect "$log" "flatten-catch=caught-div0"
+expect "$log" "flatten-catch-ok=ok-42"
+expect "$log" "flatten-packed=packed-two"
+expect "$log" "flatten-sparse=sparse-forty-two"
+expect "$log" "static=static-final-secret-takya"
 expect "$log" "identifier=true"
 expect "$log" "recomposed-0-times"
 
@@ -79,6 +84,8 @@ start takya-jni "$jni"
 log=$work/takya-jni.log
 expect "$log" "nativeAvailable=true"
 expect "$log" "ctMatch=true"
+expect "$log" "libraryTamper=false"
+expect "$log" "vault=jni-native-vault-secret"
 expect "$log" "callback TakyaIntegrityResult{valid=true"
 stop takya-jni
 

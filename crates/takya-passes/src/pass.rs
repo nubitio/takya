@@ -31,6 +31,7 @@ impl VaultMode {
 /// Shared configuration for hardening passes.
 #[derive(Debug, Clone)]
 pub struct PassConfig {
+    pub string_encryption_enabled: bool,
     pub include_packages: Vec<String>,
     pub exclude_packages: Vec<String>,
     pub min_length: usize,
@@ -47,6 +48,7 @@ pub struct PassConfig {
 impl Default for PassConfig {
     fn default() -> Self {
         Self {
+            string_encryption_enabled: true,
             include_packages: Vec::new(),
             exclude_packages: Vec::new(),
             min_length: 1,

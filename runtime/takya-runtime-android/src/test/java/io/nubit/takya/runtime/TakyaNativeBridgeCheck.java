@@ -27,6 +27,10 @@ public final class TakyaNativeBridgeCheck {
         if (maps) {
             throw new AssertionError("unexpected instrumentation artifacts in /proc/self/maps");
         }
+        boolean tamper = TakyaNativeBridge.detectLibraryTamper();
+        if (tamper) {
+            throw new AssertionError("unexpected libtakya_runtime_jni tamper signal on the host JVM");
+        }
         String digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         String mismatch = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdee";
         if (!TakyaNativeBridge.constantTimeEqualsHex(digest, digest)) {
@@ -43,11 +47,12 @@ public final class TakyaNativeBridgeCheck {
         if (!TakyaNativeBridge.constantTimeEqualsHexJava(digest, digest)) {
             throw new AssertionError("Java fallback constant-time compare failed");
         }
-        if (args.length == 3) {
-            byte[] key = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[0]));
-            byte[] payload = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[1]));
-            String expected = args[2];
-            String decoded = TakyaNativeBridge.decryptString(key, payload, 0);
+        if (args.length == 4) {
+            byte[] masked = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[0]));
+            byte[] nonce = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[1]));
+            byte[] payload = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[2]));
+            String expected = args[3];
+            String decoded = TakyaNativeBridge.decryptString(masked, nonce, payload, 0);
             if (!expected.equals(decoded)) {
                 throw new AssertionError("native decrypt mismatch: " + decoded);
             }
@@ -59,6 +64,8 @@ public final class TakyaNativeBridgeCheck {
                         + traced
                         + " suspiciousMaps="
                         + maps
+                        + " libraryTamper="
+                        + tamper
                         + " constantTimeEqualsHex=match+mismatch");
     }
 }

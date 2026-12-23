@@ -374,6 +374,7 @@ fn protect_path(
     let vault_mode = VaultMode::parse(&resolved.string_encryption.vault_mode)
         .map_err(|e| CliError::config(format!("{e}")))?;
     let pass_config = PassConfig {
+        string_encryption_enabled: resolved.string_encryption.enabled,
         include_packages: resolved.string_encryption.include_packages.clone(),
         exclude_packages: resolved.string_encryption.exclude_packages.clone(),
         min_length: resolved.string_encryption.min_length,
@@ -392,14 +393,14 @@ fn protect_path(
     }
     let archive = archive_kind(input);
     let mut clock = StageClock::start();
-    let any_pass = resolved.string_encryption.enabled
-        || resolved.resource_obfuscation.enabled
-        || resolved.integrity.enabled
+    let rewrite_dex = resolved.string_encryption.enabled
         || resolved.control_flow_flattening.enabled
         || !resolved.control_flow_flattening.methods.is_empty()
         || resolved.static_string_encryption.enabled
         || resolved.strip_source_file
         || resolved.strip_debug_info;
+    let any_pass =
+        rewrite_dex || resolved.resource_obfuscation.enabled || resolved.integrity.enabled;
     if !any_pass {
         copy_unmodified(input, output)?;
         report.notes.push(
@@ -408,7 +409,7 @@ fn protect_path(
         );
         eprintln!("note: protection passes disabled; copied input to output unchanged");
     } else if let Some(kind) = archive {
-        if resolved.string_encryption.enabled {
+        if rewrite_dex {
             protect_archive(
                 input,
                 output,
@@ -480,7 +481,7 @@ fn protect_path(
                 None,
             );
         }
-        if !resolved.string_encryption.enabled {
+        if !rewrite_dex {
             copy_unmodified(input, output)?;
         } else {
             let bytes = fs::read(input)

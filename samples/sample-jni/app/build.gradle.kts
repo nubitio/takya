@@ -62,6 +62,7 @@ takya {
                 includePackages.add("io.nubit.takya.samplejni")
                 minLength.set(4)
                 seed.set("74616b79612d6a6e69")
+                vaultMode.set("native")
             }
             resourceObfuscation {
                 enabled.set(false)

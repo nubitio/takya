@@ -38,6 +38,14 @@ impl Pass for StringEncryptionPass {
     }
 
     fn run(&self, ctx: &mut PassContext<'_>) -> Result<PassReport> {
+        if !ctx.config.string_encryption_enabled {
+            return Ok(PassReport {
+                name: "string-encryption".into(),
+                changed: false,
+                encrypted: 0,
+                excluded: 0,
+            });
+        }
         encrypt_dex(ctx)
     }
 }

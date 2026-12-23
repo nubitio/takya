@@ -6,6 +6,7 @@ use takya_dex::{ClassData, ClassDef, CodeItem, DexFile, EncodedField, EncodedMet
 
 use crate::crypto::{encode_payload, encrypt_string};
 use crate::error::{PassError, Result};
+use crate::native_vault::mask_native_key;
 
 pub const VAULT_CLASS: &str = "Lio/nubit/takya/runtime/TakyaStringVault;";
 pub const STRINGS_CLASS: &str = "Lio/nubit/takya/runtime/TakyaStrings;";
@@ -86,6 +87,7 @@ fn install_vault(
     let object_init = dex.intern_method("Ljava/lang/Object;", "<init>", "V", &[]);
     let key_field = dex.intern_field(VAULT_CLASS, "KEY", "[B");
     let payload_field = dex.intern_field(VAULT_CLASS, "PAYLOAD", "[B");
+    let nonce_field = dex.intern_field(VAULT_CLASS, "NONCE", "[B");
     let mode_field = dex.intern_field(VAULT_CLASS, "MODE", "I");
     let byte_array_type = dex.intern_type("[B") as u16;
 
@@ -94,11 +96,17 @@ fn install_vault(
             "method_ids overflow while injecting TakyaStringVault".into(),
         ));
     }
-    if key_field > 0xffff || payload_field > 0xffff || mode_field > 0xffff {
+    if key_field > 0xffff || payload_field > 0xffff || nonce_field > 0xffff || mode_field > 0xffff {
         return Err(PassError::Message(
             "field_ids overflow while injecting TakyaStringVault".into(),
         ));
     }
+
+    let (stored_key, nonce) = if native_mode {
+        mask_native_key(key)
+    } else {
+        (*key, [0u8; 32])
+    };
 
     let init_code = CodeItem {
         registers_size: 1,
@@ -113,10 +121,12 @@ fn install_vault(
         byte_array_type,
         key_field as u16,
         payload_field as u16,
+        nonce_field as u16,
         mode_field as u16,
         native_mode,
-        key,
+        &stored_key,
         payload,
+        &nonce,
     )?;
 
     let class_data = ClassData {
@@ -127,6 +137,10 @@ fn install_vault(
             },
             EncodedField {
                 field_idx: payload_field,
+                access_flags: ACC_PUBLIC | ACC_STATIC,
+            },
+            EncodedField {
+                field_idx: nonce_field,
                 access_flags: ACC_PUBLIC | ACC_STATIC,
             },
             EncodedField {
@@ -172,14 +186,17 @@ fn install_vault(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_vault_clinit(
     byte_array_type: u16,
     key_field: u16,
     payload_field: u16,
+    nonce_field: u16,
     mode_field: u16,
     native_mode: bool,
     key: &[u8],
     payload: &[u8],
+    nonce: &[u8],
 ) -> Result<CodeItem> {
     let mut prefix = Vec::new();
     let mut arrays = Vec::new();
@@ -196,6 +213,15 @@ fn build_vault_clinit(
         payload,
         &mut arrays,
     )?;
+    if native_mode {
+        emit_array_prefix(
+            &mut prefix,
+            byte_array_type,
+            nonce_field,
+            nonce,
+            &mut arrays,
+        )?;
+    }
     prefix.push(0x000e);
     if prefix.len() % 2 == 1 {
         prefix.push(0x0000);

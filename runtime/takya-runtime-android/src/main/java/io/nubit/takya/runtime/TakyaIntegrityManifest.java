@@ -55,6 +55,25 @@ public final class TakyaIntegrityManifest {
     }
 
     /** AAB manifests list {@code base/dex/classes.dex}; installed APKs use {@code classes.dex}. */
+    /**
+     * Installed APK paths whose {@code classes*.dex} entries are hashed: the base
+     * {@code sourceDir} plus every non-empty {@code splitSourceDirs} entry.
+     */
+    public static List<String> apkPathsForDexCheck(String sourceDir, String[] splitSourceDirs) {
+        List<String> apkPaths = new ArrayList<String>();
+        if (sourceDir != null && !sourceDir.isEmpty()) {
+            apkPaths.add(sourceDir);
+        }
+        if (splitSourceDirs != null) {
+            for (int i = 0; i < splitSourceDirs.length; i++) {
+                if (splitSourceDirs[i] != null && !splitSourceDirs[i].isEmpty()) {
+                    apkPaths.add(splitSourceDirs[i]);
+                }
+            }
+        }
+        return apkPaths;
+    }
+
     public static String apkDexName(String listed) {
         int slash = listed.lastIndexOf('/');
         return slash >= 0 ? listed.substring(slash + 1) : listed;

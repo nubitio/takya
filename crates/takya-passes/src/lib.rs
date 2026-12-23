@@ -5,6 +5,7 @@
 mod crypto;
 mod error;
 mod flatten;
+mod native_vault;
 mod pass;
 mod statics;
 mod strings;
@@ -16,6 +17,7 @@ pub use crypto::{
 };
 pub use error::{PassError, Result};
 pub use flatten::ControlFlowFlattenPass;
+pub use native_vault::{mask_native_key, unmask_native_key};
 pub use pass::{Pass, PassConfig, PassContext, PassReport, VaultMode};
 pub use statics::StaticStringPass;
 pub use strings::StringEncryptionPass;
