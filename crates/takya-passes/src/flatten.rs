@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use takya_dex::{
     CatchHandler, CodeItem, EncodedMethod, InsnFormat, TryItem, add_scratch_registers,
-    encode_const, opcode_info, payload_width, walk_instructions,
+    encode_const, insn_def_use, opcode_info, payload_width, walk_instructions,
 };
 use takya_mapping::descriptor_to_dotted;
 
@@ -157,8 +157,23 @@ fn flatten_method(
         return Ok(FlattenOutcome::Skipped("single basic block".into()));
     }
 
+    // Liveness safety gate. Flattening routes every block through one
+    // dispatcher, so the ART verifier meets register types across all incoming
+    // edges at each block entry. A register read in a block but defined in a
+    // different block becomes `Undefined` on that merge and ART rejects the
+    // method. We only flatten when the sole registers live across a block
+    // boundary are method parameters that are never reassigned (their type is
+    // fixed by the prologue on every path); every other value must be produced
+    // inside the block that reads it. Run on the original frame, before the
+    // scratch registers below change registers_size.
+    let gate_blocks = split_blocks(code)?;
+    if let Some(reason) = cross_block_liveness_reason(code, &gate_blocks)? {
+        return Ok(FlattenOutcome::Skipped(reason));
+    }
+
     let parameters = parameter_shorty(ctx, class_i, direct, method_i)
         .ok_or_else(|| PassError::Message("method prototype is missing".into()))?;
+    let returns_void = method_returns_void(ctx, class_i, direct, method_i);
     let data = ctx.dex.classes[class_i]
         .class_data
         .as_mut()
@@ -181,7 +196,7 @@ fn flatten_method(
 
     let blocks = split_blocks(code)?;
     let plan = FlattenPlan::derive(ctx.vault.master(), class_name, method_name, blocks.len());
-    match emit_flattened(code, &blocks, state, tmp, &prologue, &plan) {
+    match emit_flattened(code, &blocks, state, tmp, &prologue, &plan, returns_void) {
         Ok(rewritten) => {
             code.insns = rewritten.insns;
             code.tries = rewritten.tries;
@@ -361,6 +376,7 @@ fn emit_flattened(
     tmp: u16,
     prologue: &[u16],
     plan: &FlattenPlan,
+    returns_void: bool,
 ) -> Result<FlattenedCode> {
     let mut pc_to_block = BTreeMap::new();
     for (i, block) in blocks.iter().enumerate() {
@@ -379,7 +395,16 @@ fn emit_flattened(
     out.push(0x002c | (state << 8));
     out.push(0);
     out.push(0);
-    out.push(0x000e);
+    // Fall-through of the dispatcher switch. It is unreachable (state always
+    // selects a case), but ART still type-checks it: `return-void` is only
+    // legal in a void method. In a value-returning method, loop back to the
+    // dispatcher instead (goto -3), which carries no return-type obligation and
+    // is the same one code unit, so the sparse-switch offset math is unchanged.
+    if returns_void {
+        out.push(0x000e); // return-void
+    } else {
+        out.push(0x0028 | ((0xffu16 - 2) << 8)); // goto -3 -> dispatcher
+    }
 
     let mut block_pcs = vec![0i32; blocks.len()];
     let mut spans = Vec::new();
@@ -938,4 +963,101 @@ fn parameter_shorty_of(dex: &takya_dex::DexFile, method: &EncodedMethod) -> Opti
         ""
     };
     Some(format!("{this}{}", shorty.get(1..)?))
+}
+
+/// Returns `Some(reason)` when flattening `code` would not be provably safe:
+/// some basic block reads a register that is neither defined earlier in that
+/// same block nor a never-reassigned method parameter. Such a register's value
+/// would have to cross a block boundary, which the flattened dispatcher cannot
+/// preserve through the ART verifier's type merge.
+fn cross_block_liveness_reason(code: &CodeItem, blocks: &[Block]) -> Result<Option<String>> {
+    // Parameters occupy the last `ins_size` registers of the original frame.
+    // They are the only registers defined on the dispatcher's first (prologue)
+    // incoming edge, so they are the only values that may legally be live-in.
+    let param_lo = code.registers_size.saturating_sub(code.ins_size);
+    let param_hi = code.registers_size; // exclusive
+    let is_param = |r: u16| r >= param_lo && r < param_hi;
+
+    // A terminal block (ending in `return`/`throw`) never dispatches back, so
+    // its writes never reach the dispatcher merge. A parameter written by a
+    // *non-terminal* block could carry a changed type to the merge, so reading
+    // it across a boundary is then unsafe. Collect those "unstable" parameters.
+    let mut unstable_params: BTreeSet<u16> = BTreeSet::new();
+    for block in blocks {
+        let terminal = block
+            .insns
+            .last()
+            .is_some_and(|(_, _, op)| is_return_or_throw(*op));
+        if terminal {
+            continue;
+        }
+        for (_, units, _) in &block.insns {
+            for r in insn_def_use(units, 0)?.defs {
+                if is_param(r) {
+                    unstable_params.insert(r);
+                }
+            }
+        }
+    }
+
+    for block in blocks {
+        // Registers defined earlier in this block; a later read of one of these
+        // is block-local, not carried across a boundary.
+        let mut defined: BTreeSet<u16> = BTreeSet::new();
+        for (_, units, _) in &block.insns {
+            let du = insn_def_use(units, 0)?;
+            // Uses are read before this instruction's own defs take effect.
+            for r in du.uses {
+                if defined.contains(&r) {
+                    continue;
+                }
+                if !is_param(r) {
+                    return Ok(Some(format!(
+                        "register v{r} is live across a block boundary"
+                    )));
+                }
+                if unstable_params.contains(&r) {
+                    return Ok(Some(format!(
+                        "parameter v{r} is reassigned and read across a block boundary"
+                    )));
+                }
+            }
+            for r in du.defs {
+                defined.insert(r);
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// `return-void` / `return` / `return-wide` / `return-object` / `throw`.
+fn is_return_or_throw(opcode: u8) -> bool {
+    matches!(opcode, 0x0e..=0x11 | 0x27)
+}
+
+/// True when the method's return type is `void` (shorty starts with `V`).
+fn method_returns_void(
+    ctx: &PassContext<'_>,
+    class_i: usize,
+    direct: bool,
+    method_i: usize,
+) -> bool {
+    let Some(data) = ctx.dex.classes[class_i].class_data.as_ref() else {
+        return false;
+    };
+    let method = if direct {
+        data.direct_methods.get(method_i)
+    } else {
+        data.virtual_methods.get(method_i)
+    };
+    let Some(method) = method else {
+        return false;
+    };
+    ctx.dex
+        .methods
+        .get(method.method_idx as usize)
+        .and_then(|id| ctx.dex.protos.get(id.proto_idx as usize))
+        .and_then(|proto| ctx.dex.string_lossy(proto.shorty_idx))
+        .map(|shorty| shorty.starts_with('V'))
+        .unwrap_or(false)
 }

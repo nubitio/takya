@@ -229,18 +229,18 @@ fn flatten_changes_cfg_and_preserves_result() {
                 == Some("greet")
         })
         .unwrap();
+    // v1 is a parameter (never reassigned); each branch computes and returns its
+    // own value in-block, so no local is live across a boundary and the liveness
+    // gate flattens the method. v1 == 0 takes the branch and returns 42.
     dex.classes[1].class_data.as_mut().unwrap().virtual_methods[greet_idx].code = Some(CodeItem {
         registers_size: 2,
         ins_size: 2,
         outs_size: 0,
         debug_info: None,
-        // const/4 v0, #1
-        // if-eqz v0, +3  -> pc 5
-        // const/16 v0, 42
-        // return v0
-        // const/4 v0, #0
-        // return v0
-        insns: vec![0x1012, 0x0038, 0x0004, 0x0013, 42, 0x000f, 0x0012, 0x000f],
+        // if-eqz v1, +4   -> pc 4
+        // const/4 v0, #0 ; return v0     (fallthrough)
+        // const/16 v0, 42 ; return v0    (branch target)
+        insns: vec![0x0138, 0x0004, 0x0012, 0x000f, 0x0013, 42, 0x000f],
         tries: vec![],
         handlers: vec![],
     });
