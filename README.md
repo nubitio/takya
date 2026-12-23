@@ -82,7 +82,8 @@ takya/
 │   ├── validation-stage-2.md
 │   ├── validation-stage-3.md
 │   ├── validation-stage-4.md
-│   └── validation-stage-5.md
+│   ├── validation-stage-5.md
+│   └── production-guide.md
 └── .github/workflows/ci.yml    # fmt, clippy, test, JNI host harness, gradle-plugin
 ```
 
@@ -147,7 +148,7 @@ takya {
 }
 ```
 
-El plugin inyecta reglas `-keep` a R8 (incluye `TakyaNativeBridge` y métodos `native`), genera `takya-config.json` y transforma `SingleArtifact.APK` / `SingleArtifact.BUNDLE` invocando el CLI. Es compatible con Configuration Cache. Hasta que existan binarios publicados, hay que apuntar `localBinaryPath` a `cargo build -p takya-cli`.
+El plugin inyecta reglas `-keep` a R8 (incluye `TakyaNativeBridge` y métodos `native`), genera `takya-config.json` y transforma `SingleArtifact.APK` / `SingleArtifact.BUNDLE` invocando el CLI. Es compatible con Configuration Cache. Si `localBinaryPath` no está definido, descarga el CLI publicado, verifica su SHA-256 y lo cachea en `$GRADLE_USER_HOME/takya/cli`. En este repositorio los samples siguen usando un binario local (`cargo build -p takya-cli`). Guía de producción: [docs/production-guide.md](docs/production-guide.md).
 
 La app host llama:
 

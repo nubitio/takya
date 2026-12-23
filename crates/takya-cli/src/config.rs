@@ -31,6 +31,14 @@ pub struct TakyaConfig {
     pub resource_obfuscation: ResourceObfuscationConfig,
     #[serde(default)]
     pub integrity: IntegrityConfig,
+    #[serde(default)]
+    pub control_flow_flattening: ControlFlowFlatteningConfig,
+    #[serde(default)]
+    pub static_string_encryption: StaticStringEncryptionConfig,
+    #[serde(default)]
+    pub strip_source_file: bool,
+    #[serde(default)]
+    pub strip_debug_info: bool,
 }
 
 /// String-encryption pass settings (Stage 2 engine).
@@ -47,6 +55,29 @@ pub struct StringEncryptionConfig {
     pub min_length: usize,
     #[serde(default)]
     pub seed: Option<String>,
+    /// `"dex"` (default, Java decoder) or `"native"` (JNI ChaCha20).
+    #[serde(default = "default_vault_mode")]
+    pub vault_mode: String,
+}
+
+/// Opt-in control-flow flattening.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ControlFlowFlatteningConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub methods: Vec<String>,
+}
+
+/// Opt-in encryption of `static final String` fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StaticStringEncryptionConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub fields: Vec<String>,
 }
 
 /// Resource-obfuscation settings (Stage 4).
@@ -107,6 +138,10 @@ fn default_min_length() -> usize {
     1
 }
 
+fn default_vault_mode() -> String {
+    "dex".into()
+}
+
 impl Default for StringEncryptionConfig {
     fn default() -> Self {
         Self {
@@ -115,6 +150,7 @@ impl Default for StringEncryptionConfig {
             exclude_packages: Vec::new(),
             min_length: 1,
             seed: None,
+            vault_mode: default_vault_mode(),
         }
     }
 }
@@ -129,6 +165,10 @@ impl Default for TakyaConfig {
             string_encryption: StringEncryptionConfig::default(),
             resource_obfuscation: ResourceObfuscationConfig::default(),
             integrity: IntegrityConfig::default(),
+            control_flow_flattening: ControlFlowFlatteningConfig::default(),
+            static_string_encryption: StaticStringEncryptionConfig::default(),
+            strip_source_file: false,
+            strip_debug_info: false,
         }
     }
 }
@@ -145,6 +185,14 @@ pub fn load_config(path: &Path) -> CliResult<TakyaConfig> {
             "unsupported config schema '{}'; expected {CONFIG_SCHEMA_V1}",
             config.schema
         )));
+    }
+    match config.string_encryption.vault_mode.as_str() {
+        "dex" | "native" => {}
+        other => {
+            return Err(CliError::config(format!(
+                "unsupported stringEncryption.vaultMode '{other}'; expected dex or native"
+            )));
+        }
     }
     Ok(config)
 }
@@ -178,6 +226,10 @@ pub struct ResolvedProtect {
     pub string_encryption: StringEncryptionConfig,
     pub resource_obfuscation: ResourceObfuscationConfig,
     pub integrity: IntegrityConfig,
+    pub control_flow_flattening: ControlFlowFlatteningConfig,
+    pub static_string_encryption: StaticStringEncryptionConfig,
+    pub strip_source_file: bool,
+    pub strip_debug_info: bool,
     pub variant: Option<String>,
 }
 
@@ -242,6 +294,10 @@ pub fn resolve_protect(
         string_encryption: base.string_encryption,
         resource_obfuscation: base.resource_obfuscation,
         integrity: base.integrity,
+        control_flow_flattening: base.control_flow_flattening,
+        static_string_encryption: base.static_string_encryption,
+        strip_source_file: base.strip_source_file,
+        strip_debug_info: base.strip_debug_info,
         variant: base.variant,
     }
 }

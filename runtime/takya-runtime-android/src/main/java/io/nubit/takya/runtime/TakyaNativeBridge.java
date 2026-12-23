@@ -108,6 +108,19 @@ public final class TakyaNativeBridge {
         return sb.toString();
     }
 
+    /**
+     * Decrypt vault entry {@code id} with the per-build key. Used when
+     * {@code TakyaStringVault.MODE == 1}. Fails closed if the native library
+     * is missing.
+     */
+    public static String decryptString(byte[] key, byte[] payload, int id) {
+        if (!AVAILABLE) {
+            throw new IllegalStateException(
+                    "strings.vaultMode=native requires libtakya_runtime_jni.so");
+        }
+        return nativeDecryptString(key, payload, id);
+    }
+
     static native int nativeReadTracerPid();
 
     static native boolean nativeIsBeingTraced();
@@ -115,4 +128,6 @@ public final class TakyaNativeBridge {
     static native boolean nativeDetectSuspiciousMaps();
 
     static native boolean nativeConstantTimeEqualsHex(String left, String right);
+
+    static native String nativeDecryptString(byte[] key, byte[] payload, int id);
 }

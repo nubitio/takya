@@ -64,6 +64,27 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     @get:Input
     abstract val enableJni: Property<Boolean>
 
+    @get:Input
+    abstract val vaultMode: Property<String>
+
+    @get:Input
+    abstract val flattenEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val flattenMethods: ListProperty<String>
+
+    @get:Input
+    abstract val staticStringEncryptionEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val staticStringFields: ListProperty<String>
+
+    @get:Input
+    abstract val stripSourceFile: Property<Boolean>
+
+    @get:Input
+    abstract val stripDebugInfo: Property<Boolean>
+
     @get:OutputFile
     abstract val configFile: RegularFileProperty
 
@@ -89,6 +110,13 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 checkDex = checkDex.get(),
                 checkDebug = checkDebug.get(),
                 enableJni = enableJni.get(),
+                vaultMode = vaultMode.get(),
+                flattenEnabled = flattenEnabled.get(),
+                flattenMethods = flattenMethods.get(),
+                staticStringEncryptionEnabled = staticStringEncryptionEnabled.get(),
+                staticStringFields = staticStringFields.get(),
+                stripSourceFile = stripSourceFile.get(),
+                stripDebugInfo = stripDebugInfo.get(),
             )
         TakyaConfigJson.write(configFile.get().asFile, model)
         logger.lifecycle("Takya: wrote {}", configFile.get().asFile)

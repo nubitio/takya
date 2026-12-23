@@ -69,6 +69,9 @@ public final class TakyaStrings {
         if (entries == null || loadedKey == null || id < 0 || id >= entries.length) {
             throw new IllegalArgumentException("Takya string id out of range: " + id);
         }
+        if (TakyaStringVault.MODE == 1) {
+            return TakyaNativeBridge.decryptString(loadedKey, TakyaStringVault.PAYLOAD, id);
+        }
         byte[] nonce = nonceForIndex(loadedKey, id);
         byte[] plain = chacha20Xor(loadedKey, nonce, entries[id]);
         return new String(plain, StandardCharsets.UTF_8);

@@ -115,6 +115,105 @@ pub fn verify_archive_bytes(
     })
 }
 
+/// Verify a base APK plus optional split APKs (`splitSourceDirs`).
+///
+/// Play-delivered installs keep `classes*.dex` in the base APK and may place
+/// feature DEX files in split APKs. Hashes are matched by digest so two splits
+/// that both contain `classes.dex` still verify.
+pub fn verify_split_apks(
+    base_apk: &[u8],
+    split_apks: &[&[u8]],
+    expected_cert_sha256: Option<&str>,
+) -> Result<IntegrityVerification> {
+    if split_apks.is_empty() {
+        return verify_archive_bytes(base_apk, ArchiveKind::Apk, expected_cert_sha256);
+    }
+    let entries = read_zip(base_apk)?;
+    let Some(manifest_entry) = find_entry(&entries, ArchiveKind::Apk.manifest_entry()) else {
+        return Ok(IntegrityVerification {
+            manifest_present: false,
+            dex_matches: false,
+            signature_matches: None,
+            findings: vec!["missing integrity manifest assets/takya-integrity.json".into()],
+        });
+    };
+    let manifest = IntegrityManifest::parse(&manifest_entry.data)?;
+    let mut actual = Vec::new();
+    let base_named: Vec<(String, Vec<u8>)> = entries
+        .iter()
+        .map(|e| (e.name.clone(), e.data.clone()))
+        .collect();
+    if let Ok(hashes) = hash_dex_entries(ArchiveKind::Apk, &base_named) {
+        actual.extend(hashes);
+    }
+    let mut findings = Vec::new();
+    let mut signature_matches = None;
+    let expected_cert = match expected_cert_sha256 {
+        Some(value) => Some(normalize_cert_sha256(value)?),
+        None => manifest.expected_cert_sha256.clone(),
+    };
+
+    let mut archives = vec![base_apk];
+    archives.extend(split_apks.iter().copied());
+    for (i, split) in split_apks.iter().enumerate() {
+        let split_entries = read_zip(split)?;
+        let named: Vec<(String, Vec<u8>)> = split_entries
+            .iter()
+            .map(|e| (e.name.clone(), e.data.clone()))
+            .collect();
+        if let Ok(hashes) = hash_dex_entries(ArchiveKind::Apk, &named) {
+            actual.extend(hashes);
+        }
+        let _ = i;
+    }
+    if manifest.checks.check_signature
+        && let Some(expected) = expected_cert.as_deref()
+    {
+        let mut all_match = true;
+        let mut saw_cert = false;
+        for archive in archives {
+            if let Some(cert) = apk_signing_cert_sha256(archive)? {
+                saw_cert = true;
+                if !constant_time_eq_hex(&cert, expected) {
+                    all_match = false;
+                    findings.push(format!(
+                        "APK signing certificate SHA-256 {cert} does not match expected {expected}"
+                    ));
+                }
+            }
+        }
+        if saw_cert {
+            signature_matches = Some(all_match);
+        }
+    }
+
+    for expected in &manifest.dex {
+        if !actual.iter().any(|d| d.sha256 == expected.sha256) {
+            findings.push(format!(
+                "DEX {} listed in the manifest is missing from the base APK and splitSourceDirs",
+                expected.name
+            ));
+        }
+    }
+    for found in &actual {
+        if !manifest.dex.iter().any(|d| d.sha256 == found.sha256) {
+            findings.push(format!(
+                "installed splits contain extra DEX {} that is not in the integrity manifest",
+                found.name
+            ));
+        }
+    }
+    let dex_matches = !findings
+        .iter()
+        .any(|f| f.contains("DEX") || f.contains("splits contain extra"));
+    Ok(IntegrityVerification {
+        manifest_present: true,
+        dex_matches,
+        signature_matches,
+        findings,
+    })
+}
+
 /// Verify an APK or AAB on disk.
 pub fn verify_archive_file(
     path: &Path,

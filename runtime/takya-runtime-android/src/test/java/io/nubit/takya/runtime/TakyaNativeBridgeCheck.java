@@ -9,7 +9,7 @@ package io.nubit.takya.runtime;
  * </pre>
  */
 public final class TakyaNativeBridgeCheck {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         if (!TakyaNativeBridge.isAvailable()) {
             throw new AssertionError(
                     "libtakya_runtime_jni.so did not load; set -Djava.library.path");
@@ -42,6 +42,15 @@ public final class TakyaNativeBridgeCheck {
         }
         if (!TakyaNativeBridge.constantTimeEqualsHexJava(digest, digest)) {
             throw new AssertionError("Java fallback constant-time compare failed");
+        }
+        if (args.length == 3) {
+            byte[] key = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[0]));
+            byte[] payload = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[1]));
+            String expected = args[2];
+            String decoded = TakyaNativeBridge.decryptString(key, payload, 0);
+            if (!expected.equals(decoded)) {
+                throw new AssertionError("native decrypt mismatch: " + decoded);
+            }
         }
         System.out.println(
                 "OK jni tracerPid="

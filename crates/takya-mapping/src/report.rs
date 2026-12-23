@@ -22,6 +22,10 @@ pub struct TakyaReport {
     pub resources: ResourceStats,
     #[serde(default)]
     pub integrity: IntegrityStats,
+    #[serde(default)]
+    pub methods_flattened: u64,
+    #[serde(default)]
+    pub static_strings_encrypted: u64,
     pub notes: Vec<String>,
 }
 
@@ -98,6 +102,8 @@ impl TakyaReport {
             dex_after: Vec::new(),
             resources: ResourceStats::default(),
             integrity: IntegrityStats::default(),
+            methods_flattened: 0,
+            static_strings_encrypted: 0,
             notes: Vec::new(),
         }
     }

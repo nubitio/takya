@@ -23,4 +23,7 @@ abstract class StringEncryptionSpec @Inject constructor(objects: ObjectFactory) 
     @get:Input
     @get:Optional
     val seed: Property<String> = objects.property(String::class.java)
+
+    @get:Input
+    val vaultMode: Property<String> = objects.property(String::class.java).convention("dex")
 }

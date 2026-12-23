@@ -42,7 +42,7 @@ pub fn inventory_from_table(table: &ResourceTable) -> Vec<ResourceEntry> {
                     type_name: ty.name.clone(),
                     name: entry.name.clone(),
                     resource_id,
-                    public,
+                    public: public || entry.overlayable_item.is_some(),
                     paths,
                 });
             }

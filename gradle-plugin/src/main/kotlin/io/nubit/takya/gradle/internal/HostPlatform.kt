@@ -28,6 +28,7 @@ object HostPlatform {
                 "macos-aarch64",
                 "macos-x86_64",
                 "windows-x86_64",
+                "windows-aarch64",
             )
         if (classifier !in supported) {
             throw IllegalStateException("No Takya CLI classifier for $classifier")

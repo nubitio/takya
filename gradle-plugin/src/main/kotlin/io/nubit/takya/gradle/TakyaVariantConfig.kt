@@ -1,8 +1,10 @@
 package io.nubit.takya.gradle
 
+import io.nubit.takya.gradle.specs.ControlFlowFlatteningSpec
 import io.nubit.takya.gradle.specs.IntegritySpec
 import io.nubit.takya.gradle.specs.ResourceObfuscationSpec
 import io.nubit.takya.gradle.specs.SigningSpec
+import io.nubit.takya.gradle.specs.StaticStringEncryptionSpec
 import io.nubit.takya.gradle.specs.StringEncryptionSpec
 import org.gradle.api.Action
 import org.gradle.api.Named
@@ -29,6 +31,17 @@ abstract class TakyaVariantConfig @Inject constructor(
     @get:Nested
     val signing: SigningSpec = objects.newInstance(SigningSpec::class.java)
 
+    @get:Nested
+    val controlFlowFlattening: ControlFlowFlatteningSpec =
+        objects.newInstance(ControlFlowFlatteningSpec::class.java)
+
+    @get:Nested
+    val staticStringEncryption: StaticStringEncryptionSpec =
+        objects.newInstance(StaticStringEncryptionSpec::class.java)
+
+    val stripSourceFile: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+    val stripDebugInfo: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
     override fun getName(): String = variantName
 
     fun stringEncryption(action: Action<in StringEncryptionSpec>) {
@@ -45,5 +58,13 @@ abstract class TakyaVariantConfig @Inject constructor(
 
     fun signing(action: Action<in SigningSpec>) {
         action.execute(signing)
+    }
+
+    fun controlFlowFlattening(action: Action<in ControlFlowFlatteningSpec>) {
+        action.execute(controlFlowFlattening)
+    }
+
+    fun staticStringEncryption(action: Action<in StaticStringEncryptionSpec>) {
+        action.execute(staticStringEncryption)
     }
 }

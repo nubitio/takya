@@ -1,0 +1,98 @@
+# Guía de integración en producción
+
+Esta guía cubre el camino recomendado para aplicar Takya sobre una app Android ya compilada con R8. El plugin `io.nubit.takya` actúa **después** de R8, sobre el APK o el AAB.
+
+## 1. Dependencias
+
+```kotlin
+plugins {
+    id("com.android.application")
+    id("io.nubit.takya")
+}
+
+dependencies {
+    implementation("io.nubit.takya:takya-runtime-android:0.1.0")
+}
+```
+
+Hasta que el AAR esté en Maven Central, el artefacto de GitHub Releases se llama `takya-runtime-android-<tag>.aar` (por ejemplo `takya-runtime-android-v0.1.0-alpha.1.aar`). El módulo nativo se publica junto al AAR como `libtakya_runtime_jni-<tag>-<abi>.so`. Coordenadas Maven: `io.nubit.takya:takya-runtime-android:<version sin v>`.
+
+Si `takya.localBinaryPath` no está definido, el plugin descarga el CLI de GitHub Releases (`linux`/`macos`/`windows`, `x86_64`/`aarch64`), verifica el SHA-256 del archivo **antes** de extraerlo y lo cachea en `$GRADLE_USER_HOME/takya/cli/<versión>/<classifier>/`. La URL base se puede cambiar con `takya.cliDownloadBaseUrl`. Sin checksum registrado en `takya-cli-checksums.properties` la descarga se rechaza.
+
+Los samples de este repositorio siguen compilando el runtime desde fuentes y apuntan `localBinaryPath` a `cargo build -p takya-cli`.
+
+## 2. R8
+
+Takya no sustituye a R8. Deja `minifyEnabled true` (Full Mode) y deja que el plugin inyecte `takya-rules.pro`. Esas reglas conservan:
+
+- `TakyaStrings.d(int)`, `TakyaStringVault.KEY` / `PAYLOAD`
+- `TakyaKeep`, `TakyaFlatten`, `TakyaEncrypt`
+- `TakyaIntegrity*` y `TakyaNativeBridge` con sus métodos `native`
+
+Pasa `mapping.txt` al CLI (`--mapping`) o deja que AGP lo entregue al transformar `SingleArtifact.APK` / `BUNDLE`. El mapping permite aplicar `includePackages` sobre los nombres originales después del renombrado.
+
+No ofusques el paquete `io.nubit.takya.runtime`. Las reglas generadas ya lo impiden.
+
+## 3. SHA-256 de la App Signing Key (Play Console)
+
+`integrity.expectedCertSha256` debe ser la huella de la **App Signing Key**, no la de la upload key.
+
+1. Play Console → la app → **Integridad de la app** (o **Configuración → Integridad de la app**).
+2. En **Firma de apps de Play**, copia el certificado **SHA-256** de la clave de firma de la app.
+3. Pega el valor en hex (64 caracteres) o separado por `:`.
+
+```kotlin
+integrity {
+    enabled.set(true)
+    expectedCertSha256.set("7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91")
+    policy.set("report_only")
+}
+```
+
+Un APK firmado en local con la upload key **no** coincidirá con esa huella. Para builds internas usa la huella del keystore de ese build; para Play, la App Signing Key.
+
+En instalaciones con split APKs, `TakyaIntegrity` recorre `sourceDir` y `splitSourceDirs` al verificar hashes DEX y el certificado.
+
+## 4. dry-run antes de ofuscar recursos
+
+Activa primero el plan sin reescribir nombres ni rutas:
+
+```kotlin
+resourceObfuscation {
+    enabled.set(true)
+    dryRun.set(true)
+    whitelist.add("mipmap/ic_launcher*")
+    whitelist.add("string/app_name")
+}
+```
+
+Revisa `takya-report.json` (`resources.entries_obfuscated`, `excluded_by_reason`, `warnings`). Cuando el plan sea correcto, pon `dryRun.set(false)` y vuelve a generar el APK/AAB. Conserva en la whitelist todo recurso consultado por `Resources.getIdentifier` con un nombre construido en runtime.
+
+## 5. Interpretar y depurar `takya-report.json`
+
+El informe (`takya-report/v1`) se escribe en:
+
+- APK: `build/takya/<variant>/apk-reports/<apk>-takya-report.json` (copia en `takya-report.json`)
+- AAB: `build/takya/<variant>/takya-report.json`
+- tarea standalone: `build/takya/takya-report.json`
+
+Campos útiles:
+
+| Campo | Significado |
+|---|---|
+| `strings_encrypted` / `strings_excluded` | Literales reescritos frente a los dejados en claro |
+| `excluded_by_reason` | `takya_keep`, `enum`, `framework_package`, `reflection_or_jni`, `min_length`, `no_scratch_register`, … |
+| `warnings` | Llamadas a reflexión/JNI, vault ausente, métodos no aplanados, … |
+| `resources.*` | Plan o resultado de ofuscación; `dry_run: true` si no se reescribió nada |
+| `integrity.*` | Política, hashes DEX y ruta del manifiesto embebido |
+| `notes` | Variante, recorte de `baseline.prof`, avisos de re-firma |
+
+Si la app falla al arrancar con `IllegalStateException: Takya vault key is missing`, el runtime no está en el APK o R8 eliminó `TakyaStringVault`. Si un `Class.forName` deja de encontrar una clase, busca en `excluded_by_reason.reflection_or_jni` y en `warnings`; el literal debió quedar excluido. Tras modificar un APK hay que `zipalign` + `apksigner`; un AAB, `jarsigner`.
+
+## 6. Flujo recomendado
+
+1. Integrar runtime + plugin, R8 activo, Takya en `report_only`.
+2. `resourceObfuscation.dryRun = true`.
+3. Revisar `takya-report.json` y probar el APK firmado.
+4. Desactivar dry-run, fijar `expectedCertSha256` de Play, repetir la prueba.
+5. Activar pases opt-in (`vaultMode = "native"`, `@TakyaFlatten`, `@TakyaEncrypt`, `stripSourceFile`) solo en el código que lo necesite.
