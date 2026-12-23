@@ -14,6 +14,8 @@ path = "src/main.rs"
 
 [dependencies]
 takya-dex.workspace = true
+takya-mapping.workspace = true
+takya-passes.workspace = true
 clap.workspace = true
 zip.workspace = true
 anyhow.workspace = true

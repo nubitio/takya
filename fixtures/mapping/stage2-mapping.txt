@@ -1,0 +1,11 @@
+# compiler: R8
+# compiler_version: 8.3.37
+# min_api: 21
+takya.fixtures.Stage2Fixture -> a.a:
+    java.lang.String sensitive() -> a
+    1:2:java.lang.Class reflect():20:21 -> b
+takya.fixtures.KeptSecrets -> takya.fixtures.KeptSecrets:
+    java.lang.String kept() -> kept
+takya.fixtures.Stage2Color -> takya.fixtures.Stage2Color:
+    takya.fixtures.Stage2Color RED -> RED
+    takya.fixtures.Stage2Color GREEN -> GREEN

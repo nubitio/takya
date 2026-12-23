@@ -1,0 +1,104 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{MappingError, Result};
+
+/// Auditable summary written to `takya-report.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TakyaReport {
+    pub schema: String,
+    pub stage: String,
+    pub strings_analyzed: u64,
+    pub strings_encrypted: u64,
+    pub strings_excluded: u64,
+    pub excluded_by_reason: BTreeMap<String, u64>,
+    pub warnings: Vec<ReportWarning>,
+    pub dex_before: Vec<DexStats>,
+    pub dex_after: Vec<DexStats>,
+    pub notes: Vec<String>,
+}
+
+/// Heuristic or operational warning recorded during protection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportWarning {
+    pub category: String,
+    pub message: String,
+    pub class: Option<String>,
+    pub method: Option<String>,
+}
+
+/// DEX table sizes captured before or after a pass.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DexStats {
+    pub name: String,
+    pub strings: u64,
+    pub types: u64,
+    pub protos: u64,
+    pub fields: u64,
+    pub methods: u64,
+    pub classes: u64,
+    pub file_size: u64,
+}
+
+impl TakyaReport {
+    pub fn new() -> Self {
+        Self {
+            schema: "takya-report/v1".into(),
+            stage: "2-string-encryption".into(),
+            strings_analyzed: 0,
+            strings_encrypted: 0,
+            strings_excluded: 0,
+            excluded_by_reason: BTreeMap::new(),
+            warnings: Vec::new(),
+            dex_before: Vec::new(),
+            dex_after: Vec::new(),
+            notes: Vec::new(),
+        }
+    }
+
+    pub fn exclude(&mut self, reason: &str) {
+        self.strings_excluded += 1;
+        *self
+            .excluded_by_reason
+            .entry(reason.to_string())
+            .or_insert(0) += 1;
+    }
+
+    pub fn warn(
+        &mut self,
+        category: &str,
+        message: impl Into<String>,
+        class: Option<String>,
+        method: Option<String>,
+    ) {
+        self.warnings.push(ReportWarning {
+            category: category.into(),
+            message: message.into(),
+            class,
+            method,
+        });
+    }
+}
+
+impl Default for TakyaReport {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Serialize a report as pretty JSON.
+pub fn write_report(path: &Path, report: &TakyaReport) -> Result<()> {
+    let json =
+        serde_json::to_string_pretty(report).map_err(|e| MappingError::Report(e.to_string()))?;
+    fs::write(path, json).map_err(|e| MappingError::Report(e.to_string()))?;
+    Ok(())
+}
+
+/// Parse a previously written report.
+pub fn read_report(path: &Path) -> Result<TakyaReport> {
+    let text = fs::read_to_string(path).map_err(|e| MappingError::Report(e.to_string()))?;
+    serde_json::from_str(&text).map_err(|e| MappingError::Report(e.to_string()))
+}

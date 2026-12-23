@@ -1,0 +1,466 @@
+//! Conservative `const-string` encryption pass (ADR-004).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use takya_dex::{
+    CodeItem, DexFile, EncodedMethod, const_string_dest, encode_const, encode_invoke_static,
+    encode_move_result_object, replace_instructions, walk_instructions,
+};
+use takya_mapping::{descriptor_to_dotted, package_of};
+
+use crate::crypto::{derive_key, encode_payload, encrypt_string};
+use crate::error::{PassError, Result};
+use crate::pass::{Pass, PassContext, PassReport};
+use crate::vault::{KEEP_DESC, STRINGS_CLASS, VAULT_CLASS, install_vault};
+
+const ACC_ENUM: u32 = 0x4000;
+const ENUM_SUPER: &str = "Ljava/lang/Enum;";
+
+const DEFAULT_EXCLUDE_PREFIXES: &[&str] = &[
+    "android.",
+    "androidx.",
+    "kotlin.",
+    "kotlinx.",
+    "java.",
+    "javax.",
+    "com.google.android.",
+    "io.nubit.takya.runtime.",
+];
+
+/// Encrypt eligible Dalvik string literals and install the runtime vault.
+#[derive(Debug, Default)]
+pub struct StringEncryptionPass;
+
+impl Pass for StringEncryptionPass {
+    fn name(&self) -> &'static str {
+        "string-encryption"
+    }
+
+    fn run(&self, ctx: &mut PassContext<'_>) -> Result<PassReport> {
+        encrypt_dex(ctx)
+    }
+}
+
+struct Candidate {
+    class_idx: usize,
+    direct: bool,
+    method_i: usize,
+    pc: u32,
+    string_idx: u32,
+    text: String,
+}
+
+fn encrypt_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
+    let before_strings = ctx.dex.strings.len();
+    let key = derive_key(ctx.config.seed.as_deref())?;
+    let mut excluded = 0u64;
+    let mut candidates = Vec::new();
+
+    let class_count = ctx.dex.classes.len();
+    for class_i in 0..class_count {
+        analyze_class(ctx, class_i, &mut candidates, &mut excluded)?;
+    }
+
+    ctx.report.strings_analyzed += candidates.len() as u64 + excluded;
+
+    if candidates.is_empty() {
+        return Ok(PassReport {
+            name: "string-encryption".into(),
+            changed: false,
+            encrypted: 0,
+            excluded,
+        });
+    }
+
+    let decrypt_idx = ctx
+        .dex
+        .intern_method(STRINGS_CLASS, "d", "Ljava/lang/String;", &["I"]);
+    if decrypt_idx > 0xffff {
+        return Err(PassError::Message(
+            "method_ids overflow while interning TakyaStrings.d".into(),
+        ));
+    }
+
+    let mut interned: HashMap<String, u32> = HashMap::new();
+    let mut vault_plain = Vec::new();
+    for cand in &candidates {
+        if !interned.contains_key(&cand.text) {
+            let id = vault_plain.len() as u32;
+            interned.insert(cand.text.clone(), id);
+            vault_plain.push(cand.text.clone());
+        }
+    }
+    let mut ciphertexts = Vec::with_capacity(vault_plain.len());
+    for (i, text) in vault_plain.iter().enumerate() {
+        ciphertexts.push(encrypt_string(&key, i as u32, text));
+    }
+    let payload = encode_payload(&ciphertexts);
+
+    rewrite_candidates(ctx.dex, &candidates, &interned, decrypt_idx as u16)?;
+    install_vault(ctx.dex, &key, &payload)?;
+    let removed = ctx.dex.gc_unused_strings()?;
+    if removed > 0 {
+        ctx.report.notes.push(format!(
+            "{}: removed {removed} unreferenced string_ids (pool {before_strings} -> {})",
+            ctx.dex_name,
+            ctx.dex.strings.len()
+        ));
+    }
+
+    ctx.report.strings_encrypted += candidates.len() as u64;
+    Ok(PassReport {
+        name: "string-encryption".into(),
+        changed: true,
+        encrypted: candidates.len() as u64,
+        excluded,
+    })
+}
+
+fn analyze_class(
+    ctx: &mut PassContext<'_>,
+    class_i: usize,
+    candidates: &mut Vec<Candidate>,
+    excluded: &mut u64,
+) -> Result<()> {
+    let class_desc = ctx
+        .dex
+        .type_descriptor(ctx.dex.classes[class_i].class_idx)
+        .unwrap_or_default();
+    if class_desc == STRINGS_CLASS || class_desc == VAULT_CLASS {
+        return Ok(());
+    }
+    let original = resolve_class(ctx, &class_desc);
+    let class_keep = class_has_keep(ctx.dex, class_i);
+    let is_enum = is_enum_class(ctx.dex, class_i);
+    let package_reason = package_exclusion(ctx, &original);
+
+    if original.contains("compose") || class_desc.contains("compose") {
+        ctx.report.warn(
+            "compose",
+            format!("Compose-related class observed: {original}"),
+            Some(original.clone()),
+            None,
+        );
+    }
+
+    let Some(data) = ctx.dex.classes[class_i].class_data.clone() else {
+        return Ok(());
+    };
+    for (direct, methods) in [(true, &data.direct_methods), (false, &data.virtual_methods)] {
+        for (method_i, method) in methods.iter().enumerate() {
+            analyze_method(
+                ctx,
+                class_i,
+                direct,
+                method_i,
+                method,
+                &original,
+                class_keep,
+                is_enum,
+                package_reason.as_deref(),
+                candidates,
+                excluded,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn analyze_method(
+    ctx: &mut PassContext<'_>,
+    class_i: usize,
+    direct: bool,
+    method_i: usize,
+    method: &EncodedMethod,
+    original_class: &str,
+    class_keep: bool,
+    is_enum: bool,
+    package_reason: Option<&str>,
+    candidates: &mut Vec<Candidate>,
+    excluded: &mut u64,
+) -> Result<()> {
+    let Some(code) = &method.code else {
+        return Ok(());
+    };
+    let method_name = method_name(ctx.dex, method.method_idx);
+    let method_keep = method_has_keep(ctx.dex, class_i, method.method_idx);
+    let sensitive = sensitive_argument_pcs(ctx, code, original_class, &method_name)?;
+    let decoded = walk_instructions(&code.insns)?;
+    for insn in decoded {
+        if insn.opcode != 0x1a && insn.opcode != 0x1b {
+            continue;
+        }
+        let Some(string_idx) = insn.index else {
+            continue;
+        };
+        let text = ctx.dex.string_lossy(string_idx).unwrap_or_default();
+        let reason = if class_keep || method_keep {
+            Some("takya_keep")
+        } else if is_enum {
+            Some("enum")
+        } else if let Some(pkg) = package_reason {
+            Some(pkg)
+        } else if text.chars().count() < ctx.config.min_length {
+            Some("min_length")
+        } else if sensitive.contains(&insn.pc) {
+            Some("reflection_or_jni")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            ctx.report.exclude(reason);
+            *excluded += 1;
+            continue;
+        }
+        candidates.push(Candidate {
+            class_idx: class_i,
+            direct,
+            method_i,
+            pc: insn.pc,
+            string_idx,
+            text,
+        });
+    }
+    Ok(())
+}
+
+fn rewrite_candidates(
+    dex: &mut DexFile,
+    candidates: &[Candidate],
+    interned: &HashMap<String, u32>,
+    decrypt_idx: u16,
+) -> Result<()> {
+    let mut by_method: BTreeMap<(usize, bool, usize), Vec<&Candidate>> = BTreeMap::new();
+    for cand in candidates {
+        by_method
+            .entry((cand.class_idx, cand.direct, cand.method_i))
+            .or_default()
+            .push(cand);
+    }
+    for ((class_i, direct, method_i), group) in by_method {
+        let data = dex.classes[class_i]
+            .class_data
+            .as_mut()
+            .ok_or_else(|| PassError::Message("missing class_data during rewrite".into()))?;
+        let method = if direct {
+            &mut data.direct_methods[method_i]
+        } else {
+            &mut data.virtual_methods[method_i]
+        };
+        let code = method
+            .code
+            .as_mut()
+            .ok_or_else(|| PassError::Message("missing code during rewrite".into()))?;
+        rewrite_method(code, &group, interned, decrypt_idx)?;
+    }
+    Ok(())
+}
+
+fn rewrite_method(
+    code: &mut CodeItem,
+    group: &[&Candidate],
+    interned: &HashMap<String, u32>,
+    decrypt_idx: u16,
+) -> Result<()> {
+    if code.registers_size >= 256 {
+        return Err(PassError::Message(
+            "cannot allocate a scratch register: registers_size is already 256".into(),
+        ));
+    }
+    let tmp = code.registers_size;
+    code.registers_size = code.registers_size.saturating_add(1);
+    if code.outs_size < 1 {
+        code.outs_size = 1;
+    }
+    let mut replacements = BTreeMap::new();
+    for cand in group {
+        let dest = const_string_dest(&code.insns, cand.pc as usize);
+        let id = *interned
+            .get(&cand.text)
+            .ok_or_else(|| PassError::Message("missing vault index".into()))?;
+        let mut units = encode_const(tmp, id as i32)?;
+        units.extend(encode_invoke_static(decrypt_idx, tmp)?);
+        units.extend(encode_move_result_object(dest)?);
+        replacements.insert(cand.pc, units);
+        let _ = cand.string_idx;
+    }
+    replace_instructions(code, &replacements)?;
+    Ok(())
+}
+
+fn resolve_class(ctx: &PassContext<'_>, descriptor: &str) -> String {
+    if let Some(mapping) = ctx.mapping {
+        mapping.resolve_original_class(descriptor)
+    } else {
+        descriptor_to_dotted(descriptor)
+    }
+}
+
+fn package_exclusion(ctx: &PassContext<'_>, original_dotted: &str) -> Option<String> {
+    let pkg = package_of(original_dotted);
+    let qualified = if pkg.is_empty() {
+        original_dotted.to_string()
+    } else {
+        pkg.clone()
+    };
+    if DEFAULT_EXCLUDE_PREFIXES
+        .iter()
+        .any(|prefix| qualified.starts_with(prefix) || original_dotted.starts_with(prefix))
+    {
+        return Some("framework_package".into());
+    }
+    if ctx
+        .config
+        .exclude_packages
+        .iter()
+        .any(|p| package_matches(&qualified, p) || package_matches(original_dotted, p))
+    {
+        return Some("exclude_package".into());
+    }
+    if !ctx.config.include_packages.is_empty()
+        && !ctx
+            .config
+            .include_packages
+            .iter()
+            .any(|p| package_matches(&qualified, p) || package_matches(original_dotted, p))
+    {
+        return Some("not_in_include_packages".into());
+    }
+    None
+}
+
+fn package_matches(name: &str, pattern: &str) -> bool {
+    let pat = pattern.trim_end_matches('.').trim_end_matches('*');
+    name == pat || name.starts_with(&format!("{pat}."))
+}
+
+fn is_enum_class(dex: &DexFile, class_i: usize) -> bool {
+    let class = &dex.classes[class_i];
+    if class.access_flags & ACC_ENUM != 0 {
+        return true;
+    }
+    dex.type_descriptor(class.superclass_idx)
+        .is_some_and(|d| d == ENUM_SUPER)
+}
+
+fn class_has_keep(dex: &DexFile, class_i: usize) -> bool {
+    let Some(dir) = &dex.classes[class_i].annotations else {
+        return false;
+    };
+    dir.class_annotations.iter().any(|item| {
+        dex.type_descriptor(item.annotation.type_idx)
+            .is_some_and(|d| d == KEEP_DESC)
+    })
+}
+
+fn method_has_keep(dex: &DexFile, class_i: usize, method_idx: u32) -> bool {
+    let Some(dir) = &dex.classes[class_i].annotations else {
+        return false;
+    };
+    dir.methods.iter().any(|method| {
+        method.method_idx == method_idx
+            && method.annotations.iter().any(|item| {
+                dex.type_descriptor(item.annotation.type_idx)
+                    .is_some_and(|d| d == KEEP_DESC)
+            })
+    })
+}
+
+fn method_name(dex: &DexFile, method_idx: u32) -> String {
+    dex.methods
+        .get(method_idx as usize)
+        .and_then(|m| dex.string_lossy(m.name_idx))
+        .unwrap_or_else(|| "?".into())
+}
+
+fn method_class_and_name(dex: &DexFile, method_idx: u32) -> (String, String) {
+    let Some(method) = dex.methods.get(method_idx as usize) else {
+        return ("?".into(), "?".into());
+    };
+    let class = dex
+        .type_descriptor(u32::from(method.class_idx))
+        .unwrap_or_else(|| "?".into());
+    let name = dex
+        .string_lossy(method.name_idx)
+        .unwrap_or_else(|| "?".into());
+    (class, name)
+}
+
+fn sensitive_argument_pcs(
+    ctx: &mut PassContext<'_>,
+    code: &CodeItem,
+    class_name: &str,
+    method_name: &str,
+) -> Result<HashSet<u32>> {
+    let decoded = walk_instructions(&code.insns)?;
+    let mut last_const: HashMap<u16, (u32, u32)> = HashMap::new();
+    let mut excluded = HashSet::new();
+    for insn in &decoded {
+        if insn.opcode == 0x1a || insn.opcode == 0x1b {
+            if let Some(idx) = insn.index {
+                let dest = const_string_dest(&code.insns, insn.pc as usize);
+                last_const.insert(dest, (insn.pc, idx));
+            }
+            continue;
+        }
+        if !is_invoke(insn.opcode) {
+            continue;
+        }
+        let Some(method_idx) = insn.index else {
+            continue;
+        };
+        let (target_class, target_name) = method_class_and_name(ctx.dex, method_idx);
+        let Some(kind) = sensitive_call(&target_class, &target_name) else {
+            continue;
+        };
+        let regs = invoke_registers(&code.insns, insn.pc as usize, insn.opcode);
+        ctx.report.warn(
+            kind,
+            format!("{target_class}->{target_name} in {class_name}.{method_name}"),
+            Some(class_name.to_string()),
+            Some(method_name.to_string()),
+        );
+        for reg in regs {
+            if let Some((pc, _)) = last_const.get(&reg) {
+                excluded.insert(*pc);
+            }
+        }
+    }
+    Ok(excluded)
+}
+
+fn is_invoke(opcode: u8) -> bool {
+    matches!(opcode, 0x6e..=0x72 | 0x74..=0x78 | 0xfa | 0xfb)
+}
+
+fn sensitive_call(class_desc: &str, name: &str) -> Option<&'static str> {
+    match (class_desc, name) {
+        ("Ljava/lang/Class;", "forName") => Some("reflection"),
+        (
+            "Ljava/lang/Class;",
+            "getDeclaredMethod" | "getMethod" | "getDeclaredField" | "getField",
+        ) => Some("reflection"),
+        ("Landroid/content/res/Resources;", "getIdentifier") => Some("reflection"),
+        ("Ljava/lang/System;", "loadLibrary") => Some("jni"),
+        _ => None,
+    }
+}
+
+fn invoke_registers(insns: &[u16], pc: usize, opcode: u8) -> Vec<u16> {
+    if matches!(opcode, 0x74..=0x78 | 0xfb) {
+        let count = insns[pc] >> 8;
+        let first = insns[pc + 2];
+        return (0..count).map(|i| first + i).collect();
+    }
+    let ag = insns[pc] >> 8;
+    let count = ag >> 4;
+    let g = ag & 0x0f;
+    let packed = insns[pc + 2];
+    let c = packed & 0x0f;
+    let d = (packed >> 4) & 0x0f;
+    let e = (packed >> 8) & 0x0f;
+    let f = (packed >> 12) & 0x0f;
+    let regs = [c, d, e, f, g];
+    regs.iter().take(count as usize).copied().collect()
+}
