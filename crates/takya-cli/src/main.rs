@@ -1,6 +1,7 @@
 mod archive;
 mod config;
 mod exit;
+mod metrics;
 mod profile;
 
 use std::collections::BTreeSet;
@@ -27,6 +28,7 @@ use crate::archive::{
 };
 use crate::config::{ProtectOverrides, ResolvedProtect, load_config, resolve_protect};
 use crate::exit::{CliError, CliResult, SUCCESS};
+use crate::metrics::{ProtectMetrics, StageClock, write_benchmark_fixtures, write_metrics};
 use crate::profile::refresh_baseline_profile;
 
 #[derive(Parser, Debug)]
@@ -60,6 +62,11 @@ enum Commands {
     KeepRules {
         #[arg(short, long)]
         output: Option<PathBuf>,
+    },
+    /// Measure protect stages on fixture APK/AAB inputs and write JSON + Markdown
+    Benchmark {
+        #[arg(long, default_value = "target/takya-bench")]
+        output_dir: PathBuf,
     },
 }
 
@@ -114,6 +121,9 @@ struct ProtectArgs {
     /// Override integrity.enableJni
     #[arg(long = "enable-jni")]
     enable_jni: Option<bool>,
+    /// Write takya-metrics/v1 JSON with stage timings and size deltas
+    #[arg(long)]
+    metrics: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -147,6 +157,7 @@ fn run(cli: Cli) -> CliResult<()> {
             &args.input,
             &args.output,
             args.config.as_deref(),
+            args.metrics.as_deref(),
             ProtectOverrides {
                 mapping: args.mapping,
                 include_package: args.include_package,
@@ -171,6 +182,7 @@ fn run(cli: Cli) -> CliResult<()> {
             expected_cert_sha256,
         } => verify_integrity_path(&path, expected_cert_sha256.as_deref()),
         Commands::KeepRules { output } => keep_rules(output.as_deref()),
+        Commands::Benchmark { output_dir } => run_benchmark(&output_dir),
     }
 }
 
@@ -332,6 +344,7 @@ fn protect_path(
     input: &Path,
     output: &Path,
     config_path: Option<&Path>,
+    metrics_path: Option<&Path>,
     overrides: ProtectOverrides,
 ) -> CliResult<()> {
     if !input.exists() {
@@ -378,9 +391,15 @@ fn protect_path(
         report.notes.push(format!("variant: {variant}"));
     }
     let archive = archive_kind(input);
+    let mut clock = StageClock::start();
     let any_pass = resolved.string_encryption.enabled
         || resolved.resource_obfuscation.enabled
-        || resolved.integrity.enabled;
+        || resolved.integrity.enabled
+        || resolved.control_flow_flattening.enabled
+        || !resolved.control_flow_flattening.methods.is_empty()
+        || resolved.static_string_encryption.enabled
+        || resolved.strip_source_file
+        || resolved.strip_debug_info;
     if !any_pass {
         copy_unmodified(input, output)?;
         report.notes.push(
@@ -401,19 +420,23 @@ fn protect_path(
             report
                 .notes
                 .extend(refresh_baseline_profile(input, output, kind)?);
+            clock.mark("strings");
         } else {
             copy_unmodified(input, output)?;
             report.notes.push(
                 "stringEncryption.enabled=false; DEX entries copied without rewriting.".into(),
             );
+            clock.mark("copy");
         }
         if resolved.resource_obfuscation.enabled {
             // The literals come from the input: in the output they are already encrypted.
             let literals = archive_string_literals(input, kind)?;
             apply_resource_obfuscation(output, &resolved, literals, &mut report)?;
+            clock.mark("resources");
         }
         if resolved.integrity.enabled {
             apply_integrity(output, kind, &resolved, &mut report)?;
+            clock.mark("integrity");
         }
         if resolved.string_encryption.enabled
             || (resolved.resource_obfuscation.enabled && !resolved.resource_obfuscation.dry_run)
@@ -479,6 +502,7 @@ fn protect_path(
             fs::write(output, protected)
                 .map_err(|e| CliError::io(format!("writing {}: {e}", output.display())))?;
         }
+        clock.mark("dex");
     }
     if let Some(path) = resolved.report.as_deref() {
         if let Some(parent) = path.parent()
@@ -488,6 +512,10 @@ fn protect_path(
                 .map_err(|e| CliError::io(format!("creating {}: {e}", parent.display())))?;
         }
         write_report(path, &report).map_err(|e| CliError::io(format!("{e}")))?;
+    }
+    if let Some(path) = metrics_path {
+        let metrics = ProtectMetrics::from_report(input, output, clock.finish(), &report)?;
+        write_metrics(path, &metrics)?;
     }
     println!(
         "OK protected {} -> {} (encrypted {}, excluded {}, resources obfuscated {})",
@@ -652,6 +680,52 @@ fn verify_integrity_path(path: &Path, expected_cert_sha256: Option<&str>) -> Cli
         )));
     }
     println!("OK {}", path.display());
+    Ok(())
+}
+
+fn run_benchmark(output_dir: &Path) -> CliResult<()> {
+    let (apk, aab) = write_benchmark_fixtures(output_dir)?;
+    let mut summaries = Vec::new();
+    for (label, input) in [("apk", apk), ("aab", aab)] {
+        let output = output_dir.join(format!("protected-{label}.{}", label));
+        let report = output_dir.join(format!("{label}-takya-report.json"));
+        let metrics_path = output_dir.join(format!("{label}-takya-metrics.json"));
+        protect_path(
+            &input,
+            &output,
+            None,
+            Some(&metrics_path),
+            ProtectOverrides {
+                report: Some(report),
+                obfuscate_resources: true,
+                integrity: label == "apk",
+                expected_cert_sha256: Some(
+                    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
+                ),
+                seed: Some("74616b79612d62656e6368".into()),
+                ..ProtectOverrides::default()
+            },
+        )?;
+        let metrics: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(&metrics_path)
+                .map_err(|e| CliError::io(format!("reading metrics: {e}")))?,
+        )
+        .map_err(|e| CliError::io(format!("parsing metrics: {e}")))?;
+        summaries.push((label.to_string(), metrics, metrics_path));
+    }
+    let mut markdown = String::from("# Takya benchmark\n\n");
+    for (label, _, path) in &summaries {
+        let text = fs::read_to_string(path).map_err(|e| CliError::io(format!("{e}")))?;
+        let parsed: ProtectMetrics =
+            serde_json::from_str(&text).map_err(|e| CliError::io(format!("metrics json: {e}")))?;
+        markdown.push_str(&format!("### {label}\n\n"));
+        markdown.push_str(&parsed.to_markdown());
+        markdown.push('\n');
+    }
+    let md_path = output_dir.join("takya-benchmark.md");
+    fs::write(&md_path, markdown.as_bytes())
+        .map_err(|e| CliError::io(format!("writing {}: {e}", md_path.display())))?;
+    println!("OK wrote {}", md_path.display());
     Ok(())
 }
 
