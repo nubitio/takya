@@ -13,10 +13,10 @@ pub enum DexError {
     InvalidMagic([u8; 8]),
     #[error("unsupported DEX version {version}: {reason}")]
     UnsupportedVersion { version: String, reason: String },
-    #[error(
-        "DEX version 041 detected (container header); full parse/write is not supported in stage 1"
-    )]
-    Dex041Detected,
+    #[error("DEX container holds {0} logical DEX files; parse it as a container")]
+    MultipleDexInContainer(usize),
+    #[error("invalid DEX container: {0}")]
+    InvalidContainer(String),
     #[error("unsupported endian tag {0:#010x}")]
     UnsupportedEndian(u32),
     #[error("invalid header size {actual} (expected {expected})")]

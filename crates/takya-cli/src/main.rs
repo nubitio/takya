@@ -9,9 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
-use takya_dex::{
-    DexError, DexVersion, detect_version, inspect_dex, parse_dex, roundtrip, verify_dex,
-};
+use takya_dex::{DexFile, inspect_dex, parse_container, roundtrip, verify_container};
 use takya_integrity::{
     ArchiveKind as IntegrityArchiveKind, IntegrityChecks, IntegrityOptions, IntegrityPolicy,
     protect_integrity_file, verify_archive_file,
@@ -20,7 +18,7 @@ use takya_mapping::{
     IntegrityDexHash, IntegrityStats, ResourceStats, TakyaReport, generate_keep_rules,
     parse_mapping, write_report,
 };
-use takya_passes::{PassConfig, parse_seed_hex, protect_dex};
+use takya_passes::{PassConfig, parse_seed_hex, protect_app, protect_dex};
 use takya_res::{ResourceOptions, inspect_resources_bytes, protect_resources_file};
 
 use crate::archive::{
@@ -218,18 +216,18 @@ fn inspect_archive(path: &Path, kind: ArchiveKind) -> CliResult<()> {
 }
 
 fn inspect_dex_bytes(label: String, bytes: &[u8]) -> CliResult<()> {
-    match detect_version(bytes) {
-        Ok(DexVersion::V041) => {
-            println!("file: {label}");
-            println!("dex_version: 041");
-            println!("note: DEX 041 container detected; full IR parse is not supported in stage 1");
-            return Ok(());
-        }
-        Ok(_) => {}
-        Err(err) => return Err(CliError::input(format!("{label}: {err}"))),
+    let files = parse_container(bytes).map_err(|e| CliError::input(format!("{label}: {e}")))?;
+    if files.len() > 1 {
+        println!("container: {label} ({} logical DEX files)", files.len());
     }
-    let dex = parse_dex(bytes).map_err(|e| CliError::input(format!("{label}: {e}")))?;
-    let report = inspect_dex(&dex);
+    for dex in &files {
+        print_inspection(&label, dex);
+    }
+    Ok(())
+}
+
+fn print_inspection(label: &str, dex: &DexFile) {
+    let report = inspect_dex(dex);
     println!("file: {label}");
     println!("dex_version: {}", report.version);
     println!("file_size: {}", report.file_size);
@@ -254,7 +252,6 @@ fn inspect_dex_bytes(label: String, bytes: &[u8]) -> CliResult<()> {
             report.compose_or_enum_markers.len()
         );
     }
-    Ok(())
 }
 
 fn verify_path(path: &Path) -> CliResult<()> {
@@ -281,27 +278,23 @@ fn verify_path(path: &Path) -> CliResult<()> {
 }
 
 fn verify_dex_bytes(label: &str, bytes: &[u8]) -> CliResult<()> {
-    match verify_dex(bytes) {
-        Ok(report) => {
-            println!("dex: {label}");
-            println!("dex_version: {}", report.version.as_str());
-            println!("file_size: {}", report.file_size);
-            println!(
-                "ids: strings={} types={} protos={} fields={} methods={} classes={}",
-                report.string_ids,
-                report.type_ids,
-                report.proto_ids,
-                report.field_ids,
-                report.method_ids,
-                report.class_defs
-            );
-            Ok(())
-        }
-        Err(DexError::Dex041Detected) => Err(CliError::protect(
-            "DEX 041 detected; verification of container DEX is not supported in stage 1",
-        )),
-        Err(err) => Err(CliError::protect(format!("VERIFY FAILED ({label}): {err}"))),
+    let reports = verify_container(bytes)
+        .map_err(|err| CliError::protect(format!("VERIFY FAILED ({label}): {err}")))?;
+    for report in reports {
+        println!("dex: {label}");
+        println!("dex_version: {}", report.version.as_str());
+        println!("file_size: {}", report.file_size);
+        println!(
+            "ids: strings={} types={} protos={} fields={} methods={} classes={}",
+            report.string_ids,
+            report.type_ids,
+            report.proto_ids,
+            report.field_ids,
+            report.method_ids,
+            report.class_defs
+        );
     }
+    Ok(())
 }
 
 fn roundtrip_path(input: &Path, output: &Path) -> CliResult<()> {
@@ -309,7 +302,7 @@ fn roundtrip_path(input: &Path, output: &Path) -> CliResult<()> {
         fs::read(input).map_err(|e| CliError::io(format!("reading {}: {e}", input.display())))?;
     let rewritten =
         roundtrip(&bytes).map_err(|e| CliError::protect(format!("roundtrip failed: {e}")))?;
-    verify_dex(&rewritten)
+    verify_container(&rewritten)
         .map_err(|e| CliError::protect(format!("rewritten DEX failed verification: {e}")))?;
     fs::write(output, rewritten)
         .map_err(|e| CliError::io(format!("writing {}: {e}", output.display())))?;
@@ -678,8 +671,8 @@ fn protect_archive(
     config: &PassConfig,
     report: &mut TakyaReport,
 ) -> CliResult<()> {
-    rewrite_archive(input, output, kind, |name, bytes| {
-        protect_dex(bytes, name, mapping, config, report)
-            .map_err(|e| CliError::protect(format!("{name}: {e}")))
+    rewrite_archive(input, output, kind, |files| {
+        protect_app(files, mapping, config, report)
+            .map_err(|e| CliError::protect(format!("protect failed: {e}")))
     })
 }

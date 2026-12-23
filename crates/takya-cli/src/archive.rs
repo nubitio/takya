@@ -10,7 +10,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
 
-use takya_dex::{parse_dex, string_literals};
+use takya_dex::{parse_container, string_literals};
 use zip::write::SimpleFileOptions;
 
 use crate::exit::{CliError, CliResult};
@@ -120,10 +120,10 @@ pub fn archive_string_literals(path: &Path, kind: ArchiveKind) -> CliResult<BTre
     let mut literals = BTreeSet::new();
     for name in find_dex_entries(path, kind)? {
         let bytes = read_zip_entry(path, &name)?;
-        let found = parse_dex(&bytes)
-            .and_then(|dex| string_literals(&dex))
-            .map_err(|e| CliError::input(format!("reading string literals of {name}: {e}")))?;
-        literals.extend(found);
+        let fail = |e| CliError::input(format!("reading string literals of {name}: {e}"));
+        for dex in parse_container(&bytes).map_err(fail)? {
+            literals.extend(string_literals(&dex).map_err(fail)?);
+        }
     }
     Ok(literals)
 }
@@ -154,16 +154,27 @@ pub fn replace_entries(path: &Path, changes: &HashMap<String, Option<Vec<u8>>>) 
     fs::rename(&tmp, path).map_err(|e| fail(&e))
 }
 
-/// Rewrite an APK/AAB, transforming only matching DEX entries.
+/// Rewrite an APK/AAB. `transform` gets every DEX of the app at once, as `(name, bytes)`.
 pub fn rewrite_archive<F>(
     input: &Path,
     output: &Path,
     kind: ArchiveKind,
-    mut transform_dex: F,
+    transform: F,
 ) -> CliResult<()>
 where
-    F: FnMut(&str, &[u8]) -> CliResult<Vec<u8>>,
+    F: FnOnce(&[(String, Vec<u8>)]) -> CliResult<Vec<Vec<u8>>>,
 {
+    let mut dex_files = Vec::new();
+    for name in list_dex_entries(input, kind)? {
+        let bytes = read_zip_entry(input, &name)?;
+        dex_files.push((name, bytes));
+    }
+    let transformed = transform(&dex_files)?;
+    let mut replacements: HashMap<String, Vec<u8>> = dex_files
+        .into_iter()
+        .map(|(name, _)| name)
+        .zip(transformed)
+        .collect();
     let file = fs::File::open(input)
         .map_err(|e| CliError::input(format!("opening {}: {e}", input.display())))?;
     let mut archive = zip::ZipArchive::new(file)
@@ -178,7 +189,6 @@ where
         .map_err(|e| CliError::io(format!("creating {}: {e}", output.display())))?;
     let mut writer = zip::ZipWriter::new(out_file);
 
-    let mut saw_dex = false;
     for i in 0..archive.len() {
         let mut entry = archive
             .by_index(i)
@@ -198,12 +208,7 @@ where
             .map_err(|e| CliError::io(format!("reading ZIP entry {name}: {e}")))?;
         // DEX keeps its compression too: with minSdk 28+ AGP stores it uncompressed so ART can map
         // it from the APK, and `android:useEmbeddedDex` requires it.
-        let data = if is_archive_dex(kind, &name) {
-            saw_dex = true;
-            transform_dex(&name, &bytes)?
-        } else {
-            bytes
-        };
+        let data = replacements.remove(&name).unwrap_or(bytes);
         let options = SimpleFileOptions::default().compression_method(compression);
         writer
             .start_file(&name, options)
@@ -215,13 +220,6 @@ where
     writer
         .finish()
         .map_err(|e| CliError::io(format!("finishing {}: {e}", output.display())))?;
-    if !saw_dex {
-        return Err(CliError::input(format!(
-            "no {} DEX entries found in {}",
-            kind.label(),
-            input.display()
-        )));
-    }
     Ok(())
 }
 

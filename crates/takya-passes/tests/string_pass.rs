@@ -1,6 +1,9 @@
 use takya_dex::{DexString, build_stage1_dex, parse_dex, verify_dex, write_dex};
 use takya_mapping::{TakyaReport, parse_mapping};
-use takya_passes::{PassConfig, decode_payload, decrypt_string, derive_key, protect_dex};
+use takya_passes::{
+    PassConfig, STRINGS_CLASS, VAULT_CLASS, decode_payload, decrypt_string, derive_key,
+    protect_app, protect_dex,
+};
 
 #[test]
 fn stage1_fixture_encrypts_app_strings_and_verifies() {
@@ -194,4 +197,43 @@ fn extract_fill_array_payloads(insns: &[u16]) -> Vec<Vec<u8>> {
         out.push(bytes);
     }
     out
+}
+
+/// ART loads one `TakyaStringVault` per app, so the ids of every DEX must point into it.
+#[test]
+fn multidex_app_shares_one_vault() {
+    let first = build_stage1_dex().unwrap();
+    // The same code under another class name and with one more string to encrypt.
+    let mut dex = parse_dex(&first).unwrap();
+    for string in &mut dex.strings {
+        let text = string.to_string_lossy();
+        if text.starts_with("Ltakya/") {
+            *string = DexString::from_utf8(&text.replace("Ltakya/", "Lsecond/"));
+        }
+    }
+    let second = write_dex(&dex).unwrap();
+    let files = [
+        ("classes.dex".to_string(), first),
+        ("classes2.dex".to_string(), second),
+    ];
+    let config = PassConfig {
+        seed: Some(b"multidex".to_vec()),
+        ..PassConfig::default()
+    };
+    let mut report = TakyaReport::new();
+    let out = protect_app(&files, None, &config, &mut report).unwrap();
+    let parsed: Vec<_> = out.iter().map(|bytes| parse_dex(bytes).unwrap()).collect();
+    let vaults = parsed
+        .iter()
+        .filter(|dex| dex.class_by_descriptor(VAULT_CLASS).is_some())
+        .count();
+    assert_eq!(vaults, 1);
+    assert!(parsed.iter().all(|dex| dex.has_method(STRINGS_CLASS, "d")));
+    // The fixture has no runtime, and a real app like this would crash.
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.message.contains("add the Takya runtime"))
+    );
 }

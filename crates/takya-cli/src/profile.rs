@@ -11,7 +11,7 @@ use std::path::Path;
 use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
-use takya_dex::{DexFile, parse_dex};
+use takya_dex::{DexFile, parse_container};
 
 use crate::archive::{ArchiveKind, find_dex_entries, read_zip_entry, replace_entries};
 use crate::exit::{CliError, CliResult};
@@ -44,9 +44,14 @@ pub fn refresh_baseline_profile(
         let after = read_zip_entry(output, &dex_name)?;
         if before != after {
             let parse = |bytes: &[u8]| {
-                parse_dex(bytes).map_err(|e| CliError::protect(format!("{dex_name}: {e}")))
+                parse_container(bytes).map_err(|e| CliError::protect(format!("{dex_name}: {e}")))
             };
-            same_indices &= profile_indices_match(&parse(&before)?, &parse(&after)?);
+            let (old, new) = (parse(&before)?, parse(&after)?);
+            same_indices &= old.len() == new.len()
+                && old
+                    .iter()
+                    .zip(&new)
+                    .all(|(a, b)| profile_indices_match(a, b));
             crcs.insert(crc32fast::hash(&before), crc32fast::hash(&after));
         }
     }

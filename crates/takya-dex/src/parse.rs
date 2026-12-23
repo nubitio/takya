@@ -12,25 +12,84 @@ use crate::reader::{
     DexVersion, Header, MapItemType, NO_INDEX, Reader, find_map_item, parse_map_list,
 };
 
+/// Parse a file with a single DEX: any file up to version 040, or a version 041 container that
+/// holds one logical DEX.
 pub fn parse_dex(data: &[u8]) -> Result<DexFile> {
-    let reader = Reader::new(data);
-    let (version, header) = Header::parse(&reader)?;
-    if version == DexVersion::V041 {
-        return Err(DexError::Dex041Detected);
+    let mut files = parse_container(data)?;
+    if files.len() != 1 {
+        return Err(DexError::MultipleDexInContainer(files.len()));
     }
-    if header.file_size as usize != data.len() {
-        return Err(DexError::FileSizeMismatch {
-            header: header.file_size,
-            actual: data.len() as u32,
-        });
-    }
+    Ok(files.remove(0))
+}
 
-    let strings = parse_strings(&reader, &header)?;
-    let types = parse_types(&reader, &header, strings.len() as u32)?;
-    let protos = parse_protos(&reader, &header, strings.len() as u32, types.len() as u32)?;
-    let fields = parse_fields(&reader, &header, types.len() as u32, strings.len() as u32)?;
+/// Parse every logical DEX of a file, in order. Files up to version 040 always hold one.
+///
+/// Sections shared inside a version 041 container (the string table, in what D8 writes) appear in
+/// each of the returned files.
+pub fn parse_container(data: &[u8]) -> Result<Vec<DexFile>> {
+    let reader = Reader::new(data);
+    logical_files(&reader)?
+        .into_iter()
+        .map(|(version, header)| parse_logical(&reader, data, version, header))
+        .collect()
+}
+
+/// Headers of the logical DEX files, after checking that they cover the whole buffer.
+pub(crate) fn logical_files(reader: &Reader<'_>) -> Result<Vec<(DexVersion, Header)>> {
+    let (version, header) = Header::parse(reader)?;
+    if version != DexVersion::V041 {
+        if header.file_size as usize != reader.len() {
+            return Err(DexError::FileSizeMismatch {
+                header: header.file_size,
+                actual: reader.len() as u32,
+            });
+        }
+        return Ok(vec![(version, header)]);
+    }
+    let mut files = Vec::new();
+    let mut base = 0usize;
+    while base < reader.len() {
+        let (version, header) = Header::parse_at(reader, base)?;
+        let fail = |reason: String| {
+            Err(DexError::InvalidContainer(format!(
+                "logical DEX at {base:#x}: {reason}"
+            )))
+        };
+        if version != DexVersion::V041 {
+            return fail(format!("version {} inside a container", version.as_str()));
+        }
+        if header.container_size != Some(reader.len() as u32) {
+            return fail(format!(
+                "container_size {:?} but the file has {} bytes",
+                header.container_size,
+                reader.len()
+            ));
+        }
+        if header.header_offset != Some(base as u32) {
+            return fail(format!("header_offset is {:?}", header.header_offset));
+        }
+        let size = header.file_size as usize;
+        if size < header.header_size as usize || size > reader.len() - base || size % 4 != 0 {
+            return fail(format!("file_size {size} is out of range"));
+        }
+        files.push((version, header));
+        base += size;
+    }
+    Ok(files)
+}
+
+fn parse_logical(
+    reader: &Reader<'_>,
+    data: &[u8],
+    version: DexVersion,
+    header: Header,
+) -> Result<DexFile> {
+    let strings = parse_strings(reader, &header)?;
+    let types = parse_types(reader, &header, strings.len() as u32)?;
+    let protos = parse_protos(reader, &header, strings.len() as u32, types.len() as u32)?;
+    let fields = parse_fields(reader, &header, types.len() as u32, strings.len() as u32)?;
     let methods = parse_methods(
-        &reader,
+        reader,
         &header,
         types.len() as u32,
         protos.len() as u32,
@@ -40,23 +99,23 @@ pub fn parse_dex(data: &[u8]) -> Result<DexFile> {
     let map = if header.map_off == 0 {
         Vec::new()
     } else {
-        parse_map_list(&reader, header.map_off)?
+        parse_map_list(reader, header.map_off)?
     };
 
     let mut call_sites = Vec::new();
     let mut method_handles = Vec::new();
     let mut hiddenapi = None;
     if let Some(item) = find_map_item(&map, MapItemType::CallSiteIdItem) {
-        call_sites = parse_call_sites(&reader, data, item.offset, item.size)?;
+        call_sites = parse_call_sites(reader, data, item.offset, item.size)?;
     }
     if let Some(item) = find_map_item(&map, MapItemType::MethodHandleItem) {
-        method_handles = parse_method_handles(&reader, item.offset, item.size)?;
+        method_handles = parse_method_handles(reader, item.offset, item.size)?;
     }
     if let Some(item) = find_map_item(&map, MapItemType::HiddenApiClassDataItem) {
-        hiddenapi = Some(parse_hiddenapi(&reader, item.offset)?);
+        hiddenapi = Some(parse_hiddenapi(reader, item.offset)?);
     }
 
-    let classes = parse_classes(&reader, data, &header)?;
+    let classes = parse_classes(reader, data, &header)?;
 
     let link_data = if header.link_size == 0 || header.link_off == 0 {
         Vec::new()
@@ -83,7 +142,7 @@ pub fn parse_dex(data: &[u8]) -> Result<DexFile> {
     })
 }
 
-/// Detect DEX version from magic without a full parse. Used by inspect for v041.
+/// Detect DEX version from magic without a full parse.
 pub fn detect_version(data: &[u8]) -> Result<DexVersion> {
     let reader = Reader::new(data);
     let (version, _) = Header::parse(&reader)?;

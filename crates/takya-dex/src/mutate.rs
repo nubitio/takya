@@ -175,6 +175,14 @@ impl DexFile {
         Ok(before - self.strings.len())
     }
 
+    /// Whether `method_ids` already has a method with this class and name.
+    pub fn has_method(&self, class: &str, name: &str) -> bool {
+        self.methods.iter().any(|m| {
+            self.type_descriptor(u32::from(m.class_idx)).as_deref() == Some(class)
+                && self.string_lossy(m.name_idx).as_deref() == Some(name)
+        })
+    }
+
     /// Find a class definition by descriptor, if present.
     pub fn class_by_descriptor(&self, descriptor: &str) -> Option<usize> {
         self.classes.iter().position(|c| {

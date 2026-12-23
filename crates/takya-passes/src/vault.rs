@@ -1,7 +1,10 @@
 //! Inject or replace `TakyaStringVault` so the runtime can load the build key and payload.
 
+use std::collections::HashMap;
+
 use takya_dex::{ClassData, ClassDef, CodeItem, DexFile, EncodedField, EncodedMethod, NO_INDEX};
 
+use crate::crypto::{encode_payload, encrypt_string};
 use crate::error::{PassError, Result};
 
 pub const VAULT_CLASS: &str = "Lio/nubit/takya/runtime/TakyaStringVault;";
@@ -14,8 +17,49 @@ const ACC_STATIC: u32 = 0x0008;
 const ACC_FINAL: u32 = 0x0010;
 const ACC_CONSTRUCTOR: u32 = 0x1_0000;
 
+/// Strings encrypted across every DEX of the app.
+///
+/// The app has one `TakyaStringVault` class, so all its DEX files must share the key and the
+/// numbering: with one vault per DEX, ART would load the first and decode the rest as garbage.
+#[derive(Debug)]
+pub struct StringVault {
+    key: [u8; 32],
+    ids: HashMap<String, u32>,
+    ciphertexts: Vec<Vec<u8>>,
+}
+
+impl StringVault {
+    pub fn new(key: [u8; 32]) -> Self {
+        Self {
+            key,
+            ids: HashMap::new(),
+            ciphertexts: Vec::new(),
+        }
+    }
+
+    /// Id of `text`, encrypting it the first time it is seen.
+    pub fn intern(&mut self, text: &str) -> u32 {
+        if let Some(id) = self.ids.get(text) {
+            return *id;
+        }
+        let id = self.ciphertexts.len() as u32;
+        self.ciphertexts.push(encrypt_string(&self.key, id, text));
+        self.ids.insert(text.to_string(), id);
+        id
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ciphertexts.is_empty()
+    }
+
+    /// Write the key and the strings into the vault class of `dex`.
+    pub fn install(&self, dex: &mut DexFile) -> Result<()> {
+        install_vault(dex, &self.key, &encode_payload(&self.ciphertexts))
+    }
+}
+
 /// Install vault bytecode that materializes `KEY` and `PAYLOAD` in `<clinit>`.
-pub fn install_vault(dex: &mut DexFile, key: &[u8; 32], payload: &[u8]) -> Result<()> {
+fn install_vault(dex: &mut DexFile, key: &[u8; 32], payload: &[u8]) -> Result<()> {
     let class_idx = dex.intern_type(VAULT_CLASS);
     let object_idx = dex.intern_type("Ljava/lang/Object;");
     let init_idx = dex.intern_method(VAULT_CLASS, "<init>", "V", &[]);

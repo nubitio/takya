@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use takya_dex::{
-    DexFile, build_stage1_dex, inspect_dex, parse_dex, roundtrip, semantically_equivalent,
-    verify_dex, write_dex,
+    DexError, DexFile, DexVersion, build_stage1_dex, detect_version, inspect_dex, parse_container,
+    parse_dex, roundtrip, semantically_equivalent, verify_container, verify_dex, write_container,
+    write_dex,
 };
 
 fn fixtures_dir() -> PathBuf {
@@ -183,15 +184,52 @@ fn verifier_rejects_truncated_and_bad_checksum() {
     assert!(parse_dex(&bytes[..16]).is_err());
 }
 
+/// Compiled by D8 9.2.4 with `-Dcom.android.tools.r8.dexContainerExperiment=1` from fixtures/java.
+const D8_CONTAINER: &[u8] = include_bytes!("fixtures/d8-container-v041.dex");
+
 #[test]
-fn detect_v041_magic() {
-    let mut header = vec![0u8; 0x78];
-    header[0..8].copy_from_slice(b"dex\n041\0");
-    header[32..36].copy_from_slice(&(0x78u32).to_le_bytes());
-    header[36..40].copy_from_slice(&(0x78u32).to_le_bytes());
-    header[40..44].copy_from_slice(&0x1234_5678u32.to_le_bytes());
-    let err = parse_dex(&header).unwrap_err();
-    assert!(matches!(err, takya_dex::DexError::Dex041Detected));
+fn v041_written_by_d8_roundtrips() {
+    assert_eq!(detect_version(D8_CONTAINER).unwrap(), DexVersion::V041);
+    verify_dex(D8_CONTAINER).unwrap();
+    let original = parse_dex(D8_CONTAINER).unwrap();
+    let written = roundtrip(D8_CONTAINER).unwrap();
+    verify_dex(&written).unwrap();
+    assert!(semantically_equivalent(
+        &original,
+        &parse_dex(&written).unwrap()
+    ));
+}
+
+#[test]
+fn v041_container_keeps_its_logical_files_apart() {
+    let mut dex = parse_dex(D8_CONTAINER).unwrap();
+    // The `~~D8{…}` marker is in the table but nothing refers to it.
+    dex.gc_unused_strings().unwrap();
+    let container = write_container(&[dex.clone(), dex.clone(), dex.clone()]).unwrap();
+    assert_eq!(verify_container(&container).unwrap().len(), 3);
+    let parsed = parse_container(&container).unwrap();
+    assert!(
+        parsed
+            .iter()
+            .all(|file| semantically_equivalent(&dex, file))
+    );
+    assert!(matches!(
+        parse_dex(&container),
+        Err(DexError::MultipleDexInContainer(3))
+    ));
+    // A second pass is a fixed point.
+    assert_eq!(write_container(&parsed).unwrap(), container);
+}
+
+#[test]
+fn v041_rejects_inconsistent_containers() {
+    for (offset, value) in [(112, 1u32), (116, 4), (32, 8), (32, u32::MAX - 3)] {
+        let mut bytes = D8_CONTAINER.to_vec();
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(parse_container(&bytes).is_err(), "field at {offset}");
+    }
+    let old = parse_dex(&build_stage1_dex().unwrap()).unwrap();
+    assert!(write_container(&[old.clone(), old]).is_err());
 }
 
 #[test]
