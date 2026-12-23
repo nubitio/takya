@@ -1,0 +1,37 @@
+[package]
+name = "takya-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+takya-dex = { path = "../crates/takya-dex" }
+takya-res = { path = "../crates/takya-res" }
+
+[[bin]]
+name = "dex_parse"
+path = "fuzz_targets/dex_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "arsc_parse"
+path = "fuzz_targets/arsc_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pb_parse"
+path = "fuzz_targets/pb_parse.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]

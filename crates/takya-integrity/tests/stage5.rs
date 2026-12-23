@@ -2,7 +2,7 @@ use std::io::{Cursor, Write};
 
 use takya_integrity::{
     ArchiveKind, IntegrityChecks, IntegrityOptions, IntegrityPolicy, normalize_cert_sha256,
-    protect_integrity_bytes, sha256_hex, verify_archive_bytes,
+    protect_integrity_bytes, sha256_hex, verify_archive_bytes, verify_split_apks,
 };
 use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
@@ -128,6 +128,25 @@ fn colon_fingerprint_normalizes() {
         hex.chars()
             .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
     );
+}
+
+#[test]
+fn split_apks_contribute_feature_dex_hashes() {
+    let apk = zip_apk(&[
+        ("classes.dex", b"base-dex"),
+        ("classes2.dex", b"feature-dex"),
+    ]);
+    let (protected, _) = protect_integrity_bytes(&apk, ArchiveKind::Apk, &options()).unwrap();
+    let manifest = zip_entry(&protected, "assets/takya-integrity.json");
+    let base = zip_apk(&[
+        ("classes.dex", b"base-dex"),
+        ("assets/takya-integrity.json", &manifest),
+    ]);
+    let split = zip_apk(&[("classes.dex", b"feature-dex")]);
+    let only_base = verify_archive_bytes(&base, ArchiveKind::Apk, None).unwrap();
+    assert!(!only_base.dex_matches);
+    let split_ok = verify_split_apks(&base, &[&split], None).unwrap();
+    assert!(split_ok.dex_matches, "{:?}", split_ok.findings);
 }
 
 fn takya_integrity_test_rewrite(archive: &[u8]) -> Vec<(String, Vec<u8>)> {

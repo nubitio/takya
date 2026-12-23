@@ -21,6 +21,8 @@ const ENTRY_FLAG_PUBLIC: u16 = 0x0002;
 pub struct ResourceTable {
     pub global_strings: Vec<String>,
     pub global_utf8: bool,
+    pub global_style_count: u32,
+    pub global_styles: Vec<u8>,
     pub packages: Vec<Package>,
     pub extra_chunks: Vec<Vec<u8>>,
 }
@@ -59,6 +61,8 @@ pub fn parse_arsc(bytes: &[u8]) -> Result<ResourceTable> {
     let mut offset = header_size;
     let mut global_strings = Vec::new();
     let mut global_utf8 = true;
+    let mut global_style_count = 0u32;
+    let mut global_styles = Vec::new();
     let mut packages = Vec::new();
     let mut extra_chunks = Vec::new();
     let mut saw_pool = false;
@@ -73,6 +77,9 @@ pub fn parse_arsc(bytes: &[u8]) -> Result<ResourceTable> {
             RES_STRING_POOL_TYPE if !saw_pool => {
                 global_utf8 = read_u32(chunk, 16)? & UTF8_FLAG != 0;
                 global_strings = parse_string_pool(chunk)?;
+                let (style_count, styles) = extract_pool_styles(chunk)?;
+                global_style_count = style_count;
+                global_styles = styles;
                 saw_pool = true;
             }
             RES_TABLE_PACKAGE_TYPE => packages.push(parse_package(chunk)?),
@@ -86,9 +93,52 @@ pub fn parse_arsc(bytes: &[u8]) -> Result<ResourceTable> {
     Ok(ResourceTable {
         global_strings,
         global_utf8,
+        global_style_count,
+        global_styles,
         packages,
         extra_chunks,
     })
+}
+
+fn extract_pool_styles(chunk: &[u8]) -> Result<(u32, Vec<u8>)> {
+    let style_count = read_u32(chunk, 12)?;
+    let styles_start = read_u32(chunk, 24)? as usize;
+    if style_count == 0 || styles_start == 0 {
+        return Ok((0, Vec::new()));
+    }
+    if styles_start > chunk.len() {
+        return Err(ResError::msg("string pool stylesStart out of range"));
+    }
+    Ok((style_count, chunk[styles_start..].to_vec()))
+}
+
+/// Resource IDs listed in `RES_TABLE_OVERLAYABLE` policy chunks.
+pub fn overlayable_ids(table: &ResourceTable) -> Vec<u32> {
+    const RES_TABLE_OVERLAYABLE_POLICY_TYPE: u16 = 0x0205;
+    let mut ids = Vec::new();
+    for package in &table.packages {
+        for chunk in &package.body_chunks {
+            if chunk.len() < 16 {
+                continue;
+            }
+            let Ok(chunk_type) = read_u16(chunk, 0) else {
+                continue;
+            };
+            if chunk_type != RES_TABLE_OVERLAYABLE_POLICY_TYPE {
+                continue;
+            }
+            let Ok(entry_count) = read_u32(chunk, 12) else {
+                continue;
+            };
+            for i in 0..entry_count as usize {
+                let off = 16 + i * 4;
+                if let Ok(id) = read_u32(chunk, off) {
+                    ids.push(id);
+                }
+            }
+        }
+    }
+    ids
 }
 
 fn parse_package(chunk: &[u8]) -> Result<Package> {
@@ -345,7 +395,12 @@ pub fn rewrite_arsc(
 
 /// Serialize a parsed table back to bytes.
 pub fn write_arsc(table: &ResourceTable) -> Result<Vec<u8>> {
-    let global_pool = write_string_pool(&table.global_strings, table.global_utf8)?;
+    let global_pool = write_string_pool_with_styles(
+        &table.global_strings,
+        table.global_utf8,
+        table.global_style_count,
+        &table.global_styles,
+    )?;
     let mut packages = Vec::new();
     for package in &table.packages {
         packages.push(write_package(package)?);
@@ -393,6 +448,28 @@ fn write_package(package: &Package) -> Result<Vec<u8>> {
     write_u32(&mut out, package.last_public_key);
     write_u32(&mut out, package.type_id_offset);
     out.extend_from_slice(&body);
+    Ok(out)
+}
+
+fn write_string_pool_with_styles(
+    strings: &[String],
+    utf8: bool,
+    style_count: u32,
+    styles: &[u8],
+) -> Result<Vec<u8>> {
+    let mut out = write_string_pool(strings, utf8)?;
+    if style_count == 0 || styles.is_empty() {
+        return Ok(out);
+    }
+    let styles_start = out.len() as u32;
+    out.extend_from_slice(styles);
+    while out.len() % 4 != 0 {
+        out.push(0);
+    }
+    let size = out.len() as u32;
+    out[4..8].copy_from_slice(&size.to_le_bytes());
+    out[12..16].copy_from_slice(&style_count.to_le_bytes());
+    out[24..28].copy_from_slice(&styles_start.to_le_bytes());
     Ok(out)
 }
 
@@ -539,6 +616,8 @@ pub fn build_fixture_arsc(package_name: &str, entries: &[FixtureEntry]) -> Resul
     let table = ResourceTable {
         global_strings,
         global_utf8: true,
+        global_style_count: 0,
+        global_styles: Vec::new(),
         packages: vec![Package {
             id: 0x7f,
             name: package_name.into(),

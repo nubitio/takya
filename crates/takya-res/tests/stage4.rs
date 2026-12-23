@@ -1,7 +1,7 @@
 use takya_res::proto::{decode_resource_table, item, value};
 use takya_res::{
-    ResourceOptions, build_fixture_aab, build_fixture_apk, file_extension, parse_arsc,
-    protect_resources_bytes, read_zip, roundtrip_arsc, roundtrip_pb,
+    ResourceOptions, build_fixture_aab, build_fixture_apk, file_extension, overlayable_ids,
+    parse_arsc, protect_resources_bytes, read_zip, roundtrip_arsc, roundtrip_pb, write_arsc,
 };
 
 fn options(dry_run: bool) -> ResourceOptions {
@@ -203,4 +203,49 @@ fn already_short_paths_are_idempotent() {
     apk_names.sort();
     apk_names.dedup();
     assert_eq!(apk_names.len(), apk_zip.entries.len());
+}
+
+#[test]
+fn arsc_roundtrip_preserves_styled_string_pool() {
+    let apk = build_fixture_apk(false).unwrap();
+    let zip = read_zip(&apk).unwrap();
+    let mut table = parse_arsc(zip.get("resources.arsc").unwrap()).unwrap();
+    table.global_style_count = 1;
+    // Minimal style span list: name index, first char, last char, then END.
+    table.global_styles = vec![
+        0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    ];
+    let rewritten = write_arsc(&table).unwrap();
+    let parsed = parse_arsc(&rewritten).unwrap();
+    assert_eq!(parsed.global_style_count, 1);
+    assert_eq!(parsed.global_styles, table.global_styles);
+    let again = roundtrip_arsc(&rewritten).unwrap();
+    let reparsed = parse_arsc(&again).unwrap();
+    assert_eq!(reparsed.global_styles, table.global_styles);
+}
+
+#[test]
+fn arsc_multi_package_inventory_and_overlayable_ids() {
+    let apk = build_fixture_apk(false).unwrap();
+    let zip = read_zip(&apk).unwrap();
+    let mut table = parse_arsc(zip.get("resources.arsc").unwrap()).unwrap();
+    let mut second = table.packages[0].clone();
+    second.id = 0x80;
+    second.name = "io.nubit.takya.feature".into();
+    table.packages.push(second);
+    // RES_TABLE_OVERLAYABLE_POLICY: header + flags + count + one id
+    let overlay_id = (0x7fu32 << 24) | (1 << 16);
+    let mut policy = Vec::new();
+    policy.extend_from_slice(&0x0205u16.to_le_bytes());
+    policy.extend_from_slice(&16u16.to_le_bytes());
+    policy.extend_from_slice(&20u32.to_le_bytes());
+    policy.extend_from_slice(&0u32.to_le_bytes());
+    policy.extend_from_slice(&1u32.to_le_bytes());
+    policy.extend_from_slice(&overlay_id.to_le_bytes());
+    table.packages[0].body_chunks.push(policy);
+    let bytes = write_arsc(&table).unwrap();
+    let parsed = parse_arsc(&bytes).unwrap();
+    assert_eq!(parsed.packages.len(), 2);
+    assert_eq!(parsed.packages[1].name, "io.nubit.takya.feature");
+    assert!(overlayable_ids(&parsed).contains(&overlay_id));
 }

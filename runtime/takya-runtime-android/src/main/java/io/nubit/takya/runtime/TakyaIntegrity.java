@@ -23,7 +23,8 @@ import java.util.zip.ZipFile;
  * manifest produced by {@code takya-integrity} at build time.
  *
  * <p>Checks: APK signing certificate, {@code classes*.dex} SHA-256 of the installed
- * base APK ({@code sourceDir}), {@code FLAG_DEBUGGABLE}, {@link Debug#isDebuggerConnected()}
+ * base APK ({@code sourceDir}) and feature splits ({@code splitSourceDirs}),
+ * {@code FLAG_DEBUGGABLE}, {@link Debug#isDebuggerConnected()}
  * and, when the native library is packaged, {@code TracerPid} / {@code /proc/self/maps}.
  *
  * <p>These controls raise the cost of casual repackaging. They do not replace
@@ -175,33 +176,71 @@ public final class TakyaIntegrity {
             findings.add("application sourceDir is unavailable");
             return false;
         }
-        ZipFile zip = null;
+        List<String> apkPaths = new ArrayList<String>();
+        apkPaths.add(sourceDir);
+        String[] splits = context.getApplicationInfo().splitSourceDirs;
+        if (splits != null) {
+            for (int i = 0; i < splits.length; i++) {
+                if (splits[i] != null && !splits[i].isEmpty()) {
+                    apkPaths.add(splits[i]);
+                }
+            }
+        }
         try {
-            zip = new ZipFile(sourceDir);
             boolean matches = true;
+            List<String> installedHashes = new ArrayList<String>();
+            List<String> installedNames = new ArrayList<String>();
+            for (int p = 0; p < apkPaths.size(); p++) {
+                ZipFile zip = null;
+                try {
+                    zip = new ZipFile(apkPaths.get(p));
+                    Enumeration<? extends ZipEntry> entries = zip.entries();
+                    while (entries.hasMoreElements()) {
+                        ZipEntry entry = entries.nextElement();
+                        String name = entry.getName();
+                        if (!TakyaIntegrityManifest.isRootClassesDex(name)) {
+                            continue;
+                        }
+                        installedNames.add(name);
+                        installedHashes.add(sha256Of(zip.getInputStream(entry)));
+                    }
+                } finally {
+                    if (zip != null) {
+                        try {
+                            zip.close();
+                        } catch (Exception ignored) {
+                            // ignore
+                        }
+                    }
+                }
+            }
             for (int i = 0; i < manifest.dexNames.size(); i++) {
                 String listed = manifest.dexNames.get(i);
                 String apkName = TakyaIntegrityManifest.apkDexName(listed);
-                ZipEntry entry = zip.getEntry(apkName);
-                if (entry == null) {
-                    findings.add("installed APK is missing " + apkName);
-                    matches = false;
-                    continue;
-                }
-                String actual = sha256Of(zip.getInputStream(entry));
                 String expected = manifest.dexHashes.get(i);
-                if (!TakyaNativeBridge.constantTimeEqualsHex(actual, expected)) {
-                    findings.add("DEX hash mismatch for " + apkName);
+                boolean found = false;
+                for (int h = 0; h < installedHashes.size(); h++) {
+                    if (TakyaNativeBridge.constantTimeEqualsHex(installedHashes.get(h), expected)) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    findings.add("installed APK/splits are missing or altered " + apkName);
                     matches = false;
                 }
             }
-            Enumeration<? extends ZipEntry> entries = zip.entries();
-            while (entries.hasMoreElements()) {
-                ZipEntry entry = entries.nextElement();
-                String name = entry.getName();
-                if (TakyaIntegrityManifest.isRootClassesDex(name)
-                        && !manifestContainsApkDex(manifest, name)) {
-                    findings.add("installed APK contains extra DEX " + name);
+            for (int h = 0; h < installedHashes.size(); h++) {
+                boolean listed = false;
+                for (int i = 0; i < manifest.dexHashes.size(); i++) {
+                    if (TakyaNativeBridge.constantTimeEqualsHex(
+                            installedHashes.get(h), manifest.dexHashes.get(i))) {
+                        listed = true;
+                        break;
+                    }
+                }
+                if (!listed) {
+                    findings.add("installed APK contains extra DEX " + installedNames.get(h));
                     matches = false;
                 }
             }
@@ -209,24 +248,7 @@ public final class TakyaIntegrity {
         } catch (Exception e) {
             findings.add("DEX verification failed: " + e.getMessage());
             return false;
-        } finally {
-            if (zip != null) {
-                try {
-                    zip.close();
-                } catch (Exception ignored) {
-                    // ignore
-                }
-            }
         }
-    }
-
-    private static boolean manifestContainsApkDex(TakyaIntegrityManifest manifest, String apkName) {
-        for (int i = 0; i < manifest.dexNames.size(); i++) {
-            if (apkName.equals(TakyaIntegrityManifest.apkDexName(manifest.dexNames.get(i)))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static boolean isDebuggable(Context context) {

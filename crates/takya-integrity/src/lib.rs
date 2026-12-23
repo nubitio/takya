@@ -27,4 +27,6 @@ pub use policy::{IntegrityChecks, IntegrityPolicy};
 pub use protect::{
     IntegrityOptions, IntegrityReport, protect_integrity_bytes, protect_integrity_file,
 };
-pub use verify::{IntegrityVerification, verify_archive_bytes, verify_archive_file};
+pub use verify::{
+    IntegrityVerification, verify_archive_bytes, verify_archive_file, verify_split_apks,
+};

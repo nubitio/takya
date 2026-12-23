@@ -20,7 +20,7 @@ mod whitelist;
 mod ziprw;
 
 pub use aab::{collect_proto_manifest_keeps, inventory_pb, roundtrip_pb};
-pub use arsc::{FixtureEntry, build_fixture_arsc, parse_arsc, write_arsc};
+pub use arsc::{FixtureEntry, build_fixture_arsc, overlayable_ids, parse_arsc, write_arsc};
 pub use axml::collect_axml_keeps;
 pub use error::{ResError, Result};
 pub use fixture::{build_fixture_aab, build_fixture_apk};

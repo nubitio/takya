@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::aab::{apply_table_plan, collect_proto_manifest_keeps, encode_table, inventory_pb};
-use crate::arsc::{inventory, parse_arsc, rewrite_arsc};
+use crate::arsc::{inventory, overlayable_ids, parse_arsc, rewrite_arsc};
 use crate::axml::collect_axml_keeps;
 use crate::error::{ResError, Result};
 use crate::plan::{
@@ -97,6 +97,9 @@ fn protect_apk(bytes: &[u8], options: &ResourceOptions) -> Result<(Vec<u8>, Reso
         }
     }
     resolve_manifest_ids(&entries, &mut manifest);
+    for id in overlayable_ids(&table) {
+        manifest.keep_id(id);
+    }
     let plan = build_plan(&entries, &manifest, options);
     let mut report = report_from_plan("apk", options.dry_run, &plan);
     if zip.get("AndroidManifest.xml").is_some()
