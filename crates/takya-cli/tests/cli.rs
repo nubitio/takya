@@ -384,7 +384,10 @@ fn protect_obfuscates_apk_and_aab_resources_and_honors_dry_run() {
     ]);
     assert!(protect_aab.status.success(), "{protect_aab:?}");
     let aab_zip = zip::ZipArchive::new(std::fs::File::open(&aab_out).unwrap()).unwrap();
-    let aab_names: Vec<_> = aab_zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    let aab_names: Vec<_> = aab_zip
+        .file_names()
+        .map(|n| n.unwrap().into_owned())
+        .collect();
     assert!(
         aab_names
             .iter()
