@@ -57,34 +57,37 @@ fn flatten_try_catch_preserves_handler_and_result() {
                 == Some("greet")
         })
         .unwrap();
-    // registers: v0 result, v1 scratch after flatten, ins = this+k so original ins_size=2, registers=3
+    // v0 is a local, v1 = this, v2 = k (int). The try computes *and* returns its
+    // value in one block, and the handler is self-contained, so no local is live
+    // across a block boundary: the liveness gate flattens it. (A value computed
+    // in the try and read in a *later* block would be correctly skipped.)
     dex.classes[1].class_data.as_mut().unwrap().virtual_methods[greet_idx].code = Some(CodeItem {
         registers_size: 3,
         ins_size: 2,
         outs_size: 0,
         debug_info: None,
-        // const/4 v0, #0
-        // div-int/lit8 v0, v0, #0     -> throws
-        // const/16 v0, 42
-        // return v0
-        // handler: move-exception v1; const/16 v0, 7; return v0
+        // try block:
+        //   const/4 v0, #0
+        //   div-int/lit8 v0, v2, #0   -> always throws (div by zero)
+        //   return v0                 (dead, computed+returned in-block)
+        // handler:
+        //   move-exception v0; const/16 v0, 7; return v0
         insns: vec![
             0x0012, // const/4 v0, #0
-            0x00db, 0x0000, // div-int/lit8 v0, v0, #0
-            0x0013, 42,     // const/16 v0, 42
+            0x00db, 0x0002, // div-int/lit8 v0, v2, #0
             0x000f, // return v0
-            0x010d, // move-exception v1
+            0x000d, // move-exception v0
             0x0013, 7,      // const/16 v0, 7
             0x000f, // return v0
         ],
         tries: vec![TryItem {
             start_addr: 0,
-            insn_count: 5,
+            insn_count: 4,
             handler_idx: 0,
         }],
         handlers: vec![CatchHandler {
             typed: vec![],
-            catch_all: Some(6),
+            catch_all: Some(4),
         }],
     });
     let bytes = write_dex(&dex).unwrap();
@@ -117,6 +120,71 @@ fn dump_for_dexdump(name: &str, bytes: &[u8]) {
     let dir = std::path::Path::new("/tmp/takya-flatten");
     let _ = std::fs::create_dir_all(dir);
     let _ = std::fs::write(dir.join(name), bytes);
+}
+
+/// Mirrors the register flow of R8-compiled `catchDivide`, where a local (`v1`,
+/// the dividend/quotient) is defined in the entry block and read inside the
+/// `try` block. Routing that through a single dispatcher would leave `v1`
+/// `Undefined` on the prologue edge of the merge — the real "register v1 has
+/// type Undefined but expected Integer" ART rejection. The liveness gate must
+/// skip the method and report it, leaving the original bytecode untouched.
+#[test]
+fn flatten_skips_method_with_local_live_across_try() {
+    let mut dex = parse_dex(&stage1()).unwrap();
+    let greet_idx = dex.classes[1]
+        .class_data
+        .as_ref()
+        .unwrap()
+        .virtual_methods
+        .iter()
+        .position(|m| {
+            dex.string_lossy(dex.methods[m.method_idx as usize].name_idx)
+                .as_deref()
+                == Some("greet")
+        })
+        .unwrap();
+    // v2 = parameter; v1 = local defined in the entry block, read in the try.
+    //   const/16 v1, #84           (entry block)
+    //   div-int/2addr v1, v2       (try block: reads v1 from the entry block)
+    //   return v1
+    //   move-exception v0 ; const/4 v1, #7 ; return v1   (handler)
+    dex.classes[1].class_data.as_mut().unwrap().virtual_methods[greet_idx].code = Some(CodeItem {
+        registers_size: 3,
+        ins_size: 1,
+        outs_size: 0,
+        debug_info: None,
+        insns: vec![
+            0x0013, 84,     // const/16 v1, #84
+            0x21b3, // div-int/2addr v1, v2
+            0x000f, // return v1
+            0x000d, // move-exception v0
+            0x7112, // const/4 v1, #7
+            0x000f, // return v1
+        ],
+        tries: vec![TryItem {
+            start_addr: 2,
+            insn_count: 1,
+            handler_idx: 0,
+        }],
+        handlers: vec![CatchHandler {
+            typed: vec![],
+            catch_all: Some(4),
+        }],
+    });
+    let bytes = write_dex(&dex).unwrap();
+    let (_protected, report) = flatten_named(&bytes, "greet");
+    assert_eq!(
+        report.methods_flattened, 0,
+        "method must be skipped, not flattened"
+    );
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.message.contains("live across a block boundary")),
+        "expected a liveness skip warning, got {:?}",
+        report.warnings
+    );
 }
 
 #[test]

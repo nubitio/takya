@@ -126,8 +126,7 @@ impl StringVault {
             n
         ];
 
-        for logical in 0..n {
-            let physical = physical_of[logical];
+        for (logical, &physical) in physical_of.iter().enumerate() {
             let shard = physical % shard_count;
             let local = shard_fill[shard as usize];
             shard_fill[shard as usize] += 1;
@@ -370,6 +369,12 @@ fn build_vault_clinit(
     }
     let mut insns = prefix;
     for (fill_pc, data) in arrays {
+        // Every fill-array-data payload must start on an even code-unit offset.
+        // The prefix is padded once, but each payload can itself be an odd
+        // number of units, so re-align before the next one.
+        if insns.len() % 2 == 1 {
+            insns.push(0x0000);
+        }
         let payload_pc = insns.len();
         let rel = payload_pc as i32 - fill_pc as i32;
         insns[fill_pc + 1] = (rel as u32 & 0xffff) as u16;
@@ -424,4 +429,40 @@ fn emit_array_prefix(
     insns.push(field_idx);
     arrays.push((fill_pc, data.to_vec()));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use takya_dex::walk_instructions;
+
+    // Every fill-array-data payload must start on an even code-unit offset or
+    // ART rejects the class with "unaligned table". A payload whose unit count
+    // is odd used to leave the next one misaligned (regression: the native
+    // vault <clinit> crashed with VerifyError at TakyaStringVault.<clinit>).
+    #[test]
+    fn vault_clinit_payloads_are_all_even_aligned() {
+        // 31 and 17 bytes -> each payload has an odd number of data units,
+        // so without re-alignment the following payload lands on an odd offset.
+        let key = vec![0xabu8; 31];
+        let payload = vec![0xcdu8; 17];
+        let nonce = vec![0x5au8; 12];
+        let code = build_vault_clinit(7, 1, 2, 3, 4, true, &key, &payload, &nonce).unwrap();
+        let decoded = walk_instructions(&code.insns).unwrap();
+        let mut payloads = 0;
+        for insn in &decoded {
+            // fill-array-data (31t): points at a 0x0300 payload.
+            if insn.opcode == 0x26 {
+                let pc = insn.pc as usize;
+                let rel = (code.insns[pc + 1] as i32) | ((code.insns[pc + 2] as i32) << 16);
+                let target = pc as i32 + rel;
+                assert!(target >= 0 && (target as usize) < code.insns.len());
+                let target = target as usize;
+                assert_eq!(target % 2, 0, "payload at odd offset {target}");
+                assert_eq!(code.insns[target], 0x0300, "no payload ident at {target}");
+                payloads += 1;
+            }
+        }
+        assert_eq!(payloads, 3, "key, payload and nonce payloads expected");
+    }
 }
