@@ -1,5 +1,11 @@
 use crate::error::{DexError, Result};
 
+/// Vector for `count` items. The count comes from the file, so it is only a hint: a damaged one must
+/// end in a read error, not in a huge allocation.
+pub(crate) fn vec_for<T>(count: u32) -> Vec<T> {
+    Vec::with_capacity((count as usize).min(1 << 16))
+}
+
 /// Bounds-checked little-endian reader over a DEX buffer.
 #[derive(Clone, Copy)]
 pub struct Reader<'a> {
@@ -258,7 +264,7 @@ pub fn parse_map_list(reader: &Reader<'_>, map_off: u32) -> Result<Vec<MapItem>>
     reader.require_align4(map_off)?;
     let off = reader.check_offset(map_off)?;
     let size = reader.u32(off)?;
-    let mut items = Vec::with_capacity(size as usize);
+    let mut items = vec_for(size);
     for i in 0..size {
         let base = off + 4 + (i as usize) * 12;
         items.push(MapItem {

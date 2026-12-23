@@ -2,7 +2,7 @@ use crate::error::{DexError, Result};
 use crate::leb128::{
     read_sleb128, read_uleb128, read_uleb128p1, write_sleb128, write_uleb128, write_uleb128p1,
 };
-use crate::reader::Reader;
+use crate::reader::{Reader, vec_for};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EncodedValue {
@@ -125,7 +125,16 @@ fn sign_extend(value: u64, nbytes: usize) -> i64 {
     ((value << shift) as i64) >> shift
 }
 
-pub fn read_encoded_value(data: &[u8], offset: usize) -> Result<(EncodedValue, usize)> {
+/// Arrays and annotations nest. Compilers emit a handful of levels; the limit keeps a crafted file
+/// from exhausting the stack here and in every later walk over the value.
+const MAX_VALUE_DEPTH: usize = 64;
+
+fn read_value_at(data: &[u8], offset: usize, depth: usize) -> Result<(EncodedValue, usize)> {
+    if depth > MAX_VALUE_DEPTH {
+        return Err(DexError::EncodedValue(format!(
+            "values nested more than {MAX_VALUE_DEPTH} levels at {offset:#x}"
+        )));
+    }
     if offset >= data.len() {
         return Err(DexError::Truncated {
             offset,
@@ -180,12 +189,12 @@ pub fn read_encoded_value(data: &[u8], offset: usize) -> Result<(EncodedValue, u
         0x1a => EncodedValue::Method(sized(&mut cursor, 3)? as u32),
         0x1b => EncodedValue::Enum(sized(&mut cursor, 3)? as u32),
         0x1c => {
-            let (array, next) = read_encoded_array(data, cursor)?;
+            let (array, next) = read_array_at(data, cursor, depth + 1)?;
             cursor = next;
             EncodedValue::Array(array.values)
         }
         0x1d => {
-            let (ann, next) = read_encoded_annotation(data, cursor)?;
+            let (ann, next) = read_annotation_at(data, cursor, depth + 1)?;
             cursor = next;
             EncodedValue::Annotation(ann)
         }
@@ -201,27 +210,39 @@ pub fn read_encoded_value(data: &[u8], offset: usize) -> Result<(EncodedValue, u
 }
 
 pub fn read_encoded_array(data: &[u8], offset: usize) -> Result<(EncodedArray, usize)> {
+    read_array_at(data, offset, 0)
+}
+
+pub fn read_encoded_annotation(data: &[u8], offset: usize) -> Result<(EncodedAnnotation, usize)> {
+    read_annotation_at(data, offset, 0)
+}
+
+fn read_array_at(data: &[u8], offset: usize, depth: usize) -> Result<(EncodedArray, usize)> {
     let (size, n) = read_uleb128(data, offset)?;
     let mut cursor = offset + n;
-    let mut values = Vec::with_capacity(size as usize);
+    let mut values = vec_for(size);
     for _ in 0..size {
-        let (value, next) = read_encoded_value(data, cursor)?;
+        let (value, next) = read_value_at(data, cursor, depth)?;
         values.push(value);
         cursor = next;
     }
     Ok((EncodedArray { values }, cursor))
 }
 
-pub fn read_encoded_annotation(data: &[u8], offset: usize) -> Result<(EncodedAnnotation, usize)> {
+fn read_annotation_at(
+    data: &[u8],
+    offset: usize,
+    depth: usize,
+) -> Result<(EncodedAnnotation, usize)> {
     let (type_idx, n) = read_uleb128(data, offset)?;
     let mut cursor = offset + n;
     let (size, n) = read_uleb128(data, cursor)?;
     cursor += n;
-    let mut elements = Vec::with_capacity(size as usize);
+    let mut elements = vec_for(size);
     for _ in 0..size {
         let (name_idx, n) = read_uleb128(data, cursor)?;
         cursor += n;
-        let (value, next) = read_encoded_value(data, cursor)?;
+        let (value, next) = read_value_at(data, cursor, depth)?;
         elements.push((name_idx, value));
         cursor = next;
     }
@@ -444,7 +465,7 @@ fn read_annotation_set(reader: &Reader<'_>, data: &[u8], off: u32) -> Result<Vec
     reader.require_align4(off)?;
     let base = reader.check_offset(off)?;
     let size = reader.u32(base)?;
-    let mut items = Vec::with_capacity(size as usize);
+    let mut items = vec_for(size);
     for i in 0..size {
         let item_off = reader.u32(base + 4 + (i as usize) * 4)?;
         if item_off == 0 {
@@ -525,7 +546,7 @@ pub fn read_debug_info(data: &[u8], offset: usize) -> Result<DebugInfo> {
     let mut cursor = offset + n;
     let (parameters_size, n) = read_uleb128(data, cursor)?;
     cursor += n;
-    let mut parameter_names = Vec::with_capacity(parameters_size as usize);
+    let mut parameter_names = vec_for(parameters_size);
     for _ in 0..parameters_size {
         let (name, n) = read_uleb128p1(data, cursor)?;
         cursor += n;
@@ -777,4 +798,19 @@ pub fn remap_annotations_directory(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deeply_nested_values_are_an_error() {
+        // encoded_array of size 1 whose only value is another one, a million times.
+        let nested: Vec<u8> = [0x01, 0x1c].repeat(1_000_000);
+        assert!(matches!(
+            read_encoded_array(&nested, 0),
+            Err(DexError::EncodedValue(_))
+        ));
+    }
 }

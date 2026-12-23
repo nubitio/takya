@@ -12,6 +12,9 @@ authors.workspace = true
 thiserror.workspace = true
 sha1.workspace = true
 
+[dev-dependencies]
+proptest.workspace = true
+
 [lints.rust]
 unsafe_code = "forbid"
 
