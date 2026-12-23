@@ -47,12 +47,13 @@ public final class TakyaNativeBridgeCheck {
         if (!TakyaNativeBridge.constantTimeEqualsHexJava(digest, digest)) {
             throw new AssertionError("Java fallback constant-time compare failed");
         }
-        if (args.length == 4) {
+        if (args.length == 5) {
             byte[] masked = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[0]));
             byte[] nonce = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[1]));
             byte[] payload = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[2]));
-            String expected = args[3];
-            String decoded = TakyaNativeBridge.decryptString(masked, nonce, payload, 0);
+            int salt = Integer.parseInt(args[3]);
+            String expected = args[4];
+            String decoded = TakyaNativeBridge.decryptString(masked, nonce, payload, 0, salt);
             if (!expected.equals(decoded)) {
                 throw new AssertionError("native decrypt mismatch: " + decoded);
             }

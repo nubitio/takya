@@ -53,6 +53,11 @@ jobs:
           cargo test -p takya-runtime-jni decrypts_roundtrip_utf8 -- --exact
           java -cp /tmp/takya-jni-classes \
             io.nubit.takya.runtime.TakyaIntegrityManifestCheck
+          if nm -D target/debug/libtakya_runtime_jni.so | grep -E 'Java_io_nubit_takya_'; then
+            echo "JNI Java_* symbols must not be exported from .dynsym"
+            exit 1
+          fi
+          nm -D target/debug/libtakya_runtime_jni.so | grep -q ' JNI_OnLoad$'
 
   gradle-plugin:
     name: gradle-plugin tests
