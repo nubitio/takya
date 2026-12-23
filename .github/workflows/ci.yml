@@ -76,6 +76,7 @@ jobs:
     # emulator does not fail the build. The allow-list has no emulator action, hence the hand-roll.
     if: github.event_name == 'push'
     continue-on-error: true
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

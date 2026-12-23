@@ -92,7 +92,12 @@ pub fn find_dex_entries(path: &Path, kind: ArchiveKind) -> CliResult<Vec<String>
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|e| CliError::input(format!("reading {} as ZIP: {e}", path.display())))?;
     let mut names: Vec<String> = (0..archive.len())
-        .filter_map(|i| archive.by_index(i).ok().map(|f| f.name().to_string()))
+        .filter_map(|i| {
+            archive
+                .by_index(i)
+                .ok()
+                .and_then(|f| f.name().ok().map(|n| n.into_owned()))
+        })
         .filter(|name| is_archive_dex(kind, name))
         .collect();
     names.sort();
@@ -138,14 +143,14 @@ pub fn replace_entries(path: &Path, changes: &HashMap<String, Option<Vec<u8>>>) 
     let mut writer = zip::ZipWriter::new(fs::File::create(&tmp).map_err(|e| fail(&e))?);
     for i in 0..archive.len() {
         let entry = archive.by_index_raw(i).map_err(|e| fail(&e))?;
-        match changes.get(entry.name()) {
+        // Take the decoded name before raw_copy_file consumes the entry.
+        let name = entry.name().map_err(|e| fail(&e))?.into_owned();
+        match changes.get(&name) {
             None => writer.raw_copy_file(entry).map_err(|e| fail(&e))?,
             Some(None) => {}
             Some(Some(data)) => {
                 let options = SimpleFileOptions::default().compression_method(entry.compression());
-                writer
-                    .start_file(entry.name(), options)
-                    .map_err(|e| fail(&e))?;
+                writer.start_file(&name, options).map_err(|e| fail(&e))?;
                 writer.write_all(data).map_err(|e| fail(&e))?;
             }
         }
@@ -193,7 +198,10 @@ where
         let mut entry = archive
             .by_index(i)
             .map_err(|e| CliError::input(format!("reading ZIP index {i}: {e}")))?;
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .map_err(|e| CliError::input(format!("reading ZIP name at index {i}: {e}")))?
+            .into_owned();
         let compression = entry.compression();
         if entry.is_dir() {
             let options = SimpleFileOptions::default().compression_method(compression);
