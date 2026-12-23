@@ -76,6 +76,11 @@ object TakyaAndroidHook {
                 if (integrity != null) {
                     task.expectedCertSha256.set(integrity.expectedCertSha256)
                 }
+                task.integrityPolicy.set(integrity?.policy ?: project.provider { "report_only" })
+                task.checkSignature.set(integrity?.checkSignature ?: project.provider { true })
+                task.checkDex.set(integrity?.checkDex ?: project.provider { true })
+                task.checkDebug.set(integrity?.checkDebug ?: project.provider { true })
+                task.enableJni.set(integrity?.enableJni ?: project.provider { true })
                 task.configFile.set(
                     project.layout.buildDirectory.file("takya/${variant.name}/takya-config.json"),
                 )

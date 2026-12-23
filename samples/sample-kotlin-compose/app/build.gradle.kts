@@ -17,9 +17,19 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = rootProject.file("keystore/takya-sample.jks")
+            storePassword = "takya-sample"
+            keyAlias = "takya"
+            keyPassword = "takya-sample"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -71,10 +81,20 @@ takya {
                 dryRun.set(false)
             }
             integrity {
-                enabled.set(false)
+                enabled.set(true)
+                expectedCertSha256.set("7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91")
+                policy.set("report_only")
+                checkSignature.set(true)
+                checkDex.set(true)
+                checkDebug.set(true)
+                enableJni.set(true)
             }
             signing {
-                enabled.set(false)
+                enabled.set(true)
+                keystoreFile.set(rootProject.layout.projectDirectory.file("keystore/takya-sample.jks"))
+                keystorePassword.set("takya-sample")
+                keyAlias.set("takya")
+                keyPassword.set("takya-sample")
             }
         }
     }

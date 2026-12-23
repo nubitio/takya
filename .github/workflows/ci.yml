@@ -19,12 +19,30 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
       - name: rustfmt
         run: cargo fmt --all -- --check
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: test
         run: cargo test --workspace
+      - name: JNI host harness
+        run: |
+          cargo build -p takya-runtime-jni
+          mkdir -p /tmp/takya-jni-classes
+          javac -d /tmp/takya-jni-classes \
+            runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaNativeBridge.java \
+            runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaIntegrityPolicy.java \
+            runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaIntegrityManifest.java \
+            runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaNativeBridgeCheck.java \
+            runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaIntegrityManifestCheck.java
+          java -Djava.library.path=target/debug -cp /tmp/takya-jni-classes \
+            io.nubit.takya.runtime.TakyaNativeBridgeCheck
+          java -cp /tmp/takya-jni-classes \
+            io.nubit.takya.runtime.TakyaIntegrityManifestCheck
 
   gradle-plugin:
     name: gradle-plugin tests

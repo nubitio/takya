@@ -16,6 +16,11 @@ data class TakyaConfigModel(
     val resourceDryRun: Boolean,
     val integrityEnabled: Boolean,
     val expectedCertSha256: String?,
+    val integrityPolicy: String,
+    val checkSignature: Boolean,
+    val checkDex: Boolean,
+    val checkDebug: Boolean,
+    val enableJni: Boolean,
 )
 
 /**
@@ -46,7 +51,12 @@ object TakyaConfigJson {
         sb.append("  },\n")
         sb.append("  \"integrity\": {\n")
         sb.append("    \"enabled\": ").append(model.integrityEnabled).append(",\n")
-        sb.append("    \"expectedCertSha256\": ").append(nullable(model.expectedCertSha256)).append("\n")
+        sb.append("    \"expectedCertSha256\": ").append(nullable(model.expectedCertSha256)).append(",\n")
+        sb.append("    \"policy\": ").append(quote(model.integrityPolicy)).append(",\n")
+        sb.append("    \"checkSignature\": ").append(model.checkSignature).append(",\n")
+        sb.append("    \"checkDex\": ").append(model.checkDex).append(",\n")
+        sb.append("    \"checkDebug\": ").append(model.checkDebug).append(",\n")
+        sb.append("    \"enableJni\": ").append(model.enableJni).append("\n")
         sb.append("  }\n")
         sb.append("}\n")
         return sb.toString()

@@ -1,0 +1,19 @@
+[package]
+name = "takya-runtime-jni"
+description = "Native JNI runtime for Takya integrity checks (TracerPid, maps, constant-time compare)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[lib]
+name = "takya_runtime_jni"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = { version = "0.21", default-features = false }
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

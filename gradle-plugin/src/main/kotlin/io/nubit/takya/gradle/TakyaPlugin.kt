@@ -36,6 +36,11 @@ class TakyaPlugin : Plugin<Project> {
                 task.resourceWhitelist.convention(emptyList())
                 task.resourceDryRun.convention(false)
                 task.integrityEnabled.convention(false)
+                task.integrityPolicy.convention("report_only")
+                task.checkSignature.convention(true)
+                task.checkDex.convention(true)
+                task.checkDebug.convention(true)
+                task.enableJni.convention(true)
                 task.configFile.set(project.layout.buildDirectory.file("takya/takya-config.json"))
             }
         project.tasks.register("takyaProtect", TakyaProtectTask::class.java) { task ->
@@ -99,6 +104,11 @@ class TakyaPlugin : Plugin<Project> {
                     task.resourceDryRun.set(variant.resourceObfuscation.dryRun)
                     task.integrityEnabled.set(variant.integrity.enabled)
                     task.expectedCertSha256.set(variant.integrity.expectedCertSha256)
+                    task.integrityPolicy.set(variant.integrity.policy)
+                    task.checkSignature.set(variant.integrity.checkSignature)
+                    task.checkDex.set(variant.integrity.checkDex)
+                    task.checkDebug.set(variant.integrity.checkDebug)
+                    task.enableJni.set(variant.integrity.enableJni)
                 }
             }
         }

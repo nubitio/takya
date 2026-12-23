@@ -61,14 +61,42 @@ pub struct ResourceObfuscationConfig {
     pub dry_run: bool,
 }
 
-/// Runtime-integrity settings reserved for Stage 5.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// Runtime-integrity settings (Stage 5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IntegrityConfig {
     #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
     pub expected_cert_sha256: Option<String>,
+    #[serde(default = "default_policy")]
+    pub policy: String,
+    #[serde(default = "default_true")]
+    pub check_signature: bool,
+    #[serde(default = "default_true")]
+    pub check_dex: bool,
+    #[serde(default = "default_true")]
+    pub check_debug: bool,
+    #[serde(default = "default_true")]
+    pub enable_jni: bool,
+}
+
+impl Default for IntegrityConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            expected_cert_sha256: None,
+            policy: default_policy(),
+            check_signature: true,
+            check_dex: true,
+            check_debug: true,
+            enable_jni: true,
+        }
+    }
+}
+
+fn default_policy() -> String {
+    "report_only".into()
 }
 
 fn default_true() -> bool {
@@ -133,6 +161,13 @@ pub struct ProtectOverrides {
     pub obfuscate_resources: bool,
     pub resource_whitelist: Vec<String>,
     pub resource_dry_run: bool,
+    pub integrity: bool,
+    pub expected_cert_sha256: Option<String>,
+    pub integrity_policy: Option<String>,
+    pub check_signature: Option<bool>,
+    pub check_dex: Option<bool>,
+    pub check_debug: Option<bool>,
+    pub enable_jni: Option<bool>,
 }
 
 /// Effective protect settings after merging config and CLI flags.
@@ -180,6 +215,27 @@ pub fn resolve_protect(
         base.resource_obfuscation.dry_run = true;
         base.resource_obfuscation.enabled = true;
     }
+    if overrides.integrity {
+        base.integrity.enabled = true;
+    }
+    if let Some(cert) = overrides.expected_cert_sha256 {
+        base.integrity.expected_cert_sha256 = Some(cert);
+    }
+    if let Some(policy) = overrides.integrity_policy {
+        base.integrity.policy = policy;
+    }
+    if let Some(value) = overrides.check_signature {
+        base.integrity.check_signature = value;
+    }
+    if let Some(value) = overrides.check_dex {
+        base.integrity.check_dex = value;
+    }
+    if let Some(value) = overrides.check_debug {
+        base.integrity.check_debug = value;
+    }
+    if let Some(value) = overrides.enable_jni {
+        base.integrity.enable_jni = value;
+    }
     ResolvedProtect {
         mapping: base.mapping,
         report: base.report,
@@ -206,7 +262,7 @@ mod tests {
                 "seed": "74616b7961"
             },
             "resourceObfuscation": { "enabled": false, "whitelist": ["drawable/ic_launcher*"], "dryRun": false },
-            "integrity": { "enabled": false }
+            "integrity": { "enabled": false, "policy": "report_only", "checkSignature": true }
         }"#;
         let config: TakyaConfig = serde_json::from_str(json).unwrap();
         assert_eq!(config.schema, CONFIG_SCHEMA_V1);

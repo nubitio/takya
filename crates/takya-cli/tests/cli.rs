@@ -405,4 +405,83 @@ fn keep_rules_command_emits_runtime_keeps() {
     assert!(stdout.contains("io.nubit.takya.runtime.TakyaStrings"));
     assert!(stdout.contains("TakyaStringVault"));
     assert!(stdout.contains("TakyaKeep"));
+    assert!(stdout.contains("TakyaNativeBridge"));
+    assert!(stdout.contains("native <methods>"));
+}
+
+#[test]
+fn protect_embeds_integrity_manifest_and_detects_tamper() {
+    let dex = build_stage1_dex().unwrap();
+    let input = temp_path("integrity-in.apk");
+    let output = temp_path("integrity-out.apk");
+    let report = temp_path("integrity-report.json");
+    write_zip(
+        &input,
+        &[
+            ("classes.dex", &dex, CompressionMethod::Deflated),
+            (
+                "AndroidManifest.xml",
+                b"apk-manifest",
+                CompressionMethod::Stored,
+            ),
+        ],
+    );
+    let cert = "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91";
+    let protect = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--integrity",
+        "--expected-cert-sha256",
+        cert,
+        "--integrity-policy",
+        "fail_fast",
+        "--report",
+        report.to_str().unwrap(),
+    ]);
+    assert!(protect.status.success(), "{protect:?}");
+    let manifest = zip_entry(&output, "assets/takya-integrity.json");
+    let text = String::from_utf8(manifest).unwrap();
+    assert!(text.contains("takya-integrity/v1"));
+    assert!(text.contains(cert));
+    let report_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(report_json["integrity"]["enabled"], true);
+    assert_eq!(report_json["integrity"]["dex_count"], 1);
+    assert_eq!(report_json["stage"], "5-runtime-integrity");
+
+    let verify = run(&["verify-integrity", output.to_str().unwrap()]);
+    assert!(verify.status.success(), "{verify:?}");
+
+    let tampered = temp_path("integrity-tampered.apk");
+    let original = zip_entry(&output, "classes.dex");
+    let mut flipped = original.clone();
+    let last = flipped.len() - 1;
+    flipped[last] ^= 0xff;
+    write_zip(
+        &tampered,
+        &[
+            ("classes.dex", &flipped, CompressionMethod::Deflated),
+            (
+                "AndroidManifest.xml",
+                b"apk-manifest",
+                CompressionMethod::Stored,
+            ),
+            (
+                "assets/takya-integrity.json",
+                &zip_entry(&output, "assets/takya-integrity.json"),
+                CompressionMethod::Deflated,
+            ),
+        ],
+    );
+    let bad = run(&["verify-integrity", tampered.to_str().unwrap()]);
+    assert!(!bad.status.success(), "{bad:?}");
+    let stderr = String::from_utf8_lossy(&bad.stderr);
+    let stdout = String::from_utf8_lossy(&bad.stdout);
+    assert!(
+        stderr.contains("tamper") || stdout.contains("tamper") || stdout.contains("DEX"),
+        "stdout={stdout} stderr={stderr}"
+    );
 }

@@ -25,6 +25,11 @@ class TakyaConfigJsonTest {
                     resourceDryRun = false,
                     integrityEnabled = false,
                     expectedCertSha256 = null,
+                    integrityPolicy = "report_only",
+                    checkSignature = true,
+                    checkDex = true,
+                    checkDebug = true,
+                    enableJni = true,
                 ),
             )
         val expected =
@@ -48,7 +53,12 @@ class TakyaConfigJsonTest {
               },
               "integrity": {
                 "enabled": false,
-                "expectedCertSha256": null
+                "expectedCertSha256": null,
+                "policy": "report_only",
+                "checkSignature": true,
+                "checkDex": true,
+                "checkDebug": true,
+                "enableJni": true
               }
             }
 

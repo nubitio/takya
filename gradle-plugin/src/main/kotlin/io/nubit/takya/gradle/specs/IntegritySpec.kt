@@ -13,4 +13,19 @@ abstract class IntegritySpec @Inject constructor(objects: ObjectFactory) {
     @get:Input
     @get:Optional
     val expectedCertSha256: Property<String> = objects.property(String::class.java)
+
+    @get:Input
+    val policy: Property<String> = objects.property(String::class.java).convention("report_only")
+
+    @get:Input
+    val checkSignature: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
+
+    @get:Input
+    val checkDex: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
+
+    @get:Input
+    val checkDebug: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
+
+    @get:Input
+    val enableJni: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
 }
