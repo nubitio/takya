@@ -84,7 +84,7 @@ class BinaryResolverTest {
     fun keepRulesPreserveRuntimeEntryPoints() {
         val rules = KeepRules.TEXT
         assertTrue(rules.contains("io.nubit.takya.runtime.TakyaStrings"))
-        assertTrue(rules.contains("d(int)"))
+        assertTrue(rules.contains("d(int, int)"))
         assertTrue(rules.contains("TakyaStringVault"))
         assertTrue(rules.contains("io.nubit.takya.runtime.TakyaKeep"))
         assertTrue(rules.contains("PAYLOAD"))

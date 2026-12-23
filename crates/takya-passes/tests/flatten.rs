@@ -160,7 +160,8 @@ fn flatten_packed_switch_preserves_targets() {
     }
     let code = method_code(&parsed, "choose");
     let decoded = walk_instructions(&code.insns).unwrap();
-    assert!(decoded.iter().filter(|i| i.opcode == 0x2b).count() >= 2);
+    assert!(decoded.iter().any(|i| i.opcode == 0x2c));
+    assert!(decoded.iter().any(|i| i.opcode == 0x2b));
     dump_for_dexdump("packed-switch.dex", &protected);
 }
 
@@ -417,6 +418,20 @@ fn interpret_int_method_with(
             0x13 => {
                 let dest = (code.insns[pc] >> 8) as usize;
                 regs[dest] = code.insns[pc + 1] as i16 as i32;
+                pc_index += 1;
+            }
+            0x14 => {
+                let dest = (code.insns[pc] >> 8) as usize;
+                let lo = code.insns[pc + 1] as u32;
+                let hi = code.insns[pc + 2] as u32;
+                regs[dest] = (lo | (hi << 16)) as i32;
+                pc_index += 1;
+            }
+            0x97 => {
+                let dest = (code.insns[pc] >> 8) as usize;
+                let left = (code.insns[pc + 1] & 0xff) as usize;
+                let right = (code.insns[pc + 1] >> 8) as usize;
+                regs[dest] = regs[left] ^ regs[right];
                 pc_index += 1;
             }
             0x32 => {

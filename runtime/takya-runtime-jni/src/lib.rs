@@ -1,7 +1,7 @@
 //! JNI entry points for `io.nubit.takya.runtime.TakyaNativeBridge`.
 //!
-//! The Java class names and method signatures are part of the ABI. R8 keep
-//! rules must preserve `TakyaNativeBridge` and every `native` method.
+//! Methods are registered from `JNI_OnLoad` with `RegisterNatives` so the
+//! `Java_io_nubit_takya_*` symbols are not exported from `.dynsym`.
 
 mod ct;
 mod integrity;
@@ -18,49 +18,74 @@ pub use strings::{decrypt_masked_vault_entry, decrypt_vault_entry};
 pub use tracer::{is_being_traced, parse_tracer_pid, read_self_tracer_pid};
 pub use vault::unmask_vault_key;
 
-use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jboolean, jint, jstring};
+use jni::sys::{JNI_VERSION_1_6, jboolean, jint, jstring};
+use jni::{JNIEnv, JavaVM, NativeMethod};
 
-/// `TakyaNativeBridge.nativeReadTracerPid()`
+/// Register natives when the JVM / ART loads `libtakya_runtime_jni`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeReadTracerPid(
-    _env: JNIEnv,
-    _class: JClass,
-) -> jint {
+pub extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *mut std::ffi::c_void) -> jint {
+    let Ok(mut env) = vm.get_env() else {
+        return 0;
+    };
+    let methods = [
+        NativeMethod {
+            name: "nativeReadTracerPid".into(),
+            sig: "()I".into(),
+            fn_ptr: native_read_tracer_pid as *mut _,
+        },
+        NativeMethod {
+            name: "nativeIsBeingTraced".into(),
+            sig: "()Z".into(),
+            fn_ptr: native_is_being_traced as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDetectSuspiciousMaps".into(),
+            sig: "()Z".into(),
+            fn_ptr: native_detect_suspicious_maps as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDetectLibraryTamper".into(),
+            sig: "()Z".into(),
+            fn_ptr: native_detect_library_tamper as *mut _,
+        },
+        NativeMethod {
+            name: "nativeConstantTimeEqualsHex".into(),
+            sig: "(Ljava/lang/String;Ljava/lang/String;)Z".into(),
+            fn_ptr: native_constant_time_equals_hex as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDecryptString".into(),
+            sig: "([B[B[BII)Ljava/lang/String;".into(),
+            fn_ptr: native_decrypt_string as *mut _,
+        },
+    ];
+    if env
+        .register_native_methods("io/nubit/takya/runtime/TakyaNativeBridge", &methods)
+        .is_err()
+    {
+        return 0;
+    }
+    JNI_VERSION_1_6
+}
+
+extern "system" fn native_read_tracer_pid(_env: JNIEnv, _class: JClass) -> jint {
     read_self_tracer_pid()
 }
 
-/// `TakyaNativeBridge.nativeIsBeingTraced()`
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeIsBeingTraced(
-    _env: JNIEnv,
-    _class: JClass,
-) -> jboolean {
+extern "system" fn native_is_being_traced(_env: JNIEnv, _class: JClass) -> jboolean {
     jboolean::from(is_being_traced())
 }
 
-/// `TakyaNativeBridge.nativeDetectSuspiciousMaps()`
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeDetectSuspiciousMaps(
-    _env: JNIEnv,
-    _class: JClass,
-) -> jboolean {
+extern "system" fn native_detect_suspicious_maps(_env: JNIEnv, _class: JClass) -> jboolean {
     jboolean::from(detect_self_suspicious_maps())
 }
 
-/// `TakyaNativeBridge.nativeDetectLibraryTamper()`
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeDetectLibraryTamper(
-    _env: JNIEnv,
-    _class: JClass,
-) -> jboolean {
+extern "system" fn native_detect_library_tamper(_env: JNIEnv, _class: JClass) -> jboolean {
     jboolean::from(detect_self_library_tamper())
 }
 
-/// `TakyaNativeBridge.nativeConstantTimeEqualsHex(String, String)`
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeConstantTimeEqualsHex(
+extern "system" fn native_constant_time_equals_hex(
     mut env: JNIEnv,
     _class: JClass,
     left: JString,
@@ -74,20 +99,19 @@ pub extern "system" fn Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeConst
     }
 }
 
-/// `TakyaNativeBridge.nativeDecryptString(byte[], byte[], byte[], int)`
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeDecryptString(
+extern "system" fn native_decrypt_string(
     mut env: JNIEnv,
     _class: JClass,
     masked_key: JByteArray,
     nonce: JByteArray,
     payload: JByteArray,
     id: jint,
+    salt: jint,
 ) -> jstring {
     let mut masked_key = env.convert_byte_array(&masked_key).unwrap_or_default();
     let mut nonce = env.convert_byte_array(&nonce).unwrap_or_default();
     let payload = env.convert_byte_array(&payload).unwrap_or_default();
-    let result = decrypt_masked_vault_entry(&masked_key, &nonce, &payload, id);
+    let result = decrypt_masked_vault_entry(&masked_key, &nonce, &payload, id, salt);
     crate::wipe::wipe_bytes(&mut masked_key);
     crate::wipe::wipe_bytes(&mut nonce);
     match result {

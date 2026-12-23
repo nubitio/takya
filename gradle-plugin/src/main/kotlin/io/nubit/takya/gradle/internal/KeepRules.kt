@@ -12,11 +12,11 @@ object KeepRules {
         # cannot rename or strip the post-R8 injection points.
 
         -keep class io.nubit.takya.runtime.TakyaStrings {
-            public static java.lang.String d(int);
+            public static java.lang.String d(int, int);
             *;
         }
         -keepclassmembers class io.nubit.takya.runtime.TakyaStrings {
-            public static java.lang.String d(int);
+            public static java.lang.String d(int, int);
         }
         -keep class io.nubit.takya.runtime.TakyaStringVault { *; }
         -keepclassmembers class io.nubit.takya.runtime.TakyaStringVault {

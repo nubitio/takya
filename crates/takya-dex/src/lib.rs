@@ -41,9 +41,9 @@ pub use opcodes::{
 pub use parse::{detect_version, parse_container, parse_dex};
 pub use reader::{DexVersion, Header, NO_INDEX};
 pub use rewrite::{
-    add_scratch_register, const_string_dest, encode_const, encode_invoke_static,
-    encode_move_result_object, pc_line_table, replace_instructions,
-    replace_instructions_with_prologue,
+    add_scratch_register, add_scratch_registers, const_string_dest, encode_const,
+    encode_invoke_static, encode_invoke_static_2, encode_move_result_object, pc_line_table,
+    replace_instructions, replace_instructions_with_prologue,
 };
 pub use verify::{VerifyReport, verify_container, verify_dex};
 pub use write::{write_container, write_dex};

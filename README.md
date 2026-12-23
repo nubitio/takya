@@ -13,7 +13,7 @@ El principio rector es **complementar a R8 sin reinventarlo**: R8 ya resuelve de
 
 1. **Análisis, IR y reescritura segura de DEX** en Rust (DEX v035–v041 incluido el formato contenedor, multidex, verificación estructural + `dexdump` / `d8`).
 2. **Ofuscación coordinada con R8** (gestión automática de reglas `-keep`, diccionarios deterministas, adaptación de `mapping.txt`, preservación segura de Kotlin `@Metadata`, Jetpack Compose y JNI).
-3. **Cifrado de strings en bytecode DEX** con clave por build, algoritmo ligero (ChaCha20/XOR+KDF), decodificador inyectado mínimo y lista de exclusión automática para reflexión, anotaciones, enums y keys de Compose.
+3. **Cifrado de strings en bytecode DEX** con clave por build, algoritmo ligero (ChaCha20/XOR+KDF), vault particionado, sales por call-site, nombres sintéticos del runtime y lista de exclusión automática para reflexión, anotaciones, enums y keys de Compose. El polimorfismo sigue el principio de Kerckhoffs: el algoritmo es público; cada build usa una semilla fresca (`OsRng`) o `TAKYA_BUILD_SEED` / `--seed` para reproducibilidad. La semilla no entra en el APK.
 4. **Protección de recursos** para APK (`resources.arsc` + AXML) y AAB (`resources.pb` en protobuf de AAPT2), con preservación explícita de recursos consultados por `getIdentifier` y metadatos del manifiesto.
 5. **Integridad runtime opcional** (verificación de firma APK/AAB, hashes de `classes*.dex`, detección básica de debug/repackaging) mediante `takya-integrity`, `takya-runtime-android` y el módulo nativo **`takya-runtime-jni` (Rust NDK)**, con modelo de amenazas explícito y honesto.
 6. **Plugin Gradle moderno** sobre `AndroidComponentsExtension` y `Artifacts API` (`SingleArtifact.APK` / `SingleArtifact.BUNDLE`), compatible con Configuration Cache, Build Cache y distribución de binarios Rust multiplataforma.
@@ -101,6 +101,8 @@ cargo run -p takya-cli -- protect \
   --output /tmp/protected.aab \
   --config takya-config.json \
   --report /tmp/takya-report.json
+# reproducible: --seed <hex>  or  TAKYA_BUILD_SEED=<hex>
+# default: fresh OsRng entropy per invocation
 cargo run -p takya-cli -- verify-integrity /tmp/protected.apk
 ```
 

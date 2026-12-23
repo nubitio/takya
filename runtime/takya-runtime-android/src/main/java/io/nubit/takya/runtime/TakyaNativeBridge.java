@@ -129,12 +129,13 @@ public final class TakyaNativeBridge {
      * when {@code TakyaStringVault.MODE == 1}. Fails closed if the native
      * library is missing.
      */
-    public static String decryptString(byte[] maskedKey, byte[] nonce, byte[] payload, int id) {
+    public static String decryptString(
+            byte[] maskedKey, byte[] nonce, byte[] payload, int id, int salt) {
         if (!AVAILABLE) {
             throw new IllegalStateException(
                     "strings.vaultMode=native requires libtakya_runtime_jni.so");
         }
-        return nativeDecryptString(maskedKey, nonce, payload, id);
+        return nativeDecryptString(maskedKey, nonce, payload, id, salt);
     }
 
     static native int nativeReadTracerPid();
@@ -147,5 +148,6 @@ public final class TakyaNativeBridge {
 
     static native boolean nativeConstantTimeEqualsHex(String left, String right);
 
-    static native String nativeDecryptString(byte[] maskedKey, byte[] nonce, byte[] payload, int id);
+    static native String nativeDecryptString(
+            byte[] maskedKey, byte[] nonce, byte[] payload, int id, int salt);
 }

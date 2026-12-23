@@ -3,15 +3,15 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use takya_dex::{
-    CodeItem, DexFile, EncodedMethod, add_scratch_register, const_string_dest, encode_const,
-    encode_invoke_static, encode_move_result_object, pc_line_table,
-    replace_instructions_with_prologue, walk_instructions,
+    CodeItem, DexFile, EncodedMethod, const_string_dest, encode_const, encode_invoke_static_2,
+    encode_move_result_object, pc_line_table, replace_instructions_with_prologue,
+    walk_instructions,
 };
 use takya_mapping::{descriptor_to_dotted, package_of};
 
 use crate::error::{PassError, Result};
 use crate::pass::{Pass, PassContext, PassReport};
-use crate::vault::{KEEP_DESC, STRINGS_CLASS, StringVault, VAULT_CLASS};
+use crate::vault::{KEEP_DESC, STRINGS_CLASS, StringVault, VAULT_CLASS, site_salt};
 
 const ACC_STATIC: u32 = 0x0008;
 const ACC_ENUM: u32 = 0x4000;
@@ -46,40 +46,44 @@ impl Pass for StringEncryptionPass {
                 excluded: 0,
             });
         }
-        encrypt_dex(ctx)
+        collect_dex(ctx).map(|(report, _)| report)
     }
 }
 
-struct Candidate {
-    class_idx: usize,
-    direct: bool,
-    method_i: usize,
-    pc: u32,
-    text: String,
+pub(crate) struct Candidate {
+    pub class_idx: usize,
+    pub direct: bool,
+    pub method_i: usize,
+    pub pc: u32,
+    pub text: String,
+    pub logical: u32,
 }
 
-fn encrypt_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
-    let before_strings = ctx.dex.strings.len();
+/// Collect eligible literals and intern one vault slot per call-site.
+pub(crate) fn collect_dex(ctx: &mut PassContext<'_>) -> Result<(PassReport, Vec<Candidate>)> {
     let mut excluded = 0u64;
     let mut candidates = Vec::new();
 
+    let wrappers = collect_wrapper_methods(ctx)?;
     let class_count = ctx.dex.classes.len();
     for class_i in 0..class_count {
-        analyze_class(ctx, class_i, &mut candidates, &mut excluded)?;
+        analyze_class(ctx, class_i, &mut candidates, &mut excluded, &wrappers)?;
     }
 
     ctx.report.strings_analyzed += candidates.len() as u64 + excluded;
 
     if candidates.is_empty() {
-        return Ok(PassReport {
-            name: "string-encryption".into(),
-            changed: false,
-            encrypted: 0,
-            excluded,
-        });
+        return Ok((
+            PassReport {
+                name: "string-encryption".into(),
+                changed: false,
+                encrypted: 0,
+                excluded,
+            },
+            candidates,
+        ));
     }
 
-    // R8 fills classes.dex up to the 64K limit in multidex apps, and the call needs one more.
     let has_decoder = ctx.dex.has_method(STRINGS_CLASS, "d");
     if !has_decoder && ctx.dex.methods.len() > usize::from(u16::MAX) {
         let skipped = candidates.len() as u64;
@@ -95,18 +99,72 @@ fn encrypt_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
             None,
             None,
         );
-        return Ok(PassReport {
+        candidates.clear();
+        return Ok((
+            PassReport {
+                name: "string-encryption".into(),
+                changed: false,
+                encrypted: 0,
+                excluded: excluded + skipped,
+            },
+            candidates,
+        ));
+    }
+
+    let master = *ctx.vault.master();
+    for cand in &mut candidates {
+        let class_desc = ctx
+            .dex
+            .type_descriptor(ctx.dex.classes[cand.class_idx].class_idx)
+            .unwrap_or_default();
+        let method_name = {
+            let data = ctx.dex.classes[cand.class_idx].class_data.as_ref();
+            data.and_then(|data| {
+                let method = if cand.direct {
+                    data.direct_methods.get(cand.method_i)
+                } else {
+                    data.virtual_methods.get(cand.method_i)
+                }?;
+                Some(method_name(ctx.dex, method.method_idx))
+            })
+            .unwrap_or_else(|| "?".into())
+        };
+        let salt = site_salt(&master, &ctx.dex_name, &class_desc, &method_name, cand.pc);
+        cand.logical = ctx.vault.intern_site(&cand.text, salt);
+    }
+
+    Ok((
+        PassReport {
             name: "string-encryption".into(),
             changed: false,
-            encrypted: 0,
-            excluded: excluded + skipped,
-        });
+            encrypted: candidates.len() as u64,
+            excluded,
+        },
+        candidates,
+    ))
+}
+
+/// Rewrite previously collected call-sites. The vault layout must be finalized.
+pub(crate) fn rewrite_collected(
+    ctx: &mut PassContext<'_>,
+    candidates: &[Candidate],
+) -> Result<u64> {
+    if !ctx.config.string_encryption_enabled {
+        return Ok(0);
+    }
+    let before_strings = ctx.dex.strings.len();
+    if candidates.is_empty() || ctx.vault.is_empty() {
+        return Ok(0);
+    }
+    let has_decoder = ctx.dex.has_method(STRINGS_CLASS, "d");
+    if !has_decoder && ctx.dex.methods.len() > usize::from(u16::MAX) {
+        return Ok(0);
     }
 
     let decrypt_idx = ctx
         .dex
-        .intern_method(STRINGS_CLASS, "d", "Ljava/lang/String;", &["I"]);
-    rewrite_candidates(ctx.dex, &candidates, ctx.vault, decrypt_idx as u16)?;
+        .intern_method(STRINGS_CLASS, "d", "Ljava/lang/String;", &["I", "I"]);
+    rewrite_candidates(ctx.dex, candidates, ctx.vault, decrypt_idx as u16)?;
     let removed = ctx.dex.gc_unused_strings()?;
     if removed > 0 {
         ctx.report.notes.push(format!(
@@ -115,14 +173,8 @@ fn encrypt_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
             ctx.dex.strings.len()
         ));
     }
-
     ctx.report.strings_encrypted += candidates.len() as u64;
-    Ok(PassReport {
-        name: "string-encryption".into(),
-        changed: true,
-        encrypted: candidates.len() as u64,
-        excluded,
-    })
+    Ok(candidates.len() as u64)
 }
 
 fn analyze_class(
@@ -130,6 +182,7 @@ fn analyze_class(
     class_i: usize,
     candidates: &mut Vec<Candidate>,
     excluded: &mut u64,
+    wrappers: &HashSet<u32>,
 ) -> Result<()> {
     let class_desc = ctx
         .dex
@@ -169,6 +222,7 @@ fn analyze_class(
                 package_reason.as_deref(),
                 candidates,
                 excluded,
+                wrappers,
             )?;
         }
     }
@@ -188,6 +242,7 @@ fn analyze_method(
     package_reason: Option<&str>,
     candidates: &mut Vec<Candidate>,
     excluded: &mut u64,
+    wrappers: &HashSet<u32>,
 ) -> Result<()> {
     let Some(code) = &method.code else {
         return Ok(());
@@ -195,7 +250,7 @@ fn analyze_method(
     let method_name = method_name(ctx.dex, method.method_idx);
     let method_keep = method_has_keep(ctx.dex, class_i, method.method_idx);
     let mut sensitive = sensitive_argument_pcs(ctx, code, original_class, &method_name)?;
-    sensitive.extend(wrapper_argument_pcs(ctx, class_i, code)?);
+    sensitive.extend(wrapper_argument_pcs(ctx, class_i, code, wrappers)?);
     let decoded = walk_instructions(&code.insns)?;
     for insn in decoded {
         if insn.opcode != 0x1a && insn.opcode != 0x1b {
@@ -220,13 +275,9 @@ fn analyze_method(
             Some("unpaired_surrogate")
         } else if dest_register_too_wide(code, insn.pc) {
             Some("high_register")
-        } else if code.registers_size > 255 && in_try(code, insn.pc) {
+        } else if code.registers_size >= 254 {
+            // Two scratch registers hold the mixed id and the call-site salt.
             Some("no_scratch_register")
-        } else if code.registers_size >= 255 && in_try(code, insn.pc) {
-            // Scratch would land on v255; 8-bit invoke/const encodings still fit,
-            // but a try handler makes the extra register mandatory. Keep going
-            // when scratch v255 is available; skip only when the frame is full.
-            None
         } else {
             None
         };
@@ -241,6 +292,7 @@ fn analyze_method(
             method_i,
             pc: insn.pc,
             text,
+            logical: 0,
         });
     }
     Ok(())
@@ -310,41 +362,32 @@ fn rewrite_method(
     vault: &mut StringVault,
     decrypt_idx: u16,
 ) -> Result<()> {
-    // Outside a `try`, the destination register holds the string id until the decoder returns.
-    // Inside one, a handler may still read the previous value of that register, so the id needs
-    // a register of its own. `analyze_method` already dropped the frames with no room for it.
-    let (scratch, prologue) = if group.iter().any(|cand| in_try(code, cand.pc)) {
-        let (scratch, prologue) = add_scratch_register(code, parameters)?.ok_or_else(|| {
-            PassError::Message("no room for a scratch register inside a try block".into())
-        })?;
-        (Some(scratch), prologue)
-    } else {
-        (None, Vec::new())
-    };
+    // Two consecutive scratches hold the mixed vault id and the call-site salt so
+    // invoke-static/range stays valid when the frame is wider than v15.
+    let (id_register, prologue) = takya_dex::add_scratch_registers(code, parameters, 2)?
+        .ok_or_else(|| PassError::Message("no room for vault scratch registers".into()))?;
+    let salt_register = id_register + 1;
     if code.debug_info.is_none() {
-        // `this` is not part of the debug_info parameters.
         let declared = parameters.len() - usize::from(!is_static);
         code.debug_info = Some(pc_line_table(code, declared)?);
     }
-    code.outs_size = code.outs_size.max(1);
+    code.outs_size = code.outs_size.max(2);
     let mut replacements = BTreeMap::new();
     for cand in group {
         let dest = const_string_dest(&code.insns, cand.pc as usize);
-        let id_register = scratch.unwrap_or(dest);
-        let id = vault.intern(&cand.text);
-        let mut units = encode_const(id_register, id as i32)?;
-        units.extend(encode_invoke_static(decrypt_idx, id_register)?);
+        let site = vault.site(cand.logical);
+        let mut units = encode_const(id_register, site.mixed_id)?;
+        units.extend(encode_const(salt_register, site.salt as i32)?);
+        units.extend(encode_invoke_static_2(
+            decrypt_idx,
+            id_register,
+            salt_register,
+        )?);
         units.extend(encode_move_result_object(dest)?);
         replacements.insert(cand.pc, units);
     }
     replace_instructions_with_prologue(code, &replacements, &prologue)?;
     Ok(())
-}
-
-fn in_try(code: &CodeItem, pc: u32) -> bool {
-    code.tries
-        .iter()
-        .any(|t| (t.start_addr..t.start_addr + u32::from(t.insn_count)).contains(&pc))
 }
 
 /// Shorty of the arguments, including `this` and without the return type.
@@ -529,8 +572,8 @@ fn wrapper_argument_pcs(
     ctx: &mut PassContext<'_>,
     class_i: usize,
     code: &CodeItem,
+    wrappers: &HashSet<u32>,
 ) -> Result<HashSet<u32>> {
-    let wrappers = collect_wrapper_methods(ctx)?;
     if wrappers.is_empty() {
         return Ok(HashSet::new());
     }

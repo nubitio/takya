@@ -19,7 +19,7 @@ use takya_mapping::{
     IntegrityDexHash, IntegrityStats, ResourceStats, TakyaReport, generate_keep_rules,
     parse_mapping, write_report,
 };
-use takya_passes::{PassConfig, VaultMode, parse_seed_hex, protect_app, protect_dex};
+use takya_passes::{BuildSeed, PassConfig, VaultMode, parse_seed_hex, protect_app, protect_dex};
 use takya_res::{ResourceOptions, inspect_resources_bytes, protect_resources_file};
 
 use crate::archive::{
@@ -366,11 +366,9 @@ fn protect_path(
     } else {
         None
     };
-    let seed_bytes = if let Some(seed) = resolved.string_encryption.seed.as_deref() {
-        Some(parse_seed_hex(seed).map_err(|e| CliError::config(format!("{e}")))?)
-    } else {
-        None
-    };
+    let seed_bytes = resolve_explicit_seed(resolved.string_encryption.seed.as_deref())?;
+    let build =
+        BuildSeed::resolve(seed_bytes.as_deref()).map_err(|e| CliError::protect(format!("{e}")))?;
     let vault_mode = VaultMode::parse(&resolved.string_encryption.vault_mode)
         .map_err(|e| CliError::config(format!("{e}")))?;
     let pass_config = PassConfig {
@@ -379,7 +377,10 @@ fn protect_path(
         exclude_packages: resolved.string_encryption.exclude_packages.clone(),
         min_length: resolved.string_encryption.min_length,
         seed: seed_bytes,
+        resolved_master: Some(build.master),
+        seed_source_osrng: matches!(build.source, takya_passes::SeedSource::OsRng),
         vault_mode,
+        vault_shards: resolved.string_encryption.vault_shards,
         flatten_enabled: resolved.control_flow_flattening.enabled,
         flatten_methods: resolved.control_flow_flattening.methods.clone(),
         static_string_encryption: resolved.static_string_encryption.enabled,
@@ -432,7 +433,7 @@ fn protect_path(
         if resolved.resource_obfuscation.enabled {
             // The literals come from the input: in the output they are already encrypted.
             let literals = archive_string_literals(input, kind)?;
-            apply_resource_obfuscation(output, &resolved, literals, &mut report)?;
+            apply_resource_obfuscation(output, &resolved, literals, &mut report, &build)?;
             clock.mark("resources");
         }
         if resolved.integrity.enabled {
@@ -540,12 +541,9 @@ fn apply_resource_obfuscation(
     resolved: &ResolvedProtect,
     code_literals: BTreeSet<String>,
     report: &mut TakyaReport,
+    build: &BuildSeed,
 ) -> CliResult<()> {
-    let seed = if let Some(seed) = resolved.string_encryption.seed.as_deref() {
-        parse_seed_hex(seed).map_err(|e| CliError::config(format!("{e}")))?
-    } else {
-        b"takya-res".to_vec()
-    };
+    let seed = build.resource_seed();
     let options = ResourceOptions {
         seed,
         whitelist: resolved.resource_obfuscation.whitelist.clone(),
@@ -728,6 +726,21 @@ fn run_benchmark(output_dir: &Path) -> CliResult<()> {
         .map_err(|e| CliError::io(format!("writing {}: {e}", md_path.display())))?;
     println!("OK wrote {}", md_path.display());
     Ok(())
+}
+
+/// `--seed` / config seed wins; otherwise `TAKYA_BUILD_SEED`. Never logs the value.
+fn resolve_explicit_seed(config_or_flag: Option<&str>) -> CliResult<Option<Vec<u8>>> {
+    if let Some(seed) = config_or_flag {
+        return Ok(Some(
+            parse_seed_hex(seed).map_err(|e| CliError::config(format!("{e}")))?,
+        ));
+    }
+    match std::env::var("TAKYA_BUILD_SEED") {
+        Ok(value) if !value.trim().is_empty() => Ok(Some(
+            parse_seed_hex(&value).map_err(|e| CliError::config(format!("{e}")))?,
+        )),
+        _ => Ok(None),
+    }
 }
 
 fn copy_unmodified(input: &Path, output: &Path) -> CliResult<()> {

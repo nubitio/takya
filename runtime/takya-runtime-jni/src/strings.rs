@@ -5,12 +5,24 @@ use sha2::{Digest, Sha256};
 use crate::vault::unmask_vault_key;
 use crate::wipe::{wipe_bytes, wipe_key};
 
-const PAYLOAD_MAGIC: &[u8; 4] = b"TKY1";
-const NONCE_DOMAIN: &[u8] = b"takya-string-v1";
+const PAYLOAD_MAGIC: &[u8; 4] = b"TKY2";
+const NONCE_DOMAIN: &[u8] = b"takya-string-v2";
+const SHARD_DOMAIN: &[u8] = b"takya-shard-v2";
 
-/// Decrypt vault entry `index` using the 32-byte key and `TKY1` payload blob.
-pub fn decrypt_vault_entry(key: &[u8], payload: &[u8], index: i32) -> Result<String, String> {
-    decrypt_with_key_bytes(key, payload, index)
+struct Entry {
+    shard: u32,
+    local: u32,
+    ciphertext: Vec<u8>,
+}
+
+/// Decrypt vault entry `index` using the 32-byte master key and `TKY2` payload blob.
+pub fn decrypt_vault_entry(
+    key: &[u8],
+    payload: &[u8],
+    index: i32,
+    salt: i32,
+) -> Result<String, String> {
+    decrypt_with_key_bytes(key, payload, index, salt)
 }
 
 /// Unmask `masked_key` with `vault_nonce`, then decrypt. Wipes recovered key material.
@@ -19,14 +31,20 @@ pub fn decrypt_masked_vault_entry(
     vault_nonce: &[u8],
     payload: &[u8],
     index: i32,
+    salt: i32,
 ) -> Result<String, String> {
     let mut key = unmask_vault_key(masked_key, vault_nonce)?;
-    let result = decrypt_with_key_bytes(&key, payload, index);
+    let result = decrypt_with_key_bytes(&key, payload, index, salt);
     wipe_key(&mut key);
     result
 }
 
-fn decrypt_with_key_bytes(key: &[u8], payload: &[u8], index: i32) -> Result<String, String> {
+fn decrypt_with_key_bytes(
+    key: &[u8],
+    payload: &[u8],
+    index: i32,
+    salt: i32,
+) -> Result<String, String> {
     if key.len() != 32 {
         return Err("Takya vault key is missing".into());
     }
@@ -35,46 +53,62 @@ fn decrypt_with_key_bytes(key: &[u8], payload: &[u8], index: i32) -> Result<Stri
     }
     let entries = decode_payload(payload)?;
     let id = index as usize;
-    let ciphertext = entries
+    let entry = entries
         .get(id)
         .ok_or_else(|| format!("Takya string id out of range: {index}"))?;
-    let mut key_bytes = [0u8; 32];
-    key_bytes.copy_from_slice(key);
-    let nonce = nonce_for_index(&key_bytes, id as u32);
-    let mut plain = chacha20_xor(&key_bytes, &nonce, ciphertext);
-    wipe_key(&mut key_bytes);
+    let mut master = [0u8; 32];
+    master.copy_from_slice(key);
+    let shard = shard_key(&master, entry.shard);
+    let nonce = nonce_for_entry(&shard, entry.local, salt as u32);
+    let mut plain = chacha20_xor(&shard, &nonce, &entry.ciphertext);
+    wipe_key(&mut master);
     let text = String::from_utf8(plain.clone()).map_err(|e| format!("utf-8 decrypt failed: {e}"));
     wipe_bytes(&mut plain);
     text
 }
 
-fn decode_payload(blob: &[u8]) -> Result<Vec<Vec<u8>>, String> {
-    if blob.len() < 8 || &blob[..4] != PAYLOAD_MAGIC {
+fn decode_payload(blob: &[u8]) -> Result<Vec<Entry>, String> {
+    if blob.len() < 16 || &blob[..4] != PAYLOAD_MAGIC {
         return Err("Takya payload magic mismatch".into());
     }
     let count = u32::from_le_bytes(blob[4..8].try_into().unwrap()) as usize;
-    let mut cursor = 8usize;
+    let mut cursor = 16usize;
     let mut entries = Vec::with_capacity(count);
     for _ in 0..count {
-        if cursor + 4 > blob.len() {
-            return Err("truncated payload length".into());
+        if cursor + 12 > blob.len() {
+            return Err("truncated payload header".into());
         }
-        let len = u32::from_le_bytes(blob[cursor..cursor + 4].try_into().unwrap()) as usize;
-        cursor += 4;
+        let shard = u32::from_le_bytes(blob[cursor..cursor + 4].try_into().unwrap());
+        let local = u32::from_le_bytes(blob[cursor + 4..cursor + 8].try_into().unwrap());
+        let len = u32::from_le_bytes(blob[cursor + 8..cursor + 12].try_into().unwrap()) as usize;
+        cursor += 12;
         if cursor + len > blob.len() {
             return Err("truncated payload entry".into());
         }
-        entries.push(blob[cursor..cursor + len].to_vec());
+        entries.push(Entry {
+            shard,
+            local,
+            ciphertext: blob[cursor..cursor + len].to_vec(),
+        });
         cursor += len;
     }
     Ok(entries)
 }
 
-fn nonce_for_index(key: &[u8; 32], index: u32) -> [u8; 12] {
+fn shard_key(master: &[u8; 32], shard: u32) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(master);
+    hasher.update(SHARD_DOMAIN);
+    hasher.update(shard.to_le_bytes());
+    hasher.finalize().into()
+}
+
+fn nonce_for_entry(key: &[u8; 32], local: u32, salt: u32) -> [u8; 12] {
     let mut hasher = Sha256::new();
     hasher.update(key);
     hasher.update(NONCE_DOMAIN);
-    hasher.update(index.to_le_bytes());
+    hasher.update(local.to_le_bytes());
+    hasher.update(salt.to_le_bytes());
     let digest = hasher.finalize();
     let mut nonce = [0u8; 12];
     nonce.copy_from_slice(&digest[..12]);
@@ -148,14 +182,19 @@ fn quarter_round(state: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize) 
 mod tests {
     use super::*;
 
-    fn encode_payload(entries: &[Vec<u8>]) -> Vec<u8> {
+    fn encode_one(master: &[u8; 32], salt: u32, text: &str) -> Vec<u8> {
+        let key = shard_key(master, 0);
+        let nonce = nonce_for_entry(&key, 0, salt);
+        let cipher = chacha20_xor(&key, &nonce, text.as_bytes());
         let mut out = Vec::new();
         out.extend_from_slice(PAYLOAD_MAGIC);
-        out.extend_from_slice(&(entries.len() as u32).to_le_bytes());
-        for entry in entries {
-            out.extend_from_slice(&(entry.len() as u32).to_le_bytes());
-            out.extend_from_slice(entry);
-        }
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&(cipher.len() as u32).to_le_bytes());
+        out.extend_from_slice(&cipher);
         out
     }
 
@@ -163,20 +202,15 @@ mod tests {
     fn decrypts_roundtrip_utf8() {
         let key = [7u8; 32];
         let text = "canción-🔐";
-        let nonce = nonce_for_index(&key, 0);
-        let cipher = chacha20_xor(&key, &nonce, text.as_bytes());
-        let payload = encode_payload(&[cipher]);
-        assert_eq!(decrypt_vault_entry(&key, &payload, 0).unwrap(), text);
+        let payload = encode_one(&key, 9, text);
+        assert_eq!(decrypt_vault_entry(&key, &payload, 0, 9).unwrap(), text);
     }
 
     #[test]
     fn decrypts_masked_native_key() {
         let key = [7u8; 32];
         let text = "native-plain";
-        let nonce = nonce_for_index(&key, 0);
-        let cipher = chacha20_xor(&key, &nonce, text.as_bytes());
-        let payload = encode_payload(&[cipher]);
-        use sha2::Digest;
+        let payload = encode_one(&key, 3, text);
         let mut hasher = sha2::Sha256::new();
         hasher.update(key);
         hasher.update(b"takya-native-vault-nonce-v1");
@@ -191,7 +225,7 @@ mod tests {
             masked[i] = key[i] ^ mask[i];
         }
         assert_eq!(
-            decrypt_masked_vault_entry(&masked, &vault_nonce, &payload, 0).unwrap(),
+            decrypt_masked_vault_entry(&masked, &vault_nonce, &payload, 0, 3).unwrap(),
             text
         );
     }

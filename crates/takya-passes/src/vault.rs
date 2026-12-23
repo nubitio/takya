@@ -1,12 +1,11 @@
 //! Inject or replace `TakyaStringVault` so the runtime can load the build key and payload.
 
-use std::collections::HashMap;
-
 use takya_dex::{ClassData, ClassDef, CodeItem, DexFile, EncodedField, EncodedMethod, NO_INDEX};
 
-use crate::crypto::{encode_payload, encrypt_string};
+use crate::crypto::{PayloadEntry, VaultPayload, encode_payload, encrypt_string};
 use crate::error::{PassError, Result};
 use crate::native_vault::mask_native_key;
+use crate::seed::{call_site_salt, mix_index};
 
 pub const VAULT_CLASS: &str = "Lio/nubit/takya/runtime/TakyaStringVault;";
 pub const STRINGS_CLASS: &str = "Lio/nubit/takya/runtime/TakyaStrings;";
@@ -21,56 +20,200 @@ const ACC_STATIC: u32 = 0x0008;
 const ACC_FINAL: u32 = 0x0010;
 const ACC_CONSTRUCTOR: u32 = 0x1_0000;
 
+/// One encrypted call-site after the vault layout is finalized.
+#[derive(Debug, Clone, Copy)]
+pub struct CallSite {
+    pub mixed_id: i32,
+    pub salt: u32,
+}
+
+#[derive(Debug, Clone)]
+struct Pending {
+    text: String,
+    salt: u32,
+}
+
 /// Strings encrypted across every DEX of the app.
 ///
 /// The app has one `TakyaStringVault` class, so all its DEX files must share the key and the
 /// numbering: with one vault per DEX, ART would load the first and decode the rest as garbage.
 #[derive(Debug)]
 pub struct StringVault {
-    key: [u8; 32],
-    ids: HashMap<String, u32>,
-    ciphertexts: Vec<Vec<u8>>,
+    master: [u8; 32],
+    pending: Vec<Pending>,
+    sites: Vec<CallSite>,
+    payload: Option<VaultPayload>,
     native_mode: bool,
+    shard_count_cfg: u32,
+    finalized: bool,
 }
 
 impl StringVault {
-    pub fn new(key: [u8; 32]) -> Self {
-        Self::with_mode(key, false)
+    pub fn new(master: [u8; 32]) -> Self {
+        Self::with_mode(master, false, 0)
     }
 
-    pub fn with_mode(key: [u8; 32], native_mode: bool) -> Self {
+    pub fn with_mode(master: [u8; 32], native_mode: bool, shard_count: u32) -> Self {
         Self {
-            key,
-            ids: HashMap::new(),
-            ciphertexts: Vec::new(),
+            master,
+            pending: Vec::new(),
+            sites: Vec::new(),
+            payload: None,
             native_mode,
+            shard_count_cfg: shard_count,
+            finalized: false,
         }
     }
 
-    /// Id of `text`, encrypting it the first time it is seen.
-    pub fn intern(&mut self, text: &str) -> u32 {
-        if let Some(id) = self.ids.get(text) {
-            return *id;
-        }
-        let id = self.ciphertexts.len() as u32;
-        self.ciphertexts.push(encrypt_string(&self.key, id, text));
-        self.ids.insert(text.to_string(), id);
+    pub fn master(&self) -> &[u8; 32] {
+        &self.master
+    }
+
+    /// Record a call-site. Returns the logical index used until [`Self::finalize_layout`].
+    pub fn intern_site(&mut self, text: &str, salt: u32) -> u32 {
+        let id = self.pending.len() as u32;
+        self.pending.push(Pending {
+            text: text.to_string(),
+            salt,
+        });
         id
     }
 
     pub fn is_empty(&self) -> bool {
-        self.ciphertexts.is_empty()
+        self.pending.is_empty()
+    }
+
+    pub fn shard_count(&self) -> u32 {
+        self.payload
+            .as_ref()
+            .map(|p| p.shard_count)
+            .unwrap_or_else(|| default_shard_count(self.pending.len(), self.shard_count_cfg))
+    }
+
+    /// Permute physical indices, assign shards, and encrypt every call-site.
+    pub fn finalize_layout(&mut self) {
+        if self.finalized {
+            return;
+        }
+        let n = self.pending.len();
+        let shard_count = default_shard_count(n, self.shard_count_cfg);
+        let mix = {
+            let digest = crate::seed::derive_key_bytes(&self.master, b"takya-index-mix-v2");
+            u32::from_le_bytes(digest[..4].try_into().unwrap())
+        };
+        let mut order: Vec<usize> = (0..n).collect();
+        shuffle(&mut order, &self.master);
+
+        let mut physical_of = vec![0u32; n];
+        for (physical, logical) in order.iter().enumerate() {
+            physical_of[*logical] = physical as u32;
+        }
+
+        let mut shard_fill = vec![0u32; shard_count as usize];
+        let mut entries = vec![
+            PayloadEntry {
+                shard: 0,
+                local: 0,
+                ciphertext: Vec::new(),
+            };
+            n
+        ];
+        self.sites = vec![
+            CallSite {
+                mixed_id: 0,
+                salt: 0,
+            };
+            n
+        ];
+
+        for logical in 0..n {
+            let physical = physical_of[logical];
+            let shard = physical % shard_count;
+            let local = shard_fill[shard as usize];
+            shard_fill[shard as usize] += 1;
+            let pending = &self.pending[logical];
+            let ciphertext =
+                encrypt_string(&self.master, shard, local, pending.salt, &pending.text);
+            entries[physical as usize] = PayloadEntry {
+                shard,
+                local,
+                ciphertext,
+            };
+            self.sites[logical] = CallSite {
+                mixed_id: mix_index(physical, pending.salt, mix),
+                salt: pending.salt,
+            };
+        }
+
+        self.payload = Some(VaultPayload {
+            mix,
+            shard_count,
+            entries,
+        });
+        self.finalized = true;
+    }
+
+    pub fn site(&self, logical: u32) -> CallSite {
+        self.sites[logical as usize]
+    }
+
+    /// Recover the logical slot for a previously interned `(text, salt)` pair.
+    pub fn logical_for(&self, text: &str, salt: u32) -> Option<u32> {
+        self.pending
+            .iter()
+            .position(|pending| pending.text == text && pending.salt == salt)
+            .map(|idx| idx as u32)
     }
 
     /// Write the key and the strings into the vault class of `dex`.
     pub fn install(&self, dex: &mut DexFile) -> Result<()> {
+        let payload = self
+            .payload
+            .as_ref()
+            .ok_or_else(|| PassError::Message("vault layout was not finalized".into()))?;
         install_vault(
             dex,
-            &self.key,
-            &encode_payload(&self.ciphertexts),
+            &self.master,
+            &encode_payload(payload),
             self.native_mode,
         )
     }
+}
+
+/// Default shard count: more than one when the vault is large enough.
+pub fn default_shard_count(entries: usize, configured: u32) -> u32 {
+    if configured > 0 {
+        return configured.max(1);
+    }
+    if entries >= 8 {
+        4
+    } else if entries >= 2 {
+        2
+    } else {
+        1
+    }
+}
+
+fn shuffle(order: &mut [usize], master: &[u8; 32]) {
+    // Fisher–Yates with a SHA-256 counter stream so a fixed seed stays reproducible.
+    for i in (1..order.len()).rev() {
+        let mut label = b"takya-vault-perm-v2".to_vec();
+        label.extend_from_slice(&(i as u32).to_le_bytes());
+        let digest = crate::seed::derive_key_bytes(master, &label);
+        let j = (u32::from_le_bytes(digest[..4].try_into().unwrap()) as usize) % (i + 1);
+        order.swap(i, j);
+    }
+}
+
+/// Salt for a call-site identified by DEX coordinates.
+pub fn site_salt(
+    master: &[u8; 32],
+    dex_name: &str,
+    class_desc: &str,
+    method: &str,
+    pc: u32,
+) -> u32 {
+    call_site_salt(master, &format!("{dex_name}|{class_desc}|{method}|{pc}"))
 }
 
 /// Install vault bytecode that materializes `KEY` and `PAYLOAD` in `<clinit>`.
@@ -200,10 +343,9 @@ fn build_vault_clinit(
 ) -> Result<CodeItem> {
     let mut prefix = Vec::new();
     let mut arrays = Vec::new();
-    // const/4 v0, #0|#1 ; sput v0, MODE
     let mode_nibble = if native_mode { 1u16 } else { 0u16 };
     prefix.push(0x0012 | (mode_nibble << 12));
-    prefix.push(0x0067); // sput v0
+    prefix.push(0x0067);
     prefix.push(mode_field);
     emit_array_prefix(&mut prefix, byte_array_type, key_field, key, &mut arrays)?;
     emit_array_prefix(

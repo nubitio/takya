@@ -25,7 +25,7 @@ Los samples de este repositorio siguen compilando el runtime desde fuentes y apu
 
 Takya no sustituye a R8. Deja `minifyEnabled true` (Full Mode) y deja que el plugin inyecte `takya-rules.pro`. Esas reglas conservan:
 
-- `TakyaStrings.d(int)`, `TakyaStringVault.KEY` / `PAYLOAD`
+- `TakyaStrings.d(int, int)`, `TakyaStringVault.KEY` / `PAYLOAD` (R8 ve los nombres canónicos; `takya protect` los sustituye por nombres sintéticos derivados de la semilla)
 - `TakyaKeep`, `TakyaFlatten`, `TakyaEncrypt`
 - `TakyaIntegrity*` y `TakyaNativeBridge` con sus métodos `native`
 
@@ -98,3 +98,13 @@ Si la app falla al arrancar con `IllegalStateException: Takya vault key is missi
 5. Activar pases opt-in (`vaultMode = "native"`, `@TakyaFlatten`, `@TakyaEncrypt`, `stripSourceFile`) solo en el código que lo necesite.
 
 `@TakyaFlatten` reescribe métodos con `try`/`catch` y `packed-switch` / `sparse-switch`. Se omiten constructores, `fill-array-data` y frames cerca de 255 registros; el motivo queda en `warnings` de `takya-report.json`. `vaultMode = "native"` exige `libtakya_runtime_jni.so` y guarda la clave enmascarada.
+
+## 7. Polimorfismo por build (principio de Kerckhoffs)
+
+El código de Takya es público. Un APK concreto no debe poder revertirse con un script genérico que asuma nombres, índices o IDs fijos. Cada `takya protect` deriva de una **semilla maestra de 32 bytes**:
+
+- Sin semilla explícita, el CLI usa `OsRng`. Dos builds consecutivos del mismo APK/AAB producen claves, permutaciones, IDs de estado y nombres sintéticos distintos.
+- Para builds reproducibles o CI, fija `--seed <hex>`, `stringEncryption.seed` o la variable de entorno `TAKYA_BUILD_SEED`. La semilla **no** se escribe en el APK ni se imprime en logs.
+- El informe privado `takya-report.json` registra `polymorphism.seed_source` (`osrng` | `explicit`) y el mapa nombre sintético → rol interno. Conserva ese informe fuera del artefacto distribuido.
+
+Límites honestos del modelo *white-box*: las claves de descifrado viven en el APK (modo `dex`) o se recuperan en `takya-runtime-jni` (modo `native`). Un atacante con el APK, tiempo y un depurador puede extraer strings. El polimorfismo encarece automatizar esa extracción entre builds; no sustituye a un HSM ni a Play Integrity.
