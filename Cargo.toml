@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = ["crates/takya-dex", "crates/takya-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/nubitio/takya"
+rust-version = "1.85"
+authors = ["Nubitlabs"]
+
+[workspace.dependencies]
+takya-dex = { path = "crates/takya-dex" }
+thiserror = "2"
+sha1 = "0.10"
+clap = { version = "4", features = ["derive"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+anyhow = "1"

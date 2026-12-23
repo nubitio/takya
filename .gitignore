@@ -1,0 +1,12 @@
+/target/
+**/*.rs.bk
+.idea/
+.vscode/
+*.swp
+.DS_Store
+/fixtures/generated/
+*.apk
+!crates/takya-cli/tests/fixtures/*.apk
+*.idsig
+.gradle/
+local.properties
