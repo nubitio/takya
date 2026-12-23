@@ -4,9 +4,8 @@ Artifacts are built by [`.github/workflows/release.yml`](.github/workflows/relea
 pushing a tag such as `v0.1.0-alpha.1` (or run by hand with the `version` input). The workflow builds,
 checksums and gathers everything into a **draft** GitHub release:
 
-- `takya` CLI for `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `macos-x86_64`, `windows-x86_64`
-  (each a `.tar.gz` / `.zip` with its `.sha256`). The Gradle plugin also accepts `windows-aarch64`
-  when that archive is published;
+- `takya` CLI for `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `macos-x86_64`, `windows-x86_64`,
+  `windows-aarch64` (each a `.tar.gz` / `.zip` with its `.sha256`);
 - `takya-runtime-android-<version>.aar` and the three `libtakya_runtime_jni-*.so`;
 - the Gradle plugin as a Maven-layout zip;
 - `SHA256SUMS.txt` over every asset.

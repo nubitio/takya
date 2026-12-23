@@ -30,6 +30,7 @@ class BinaryResolverTest {
         assertEquals("linux-x86_64", HostPlatform.classifier("Linux", "amd64"))
         assertEquals("macos-aarch64", HostPlatform.classifier("Mac OS X", "aarch64"))
         assertEquals("windows-x86_64", HostPlatform.classifier("Windows 11", "x86_64"))
+        assertEquals("windows-aarch64", HostPlatform.classifier("Windows 11", "aarch64"))
     }
 
     @Test
