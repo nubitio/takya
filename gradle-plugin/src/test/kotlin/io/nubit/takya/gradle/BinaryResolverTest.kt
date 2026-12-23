@@ -24,6 +24,7 @@ class BinaryResolverTest {
                     "macos-aarch64",
                     "macos-x86_64",
                     "windows-x86_64",
+                    "windows-aarch64",
                 ),
         )
         assertEquals("linux-x86_64", HostPlatform.classifier("Linux", "amd64"))

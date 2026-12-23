@@ -5,7 +5,8 @@ pushing a tag such as `v0.1.0-alpha.1` (or run by hand with the `version` input)
 checksums and gathers everything into a **draft** GitHub release:
 
 - `takya` CLI for `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `macos-x86_64`, `windows-x86_64`
-  (each a `.tar.gz` / `.zip` with its `.sha256`);
+  (each a `.tar.gz` / `.zip` with its `.sha256`). The Gradle plugin also accepts `windows-aarch64`
+  when that archive is published;
 - `takya-runtime-android-<version>.aar` and the three `libtakya_runtime_jni-*.so`;
 - the Gradle plugin as a Maven-layout zip;
 - `SHA256SUMS.txt` over every asset.
@@ -26,6 +27,13 @@ workflow. Run them from a reviewed tag once the GitHub release looks right.
 - **Gradle Plugin Portal** — `io.nubit.takya`. `./gradlew publishPlugins` from `gradle-plugin/` with the
   portal key/secret.
 
-After publishing the CLI, record each binary's SHA-256 in
-`gradle-plugin/src/main/resources/takya-cli-checksums.properties` (`<version>.<classifier>=<hex>`, from
-`SHA256SUMS.txt`) so `BinaryResolver` accepts a downloaded binary instead of a local build.
+After publishing the CLI, record checksums in
+`gradle-plugin/src/main/resources/takya-cli-checksums.properties`:
+
+- archive: `<version>.<classifier>.archive=<hex>` from `SHA256SUMS.txt` (the `.tar.gz` / `.zip`);
+- extracted binary: `<version>.<classifier>=<hex>` of `takya` / `takya.exe`.
+
+The plugin downloads `takya-<tag>-<classifier>.tar.gz` (or `.zip`) from GitHub Releases, verifies the
+archive SHA-256 **before** extracting, then caches the binary. Runtime consumers depend on
+`io.nubit.takya:takya-runtime-android:<version without v>`; the GitHub asset is
+`takya-runtime-android-<tag>.aar`.

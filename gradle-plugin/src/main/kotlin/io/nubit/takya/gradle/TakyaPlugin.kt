@@ -1,6 +1,7 @@
 package io.nubit.takya.gradle
 
 import io.nubit.takya.gradle.internal.BinaryResolver
+import io.nubit.takya.gradle.internal.DownloadRequest
 import io.nubit.takya.gradle.internal.SigningSupport
 import io.nubit.takya.gradle.tasks.GenerateTakyaConfigTask
 import io.nubit.takya.gradle.tasks.GenerateTakyaKeepRulesTask
@@ -61,6 +62,12 @@ class TakyaPlugin : Plugin<Project> {
                         cliVersion = extension.cliVersion.get(),
                         searchDirectories = search,
                         logger = project.logger,
+                        download =
+                            DownloadRequest(
+                                enabled = extension.downloadCli.get(),
+                                baseUrl = extension.cliDownloadBaseUrl.get(),
+                                cacheDirectory = File(project.gradle.gradleUserHomeDir, "takya/cli"),
+                            ),
                     ).file
                 },
             )
