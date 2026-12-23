@@ -11,7 +11,7 @@
 
 El principio rector es **complementar a R8 sin reinventarlo**: R8 ya resuelve de forma madura el *shrinking*, *tree-shaking*, *inlining*, desugaring, optimización y renombrado base de clases/métodos/campos. Takya se ubica como una etapa auditable de **post-procesamiento y endurecimiento** que cubre las capas que R8 no provee:
 
-1. **Análisis, IR y reescritura segura de DEX** en Rust (DEX v035–v040, detección explícita de v041, multidex, verificación estructural + `dexdump` / `d8`).
+1. **Análisis, IR y reescritura segura de DEX** en Rust (DEX v035–v041 incluido el formato contenedor, multidex, verificación estructural + `dexdump` / `d8`).
 2. **Ofuscación coordinada con R8** (gestión automática de reglas `-keep`, diccionarios deterministas, adaptación de `mapping.txt`, preservación segura de Kotlin `@Metadata`, Jetpack Compose y JNI).
 3. **Cifrado de strings en bytecode DEX** con clave por build, algoritmo ligero (ChaCha20/XOR+KDF), decodificador inyectado mínimo y lista de exclusión automática para reflexión, anotaciones, enums y keys de Compose.
 4. **Protección de recursos** para APK (`resources.arsc` + AXML) y AAB (`resources.pb` en protobuf de AAPT2), con preservación explícita de recursos consultados por `getIdentifier` y metadatos del manifiesto.
@@ -205,6 +205,7 @@ cargo test -p takya-runtime-jni
 | **Etapa 2 — Cifrado de strings + R8** | `takya-passes` (string encryption), `takya-mapping`, `takya-runtime-android` (stub mínimo). | Strings sensibles desaparecen del DEX; `takya verify` y `dexdump` OK. Ver [validation-stage-2.md](docs/validation-stage-2.md). |
 | **Etapa 3 — Plugin Gradle AGP 8/9** | `gradle-plugin` con `SingleArtifact.APK` / `BUNDLE`, Configuration Cache y re-firma. | `assembleRelease` y `bundleRelease` en `sample-kotlin-compose` funcionan con Configuration Cache activo. Ver [validation-stage-3.md](docs/validation-stage-3.md). |
 | **Etapa 4 — Protección de recursos** | `takya-res`: ofuscación de `resources.pb` (AAB) y `resources.arsc` (APK) con lista blanca. | `bundletool build-apks` genera APKs válidos; rutas/nombres ofuscados sin romper `getIdentifier` ni Compose. Ver [validation-stage-4.md](docs/validation-stage-4.md). |
+| **Etapa 6 — Validación en dispositivo, piloto y releases** | Samples y apps reales (Lency, Nubit ERP) corriendo protegidas en ART; soporte de contenedor DEX v041; pipeline de releases firmados (CLI, AAR, plugin). | `scripts/adb-smoke.sh` y el job `device` del CI; `.github/workflows/release.yml`. Ver [RELEASING.md](RELEASING.md). |
 | **Etapa 5 — Integridad runtime y endurecimiento** | `takya-integrity` + `takya-runtime-android` + **`takya-runtime-jni`**: verificación de firma, hashes DEX y anti-tampering básico (TracerPid / maps). | Manifiesto embebido coincide con los DEX finales; un DEX alterado o un certificado distinto fallan `takya verify-integrity`. Ver [validation-stage-5.md](docs/validation-stage-5.md). |
 
 ## 7. Licencia

@@ -35,3 +35,6 @@ getrandom = "0.2"
 hex = "0.4"
 prost = "0.13"
 proptest = { version = "1", default-features = false, features = ["std"] }
+
+[profile.release]
+strip = true
