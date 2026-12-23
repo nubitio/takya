@@ -10,3 +10,9 @@
 *.idsig
 .gradle/
 local.properties
+**/build/
+gradle-plugin/.gradle/
+samples/**/.gradle/
+**/.kotlin/
+*.hprof
+*.salive

@@ -1,0 +1,72 @@
+package io.nubit.takya.gradle.tasks
+
+import io.nubit.takya.gradle.internal.TakyaConfigJson
+import io.nubit.takya.gradle.internal.TakyaConfigModel
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.TaskAction
+
+@CacheableTask
+abstract class GenerateTakyaConfigTask : DefaultTask() {
+    @get:Input
+    abstract val variantName: Property<String>
+
+    @get:Input
+    abstract val stringEncryptionEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val includePackages: ListProperty<String>
+
+    @get:Input
+    abstract val excludePackages: ListProperty<String>
+
+    @get:Input
+    abstract val minLength: Property<Int>
+
+    @get:Input
+    @get:Optional
+    abstract val seed: Property<String>
+
+    @get:Input
+    abstract val resourceObfuscationEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val resourceWhitelist: ListProperty<String>
+
+    @get:Input
+    abstract val integrityEnabled: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val expectedCertSha256: Property<String>
+
+    @get:OutputFile
+    abstract val configFile: RegularFileProperty
+
+    @TaskAction
+    fun generate() {
+        val model =
+            TakyaConfigModel(
+                variant = variantName.get(),
+                mapping = null,
+                report = null,
+                stringEncryptionEnabled = stringEncryptionEnabled.get(),
+                includePackages = includePackages.get(),
+                excludePackages = excludePackages.get(),
+                minLength = minLength.get(),
+                seed = seed.orNull,
+                resourceObfuscationEnabled = resourceObfuscationEnabled.get(),
+                resourceWhitelist = resourceWhitelist.get(),
+                integrityEnabled = integrityEnabled.get(),
+                expectedCertSha256 = expectedCertSha256.orNull,
+            )
+        TakyaConfigJson.write(configFile.get().asFile, model)
+        logger.lifecycle("Takya: wrote {}", configFile.get().asFile)
+    }
+}

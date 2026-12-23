@@ -1,6 +1,6 @@
 # Takya — Herramienta Open Source de Protección y Ofuscación Android en Rust
 
-> **Estado:** Etapa 0 + Etapa 1 + Etapa 2 (cifrado de strings, mapping R8 y runtime Android mínimo).  
+> **Estado:** Etapa 0 + Etapa 1 + Etapa 2 + Etapa 3 (plugin Gradle AGP 8/9, puente CLI y Configuration Cache).  
 > **Licencia:** Apache-2.0  
 > **Coordenadas:** `io.nubit.takya`  
 > **Nombre:** **Takya** (*takyay* en quechua: firmeza, solidez, estabilidad) — ver [ADR-001](docs/adr/ADR-001-nombre-y-posicionamiento.md).
@@ -66,17 +66,21 @@ takya/
 │   ├── takya-dex/              # Parser, IR, writer, verificador y mutación DEX
 │   ├── takya-mapping/          # mapping.txt R8, reglas -keep, takya-report.json
 │   ├── takya-passes/           # Pases de endurecimiento (cifrado de strings)
-│   └── takya-cli/              # takya inspect / verify / roundtrip / protect
+│   └── takya-cli/              # takya inspect / verify / roundtrip / protect / keep-rules
+├── gradle-plugin/              # Plugin Gradle `io.nubit.takya`
 ├── runtime/
 │   └── takya-runtime-android/  # TakyaKeep, TakyaStrings, TakyaStringVault
+├── samples/
+│   └── sample-kotlin-compose/  # App Compose + AGP 8.7 + plugin Takya
 ├── docs/
 │   ├── adr/                    # ADR-001 a ADR-008
 │   ├── validation-stage-1.md
-│   └── validation-stage-2.md
-└── .github/workflows/ci.yml    # fmt, clippy, test
+│   ├── validation-stage-2.md
+│   └── validation-stage-3.md
+└── .github/workflows/ci.yml    # fmt, clippy, test, gradle-plugin
 ```
 
-Crates y módulos planificados para etapas posteriores: `takya-res`, `takya-archive`, `takya-integrity`, `runtime/takya-runtime-jni`, `gradle-plugin/` y samples.
+Crates y módulos planificados para etapas posteriores: `takya-res`, `takya-archive`, `takya-integrity` y `runtime/takya-runtime-jni`.
 
 ## 4. Uso rápido
 
@@ -84,16 +88,67 @@ Crates y módulos planificados para etapas posteriores: `takya-res`, `takya-arch
 cargo test --workspace
 cargo run -p takya-cli -- inspect path/to/classes.dex
 cargo run -p takya-cli -- inspect path/to/app.apk
+cargo run -p takya-cli -- inspect path/to/app.aab
 cargo run -p takya-cli -- verify path/to/classes.dex
 cargo run -p takya-cli -- roundtrip path/to/classes.dex -o /tmp/out.dex
 cargo run -p takya-cli -- protect \
-  --input path/to/classes.dex \
-  --output /tmp/protected.dex \
-  --include-package com.example \
+  --input path/to/app.aab \
+  --output /tmp/protected.aab \
+  --config takya-config.json \
   --report /tmp/takya-report.json
 ```
 
-`takya protect` también acepta `.apk` (reprocesa `classes*.dex`). Un APK modificado debe pasar por `zipalign` y `apksigner`.
+`takya protect` acepta `.dex`, `.apk` y `.aab`. En un AAB reescribe `base/dex/classes*.dex` y cualquier `*/dex/classes*.dex`. Un APK modificado debe pasar por `zipalign` y `apksigner`; un AAB, por `jarsigner`.
+
+### Plugin Gradle
+
+```kotlin
+plugins {
+    id("com.android.application")
+    id("io.nubit.takya")
+}
+
+takya {
+    enabled.set(true)
+    localBinaryPath.set(layout.projectDirectory.file("../target/debug/takya"))
+    variants {
+        register("release") {
+            stringEncryption {
+                enabled.set(true)
+                includePackages.add("com.example.app")
+            }
+            resourceObfuscation {
+                enabled.set(false)
+                whitelist.add("drawable/ic_launcher*")
+            }
+            integrity {
+                enabled.set(false)
+            }
+            signing {
+                enabled.set(false)
+            }
+        }
+    }
+}
+```
+
+El plugin inyecta reglas `-keep` a R8, genera `takya-config.json` y transforma `SingleArtifact.APK` / `SingleArtifact.BUNDLE` invocando el CLI. Es compatible con Configuration Cache. Hasta que existan binarios publicados, hay que apuntar `localBinaryPath` a `cargo build -p takya-cli`.
+
+Tests del plugin:
+
+```bash
+cargo build -p takya-cli
+cd gradle-plugin
+./gradlew test functionalTest -PtakyaCliBinary=../target/debug/takya
+```
+
+Sample:
+
+```bash
+cargo build -p takya-cli
+cd samples/sample-kotlin-compose
+./gradlew :app:assembleRelease :app:bundleRelease --configuration-cache
+```
 
 ## 5. Índice de ADRs
 
@@ -115,7 +170,7 @@ cargo run -p takya-cli -- protect \
 | **Etapa 0 — Fundaciones** | Rust Workspace, ADRs, CI/CD base (`fmt`, `clippy`, `test`). | `cargo test`, `clippy` y `fmt` verdes. |
 | **Etapa 1 — Motor DEX round-trip** | `takya-dex`: parser + IR + writer + recálculo Adler-32/SHA-1 (DEX v035–v040; detección explícita de v041). `takya-cli`: `inspect`, `verify`, `roundtrip`. | Round-trip verificable; `DexVerifier` OK; `dexdump`/`d8` validan fixtures cuando están disponibles. |
 | **Etapa 2 — Cifrado de strings + R8** | `takya-passes` (string encryption), `takya-mapping`, `takya-runtime-android` (stub mínimo). | Strings sensibles desaparecen del DEX; `takya verify` y `dexdump` OK. Tests instrumentados Compose quedan para el sample de etapas posteriores. Ver [validation-stage-2.md](docs/validation-stage-2.md). |
-| **Etapa 3 — Plugin Gradle AGP 8/9** | `gradle-plugin` con `SingleArtifact.APK` / `BUNDLE`, Configuration Cache y re-firma. | `./gradlew assembleRelease` y `bundleRelease` en `sample-kotlin-compose` funcionan con Configuration Cache activo. |
+| **Etapa 3 — Plugin Gradle AGP 8/9** | `gradle-plugin` con `SingleArtifact.APK` / `BUNDLE`, Configuration Cache y re-firma. | `assembleRelease` y `bundleRelease` en `sample-kotlin-compose` funcionan con Configuration Cache activo. Ver [validation-stage-3.md](docs/validation-stage-3.md). |
 | **Etapa 4 — Protección de recursos** | `takya-res`: ofuscación de `resources.pb` (AAB) y `resources.arsc` (APK) con lista blanca. | `bundletool build-apks` genera APKs válidos; rutas/nombres ofuscados sin romper `getIdentifier` ni Compose. |
 | **Etapa 5 — Integridad runtime y endurecimiento** | `takya-integrity` + `takya-runtime-android` + **`takya-runtime-jni` (Rust NDK, incluido en el primer MVP)**: verificación de firma, hashes DEX y anti-tampering básico (TracerPid / maps). | App detecta APK re-firmado con certificado distinto en test E2E; reporte auditable `takya-report.json`. El módulo JNI nativo forma parte del primer MVP y no se aplaza a post-MVP. |
 

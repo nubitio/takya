@@ -6,7 +6,8 @@ Gracias por contribuir a **Takya** (`io.nubit.takya`). Este repositorio es Apach
 
 - Rust estable (ver `rust-toolchain.toml`)
 - `rustfmt` y `clippy`
-- Opcional para validación Android: `javac`, `d8`, `dexdump`
+- JDK 21 para `gradle-plugin/` y el sample Android
+- Opcional para validación Android: `javac`, `d8`, `dexdump`, Android SDK
 
 ## Flujo de trabajo
 
@@ -18,6 +19,8 @@ Gracias por contribuir a **Takya** (`io.nubit.takya`). Este repositorio es Apach
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo build -p takya-cli
+cd gradle-plugin && ./gradlew test functionalTest -PtakyaCliBinary=../target/debug/takya
 ```
 
 4. No publiques crates en crates.io desde un PR de contribución salvo acuerdo explícito de los maintainers.

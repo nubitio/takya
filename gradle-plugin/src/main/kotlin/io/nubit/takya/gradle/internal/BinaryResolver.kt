@@ -1,0 +1,68 @@
+package io.nubit.takya.gradle.internal
+
+import org.gradle.api.logging.Logger
+import java.io.File
+import java.util.Properties
+
+data class ResolvedBinary(
+    val file: File,
+    val classifier: String,
+    val sha256: String,
+    val source: String,
+)
+
+object BinaryResolver {
+    fun resolve(
+        localBinaryPath: File?,
+        cliVersion: String,
+        searchDirectories: List<File>,
+        checksums: Properties = loadChecksums(),
+        logger: Logger? = null,
+    ): ResolvedBinary {
+        val classifier = HostPlatform.classifier()
+        if (localBinaryPath != null) {
+            if (!localBinaryPath.isFile) {
+                throw IllegalStateException(
+                    "takya.localBinaryPath does not point to a file: ${localBinaryPath.absolutePath}",
+                )
+            }
+            val hash = Sha256.hex(localBinaryPath)
+            logger?.info("Takya CLI local binary {} sha256={}", localBinaryPath, hash)
+            return ResolvedBinary(localBinaryPath, classifier, hash, "localBinaryPath")
+        }
+
+        val fileName = HostPlatform.binaryFileName(classifier)
+        val candidates =
+            searchDirectories.flatMap { dir ->
+                listOf(
+                    File(dir, "$cliVersion/$classifier/$fileName"),
+                    File(dir, "$classifier/$fileName"),
+                    File(dir, fileName),
+                )
+            }
+        val found = candidates.firstOrNull { it.isFile }
+            ?: throw IllegalStateException(
+                "Takya CLI binary for $classifier was not found. Set takya.localBinaryPath " +
+                    "to a cargo-built binary or install a published $cliVersion artifact. " +
+                    "Searched: ${candidates.joinToString { it.absolutePath }}",
+            )
+        val expected = checksums.getProperty("$cliVersion.$classifier")
+            ?: throw IllegalStateException(
+                "No SHA-256 checksum registered for Takya CLI $cliVersion / $classifier. " +
+                    "Refusing to execute an unverified binary.",
+            )
+        Sha256.verify(found, expected)
+        logger?.info("Takya CLI resolved {} classifier={} sha256={}", found, classifier, expected)
+        return ResolvedBinary(found, classifier, expected.lowercase(), "classifier:$classifier")
+    }
+
+    fun loadChecksums(): Properties {
+        val properties = Properties()
+        val stream =
+            BinaryResolver::class.java.classLoader.getResourceAsStream("takya-cli-checksums.properties")
+        if (stream != null) {
+            stream.use { properties.load(it) }
+        }
+        return properties
+    }
+}

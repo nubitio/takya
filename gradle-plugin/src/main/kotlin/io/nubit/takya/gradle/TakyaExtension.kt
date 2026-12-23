@@ -1,0 +1,22 @@
+package io.nubit.takya.gradle
+
+import org.gradle.api.Action
+import org.gradle.api.NamedDomainObjectContainer
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.model.ObjectFactory
+import org.gradle.api.provider.Property
+import javax.inject.Inject
+
+abstract class TakyaExtension @Inject constructor(objects: ObjectFactory) {
+    val enabled: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
+    val localBinaryPath: RegularFileProperty = objects.fileProperty()
+    val cliVersion: Property<String> = objects.property(String::class.java).convention("0.1.0")
+    val sdkDirectory: DirectoryProperty = objects.directoryProperty()
+    val variants: NamedDomainObjectContainer<TakyaVariantConfig> =
+        objects.domainObjectContainer(TakyaVariantConfig::class.java)
+
+    fun variants(action: Action<in NamedDomainObjectContainer<TakyaVariantConfig>>) {
+        action.execute(variants)
+    }
+}

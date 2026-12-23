@@ -1,0 +1,206 @@
+//! ZIP helpers for APK and AAB artifacts.
+//!
+//! APK DEX files live at the archive root (`classes*.dex`). AAB DEX files live
+//! under a module directory (`base/dex/classes*.dex`, `feature/dex/classes*.dex`).
+//! Untouched entries keep their original compression so later `zipalign` /
+//! signing steps see a conventional archive layout.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::path::Path;
+
+use zip::CompressionMethod;
+use zip::write::SimpleFileOptions;
+
+use crate::exit::{CliError, CliResult};
+
+/// Kind of Android archive Takya can inspect or protect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArchiveKind {
+    Apk,
+    Aab,
+}
+
+impl ArchiveKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Apk => "apk",
+            Self::Aab => "aab",
+        }
+    }
+}
+
+/// Detect `.apk` / `.aab` from the path extension.
+pub fn archive_kind(path: &Path) -> Option<ArchiveKind> {
+    let ext = path.extension().and_then(|e| e.to_str())?;
+    if ext.eq_ignore_ascii_case("apk") {
+        Some(ArchiveKind::Apk)
+    } else if ext.eq_ignore_ascii_case("aab") {
+        Some(ArchiveKind::Aab)
+    } else {
+        None
+    }
+}
+
+/// `classes.dex`, `classes2.dex`, `classes3.dex`, …
+pub fn is_classes_dex_filename(name: &str) -> bool {
+    let file = name.rsplit('/').next().unwrap_or(name);
+    file == "classes.dex"
+        || (file.starts_with("classes")
+            && file.ends_with(".dex")
+            && file.len() > "classes.dex".len()
+            && file["classes".len()..file.len() - 4]
+                .chars()
+                .all(|c| c.is_ascii_digit()))
+}
+
+/// DEX entries Takya rewrites for the given archive kind.
+pub fn is_archive_dex(kind: ArchiveKind, name: &str) -> bool {
+    match kind {
+        ArchiveKind::Apk => is_classes_dex_filename(name) && !name.contains('/'),
+        ArchiveKind::Aab => {
+            let mut parts = name.split('/');
+            let module = parts.next();
+            let dex_dir = parts.next();
+            let file = parts.next();
+            parts.next().is_none()
+                && module.is_some_and(|m| !m.is_empty())
+                && dex_dir == Some("dex")
+                && file.is_some_and(is_classes_dex_filename)
+        }
+    }
+}
+
+/// List matching DEX entry names in stable order.
+pub fn list_dex_entries(path: &Path, kind: ArchiveKind) -> CliResult<Vec<String>> {
+    let file = fs::File::open(path)
+        .map_err(|e| CliError::input(format!("opening {}: {e}", path.display())))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|e| CliError::input(format!("reading {} as ZIP: {e}", path.display())))?;
+    let mut names: Vec<String> = (0..archive.len())
+        .filter_map(|i| archive.by_index(i).ok().map(|f| f.name().to_string()))
+        .filter(|name| is_archive_dex(kind, name))
+        .collect();
+    names.sort();
+    if names.is_empty() {
+        return Err(CliError::input(format!(
+            "no {} DEX entries found in {}",
+            kind.label(),
+            path.display()
+        )));
+    }
+    Ok(names)
+}
+
+/// Read one ZIP entry fully.
+pub fn read_zip_entry(path: &Path, name: &str) -> CliResult<Vec<u8>> {
+    let file = fs::File::open(path)
+        .map_err(|e| CliError::io(format!("opening {}: {e}", path.display())))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|e| CliError::input(format!("reading {} as ZIP: {e}", path.display())))?;
+    let mut entry = archive
+        .by_name(name)
+        .map_err(|e| CliError::input(format!("missing ZIP entry {name}: {e}")))?;
+    let mut bytes = Vec::new();
+    entry
+        .read_to_end(&mut bytes)
+        .map_err(|e| CliError::io(format!("reading ZIP entry {name}: {e}")))?;
+    Ok(bytes)
+}
+
+/// Rewrite an APK/AAB, transforming only matching DEX entries.
+pub fn rewrite_archive<F>(
+    input: &Path,
+    output: &Path,
+    kind: ArchiveKind,
+    mut transform_dex: F,
+) -> CliResult<()>
+where
+    F: FnMut(&str, &[u8]) -> CliResult<Vec<u8>>,
+{
+    let file = fs::File::open(input)
+        .map_err(|e| CliError::input(format!("opening {}: {e}", input.display())))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|e| CliError::input(format!("reading {} as ZIP: {e}", input.display())))?;
+    if let Some(parent) = output.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)
+            .map_err(|e| CliError::io(format!("creating {}: {e}", parent.display())))?;
+    }
+    let out_file = fs::File::create(output)
+        .map_err(|e| CliError::io(format!("creating {}: {e}", output.display())))?;
+    let mut writer = zip::ZipWriter::new(out_file);
+
+    let mut saw_dex = false;
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| CliError::input(format!("reading ZIP index {i}: {e}")))?;
+        let name = entry.name().to_string();
+        let compression = entry.compression();
+        if entry.is_dir() {
+            let options = SimpleFileOptions::default().compression_method(compression);
+            writer
+                .add_directory(&name, options)
+                .map_err(|e| CliError::io(format!("writing directory {name}: {e}")))?;
+            continue;
+        }
+        let mut bytes = Vec::new();
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|e| CliError::io(format!("reading ZIP entry {name}: {e}")))?;
+        let (data, method) = if is_archive_dex(kind, &name) {
+            saw_dex = true;
+            let rewritten = transform_dex(&name, &bytes)?;
+            (rewritten, CompressionMethod::Deflated)
+        } else {
+            (bytes, compression)
+        };
+        let options = SimpleFileOptions::default().compression_method(method);
+        writer
+            .start_file(&name, options)
+            .map_err(|e| CliError::io(format!("writing ZIP entry {name}: {e}")))?;
+        writer
+            .write_all(&data)
+            .map_err(|e| CliError::io(format!("writing ZIP entry {name}: {e}")))?;
+    }
+    writer
+        .finish()
+        .map_err(|e| CliError::io(format!("finishing {}: {e}", output.display())))?;
+    if !saw_dex {
+        return Err(CliError::input(format!(
+            "no {} DEX entries found in {}",
+            kind.label(),
+            input.display()
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apk_matches_root_classes_dex_only() {
+        assert!(is_archive_dex(ArchiveKind::Apk, "classes.dex"));
+        assert!(is_archive_dex(ArchiveKind::Apk, "classes2.dex"));
+        assert!(!is_archive_dex(ArchiveKind::Apk, "base/dex/classes.dex"));
+        assert!(!is_archive_dex(ArchiveKind::Apk, "assets/classes.dex"));
+    }
+
+    #[test]
+    fn aab_matches_module_dex_directories() {
+        assert!(is_archive_dex(ArchiveKind::Aab, "base/dex/classes.dex"));
+        assert!(is_archive_dex(ArchiveKind::Aab, "base/dex/classes2.dex"));
+        assert!(is_archive_dex(ArchiveKind::Aab, "feature/dex/classes.dex"));
+        assert!(!is_archive_dex(ArchiveKind::Aab, "classes.dex"));
+        assert!(!is_archive_dex(ArchiveKind::Aab, "base/classes.dex"));
+        assert!(!is_archive_dex(ArchiveKind::Aab, "base/dex/foo.dex"));
+        assert!(!is_archive_dex(
+            ArchiveKind::Aab,
+            "base/dex/nested/classes.dex"
+        ));
+    }
+}

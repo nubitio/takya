@@ -1,0 +1,78 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("io.nubit.takya")
+}
+
+android {
+    namespace = "io.nubit.takya.sample"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "io.nubit.takya.sample"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    buildFeatures {
+        compose = true
+    }
+    sourceSets {
+        getByName("main") {
+            java.srcDir("../../../runtime/takya-runtime-android/src/main/java")
+        }
+    }
+}
+
+dependencies {
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+}
+
+takya {
+    enabled.set(true)
+    localBinaryPath.set(rootProject.layout.projectDirectory.file("../../target/debug/takya"))
+    cliVersion.set("0.1.0")
+    variants {
+        register("release") {
+            stringEncryption {
+                enabled.set(true)
+                includePackages.add("io.nubit.takya.sample")
+                minLength.set(4)
+                seed.set("74616b79612d73616d706c65")
+            }
+            resourceObfuscation {
+                enabled.set(false)
+                whitelist.add("drawable/ic_launcher*")
+            }
+            integrity {
+                enabled.set(false)
+            }
+            signing {
+                enabled.set(false)
+            }
+        }
+    }
+}

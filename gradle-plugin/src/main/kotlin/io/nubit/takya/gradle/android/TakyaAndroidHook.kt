@@ -1,0 +1,240 @@
+package io.nubit.takya.gradle.android
+
+import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import com.android.build.api.variant.ApplicationVariant
+import io.nubit.takya.gradle.TakyaExtension
+import io.nubit.takya.gradle.TakyaVariantConfig
+import io.nubit.takya.gradle.internal.BinaryResolver
+import io.nubit.takya.gradle.internal.SigningSupport
+import io.nubit.takya.gradle.tasks.GenerateTakyaConfigTask
+import io.nubit.takya.gradle.tasks.GenerateTakyaKeepRulesTask
+import io.nubit.takya.gradle.tasks.TakyaProtectApkTask
+import io.nubit.takya.gradle.tasks.TakyaProtectBundleTask
+import org.gradle.api.Project
+import org.gradle.api.file.RegularFile
+import org.gradle.api.provider.Provider
+import java.io.File
+
+object TakyaAndroidHook {
+    fun configure(project: Project, extension: TakyaExtension) {
+        val androidComponents =
+            project.extensions.findByType(ApplicationAndroidComponentsExtension::class.java)
+                ?: return
+        androidComponents.onVariants { variant ->
+            configureVariant(project, extension, variant)
+        }
+    }
+
+    private fun configureVariant(
+        project: Project,
+        extension: TakyaExtension,
+        variant: ApplicationVariant,
+    ) {
+        val variantConfig = resolveVariantConfig(extension, variant)
+        val globallyEnabled = extension.enabled
+        val variantEnabled = variantConfig?.enabled
+        val defaultEnabled = variant.buildType != "debug"
+        val keepTask =
+            project.tasks.register(
+                "generate${variant.name.replaceFirstChar { it.uppercase() }}TakyaKeepRules",
+                GenerateTakyaKeepRulesTask::class.java,
+            ) { task ->
+                task.outputFile.set(
+                    project.layout.buildDirectory.file("takya/${variant.name}/takya-rules.pro"),
+                )
+            }
+        variant.proguardFiles.add(keepTask.flatMap { it.outputFile })
+
+        val mappingProvider: Provider<RegularFile>? =
+            if (variant.isMinifyEnabled) {
+                variant.artifacts.get(SingleArtifact.OBFUSCATION_MAPPING_FILE)
+            } else {
+                null
+            }
+
+        val configTask =
+            project.tasks.register(
+                "generate${variant.name.replaceFirstChar { it.uppercase() }}TakyaConfig",
+                GenerateTakyaConfigTask::class.java,
+            ) { task ->
+                task.variantName.set(variant.name)
+                val strings = variantConfig?.stringEncryption
+                task.stringEncryptionEnabled.set(strings?.enabled ?: project.provider { true })
+                task.includePackages.set(strings?.includePackages ?: project.provider { emptyList() })
+                task.excludePackages.set(strings?.excludePackages ?: project.provider { emptyList() })
+                task.minLength.set(strings?.minLength ?: project.provider { 1 })
+                if (strings != null) {
+                    task.seed.set(strings.seed)
+                }
+                val resources = variantConfig?.resourceObfuscation
+                task.resourceObfuscationEnabled.set(resources?.enabled ?: project.provider { false })
+                task.resourceWhitelist.set(resources?.whitelist ?: project.provider { emptyList() })
+                val integrity = variantConfig?.integrity
+                task.integrityEnabled.set(integrity?.enabled ?: project.provider { false })
+                if (integrity != null) {
+                    task.expectedCertSha256.set(integrity.expectedCertSha256)
+                }
+                task.configFile.set(
+                    project.layout.buildDirectory.file("takya/${variant.name}/takya-config.json"),
+                )
+            }
+
+        val binaryProvider = project.provider { resolveBinary(project, extension) }
+        val sdkDirProvider =
+            project.provider {
+                SigningSupport.resolveSdkDir(extension.sdkDirectory.orNull?.asFile)
+                    ?: readLocalSdkDir(project)
+            }
+
+        val apkTask =
+            project.tasks.register(
+                "takyaProtect${variant.name.replaceFirstChar { it.uppercase() }}Apk",
+                TakyaProtectApkTask::class.java,
+            )
+        val apkTransformRequest =
+            variant.artifacts
+                .use(apkTask)
+                .wiredWithDirectories(
+                    TakyaProtectApkTask::inputApkDirectory,
+                    TakyaProtectApkTask::outputApkDirectory,
+                )
+                .toTransformMany(SingleArtifact.APK)
+
+        apkTask.configure { task ->
+            task.transformationRequest.set(apkTransformRequest)
+            task.configFile.set(configTask.flatMap { it.configFile })
+            if (mappingProvider != null) {
+                task.mappingFile.set(mappingProvider)
+            }
+            task.reportDirectory.set(
+                project.layout.buildDirectory.dir("takya/${variant.name}/apk-reports"),
+            )
+            task.takyaBinary.set(project.layout.file(binaryProvider))
+            task.protectionEnabled.set(
+                project.provider {
+                    globallyEnabled.get() && (variantEnabled?.orNull ?: defaultEnabled)
+                },
+            )
+            configureApkSigning(project, task, variantConfig, sdkDirProvider)
+        }
+
+        val bundleTask =
+            project.tasks.register(
+                "takyaProtect${variant.name.replaceFirstChar { it.uppercase() }}Bundle",
+                TakyaProtectBundleTask::class.java,
+            )
+        variant.artifacts
+            .use(bundleTask)
+            .wiredWithFiles(
+                TakyaProtectBundleTask::inputBundleFile,
+                TakyaProtectBundleTask::outputBundleFile,
+            )
+            .toTransform(SingleArtifact.BUNDLE)
+
+        bundleTask.configure { task ->
+            task.configFile.set(configTask.flatMap { it.configFile })
+            if (mappingProvider != null) {
+                task.mappingFile.set(mappingProvider)
+            }
+            task.reportFile.set(
+                project.layout.buildDirectory.file("takya/${variant.name}/takya-report.json"),
+            )
+            task.takyaBinary.set(project.layout.file(binaryProvider))
+            task.protectionEnabled.set(
+                project.provider {
+                    globallyEnabled.get() && (variantEnabled?.orNull ?: defaultEnabled)
+                },
+            )
+            configureBundleSigning(project, task, variantConfig, sdkDirProvider)
+        }
+    }
+
+    private fun resolveVariantConfig(
+        extension: TakyaExtension,
+        variant: ApplicationVariant,
+    ): TakyaVariantConfig? =
+        extension.variants.findByName(variant.name)
+            ?: variant.buildType?.let { extension.variants.findByName(it) }
+
+    private fun resolveBinary(project: Project, extension: TakyaExtension): File {
+        val search =
+            listOf(
+                project.layout.buildDirectory.dir("takya/cli").get().asFile,
+                File(project.gradle.gradleUserHomeDir, "takya/cli"),
+            )
+        return BinaryResolver.resolve(
+            localBinaryPath = extension.localBinaryPath.orNull?.asFile,
+            cliVersion = extension.cliVersion.get(),
+            searchDirectories = search,
+            logger = project.logger,
+        ).file
+    }
+
+    private fun configureApkSigning(
+        project: Project,
+        task: TakyaProtectApkTask,
+        variantConfig: TakyaVariantConfig?,
+        sdkDirProvider: Provider<File?>,
+    ) {
+        val signing = variantConfig?.signing
+        task.signingEnabled.set(signing?.enabled ?: project.provider { false })
+        if (signing != null) {
+            task.keystoreFile.set(signing.keystoreFile)
+            task.keystorePassword.set(signing.keystorePassword)
+            task.keyAlias.set(signing.keyAlias)
+            task.keyPassword.set(signing.keyPassword)
+        }
+        task.zipalignPath.fileProvider(
+            project.provider {
+                SigningSupport.findBuildTool(
+                    sdkDirProvider.orNull,
+                    signing?.zipalignPath?.orNull?.asFile,
+                    "zipalign",
+                )
+            },
+        )
+        task.apksignerPath.fileProvider(
+            project.provider {
+                SigningSupport.findBuildTool(
+                    sdkDirProvider.orNull,
+                    signing?.apksignerPath?.orNull?.asFile,
+                    "apksigner",
+                )
+            },
+        )
+    }
+
+    private fun configureBundleSigning(
+        project: Project,
+        task: TakyaProtectBundleTask,
+        variantConfig: TakyaVariantConfig?,
+        sdkDirProvider: Provider<File?>,
+    ) {
+        val signing = variantConfig?.signing
+        task.signingEnabled.set(signing?.enabled ?: project.provider { false })
+        if (signing != null) {
+            task.keystoreFile.set(signing.keystoreFile)
+            task.keystorePassword.set(signing.keystorePassword)
+            task.keyAlias.set(signing.keyAlias)
+            task.keyPassword.set(signing.keyPassword)
+        }
+        task.jarsignerPath.fileProvider(
+            project.provider {
+                SigningSupport.findJarsigner(signing?.jarsignerPath?.orNull?.asFile)
+                    ?: SigningSupport.findBuildTool(sdkDirProvider.orNull, null, "jarsigner")
+            },
+        )
+    }
+
+    private fun readLocalSdkDir(project: Project): File? {
+        val local = project.rootProject.file("local.properties")
+        if (!local.isFile) {
+            return null
+        }
+        val line =
+            local.readLines().firstOrNull { it.startsWith("sdk.dir=") } ?: return null
+        val dir = File(line.removePrefix("sdk.dir=").replace("\\\\", "\\"))
+        return dir.takeIf { it.isDirectory }
+    }
+}
