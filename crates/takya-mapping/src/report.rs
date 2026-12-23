@@ -18,7 +18,22 @@ pub struct TakyaReport {
     pub warnings: Vec<ReportWarning>,
     pub dex_before: Vec<DexStats>,
     pub dex_after: Vec<DexStats>,
+    #[serde(default)]
+    pub resources: ResourceStats,
     pub notes: Vec<String>,
+}
+
+/// Resource-obfuscation counters written by Stage 4.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ResourceStats {
+    pub format: String,
+    pub dry_run: bool,
+    pub analyzed: u64,
+    pub entries_obfuscated: u64,
+    pub paths_renamed: u64,
+    pub excluded: u64,
+    pub excluded_by_reason: BTreeMap<String, u64>,
+    pub warnings: Vec<String>,
 }
 
 /// Heuristic or operational warning recorded during protection.
@@ -55,6 +70,7 @@ impl TakyaReport {
             warnings: Vec::new(),
             dex_before: Vec::new(),
             dex_after: Vec::new(),
+            resources: ResourceStats::default(),
             notes: Vec::new(),
         }
     }

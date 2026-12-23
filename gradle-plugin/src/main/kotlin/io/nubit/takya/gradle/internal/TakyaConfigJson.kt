@@ -13,6 +13,7 @@ data class TakyaConfigModel(
     val seed: String?,
     val resourceObfuscationEnabled: Boolean,
     val resourceWhitelist: List<String>,
+    val resourceDryRun: Boolean,
     val integrityEnabled: Boolean,
     val expectedCertSha256: String?,
 )
@@ -40,7 +41,8 @@ object TakyaConfigJson {
         sb.append("  },\n")
         sb.append("  \"resourceObfuscation\": {\n")
         sb.append("    \"enabled\": ").append(model.resourceObfuscationEnabled).append(",\n")
-        sb.append("    \"whitelist\": ").append(stringArray(model.resourceWhitelist)).append("\n")
+        sb.append("    \"whitelist\": ").append(stringArray(model.resourceWhitelist)).append(",\n")
+        sb.append("    \"dryRun\": ").append(model.resourceDryRun).append("\n")
         sb.append("  },\n")
         sb.append("  \"integrity\": {\n")
         sb.append("    \"enabled\": ").append(model.integrityEnabled).append(",\n")

@@ -34,6 +34,7 @@ class TakyaPlugin : Plugin<Project> {
                 task.minLength.convention(1)
                 task.resourceObfuscationEnabled.convention(false)
                 task.resourceWhitelist.convention(emptyList())
+                task.resourceDryRun.convention(false)
                 task.integrityEnabled.convention(false)
                 task.configFile.set(project.layout.buildDirectory.file("takya/takya-config.json"))
             }
@@ -95,6 +96,7 @@ class TakyaPlugin : Plugin<Project> {
                     task.seed.set(variant.stringEncryption.seed)
                     task.resourceObfuscationEnabled.set(variant.resourceObfuscation.enabled)
                     task.resourceWhitelist.set(variant.resourceObfuscation.whitelist)
+                    task.resourceDryRun.set(variant.resourceObfuscation.dryRun)
                     task.integrityEnabled.set(variant.integrity.enabled)
                     task.expectedCertSha256.set(variant.integrity.expectedCertSha256)
                 }

@@ -1,6 +1,6 @@
 # Takya — Herramienta Open Source de Protección y Ofuscación Android en Rust
 
-> **Estado:** Etapa 0 + Etapa 1 + Etapa 2 + Etapa 3 (plugin Gradle AGP 8/9, puente CLI y Configuration Cache).  
+> **Estado:** Etapa 0 + Etapa 1 + Etapa 2 + Etapa 3 + Etapa 4 (protección de recursos AAB/`resources.pb` y APK/`resources.arsc`).  
 > **Licencia:** Apache-2.0  
 > **Coordenadas:** `io.nubit.takya`  
 > **Nombre:** **Takya** (*takyay* en quechua: firmeza, solidez, estabilidad) — ver [ADR-001](docs/adr/ADR-001-nombre-y-posicionamiento.md).
@@ -66,6 +66,7 @@ takya/
 │   ├── takya-dex/              # Parser, IR, writer, verificador y mutación DEX
 │   ├── takya-mapping/          # mapping.txt R8, reglas -keep, takya-report.json
 │   ├── takya-passes/           # Pases de endurecimiento (cifrado de strings)
+│   ├── takya-res/              # Ofuscación de resources.pb (AAB) y resources.arsc (APK)
 │   └── takya-cli/              # takya inspect / verify / roundtrip / protect / keep-rules
 ├── gradle-plugin/              # Plugin Gradle `io.nubit.takya`
 ├── runtime/
@@ -76,11 +77,12 @@ takya/
 │   ├── adr/                    # ADR-001 a ADR-008
 │   ├── validation-stage-1.md
 │   ├── validation-stage-2.md
-│   └── validation-stage-3.md
+│   ├── validation-stage-3.md
+│   └── validation-stage-4.md
 └── .github/workflows/ci.yml    # fmt, clippy, test, gradle-plugin
 ```
 
-Crates y módulos planificados para etapas posteriores: `takya-res`, `takya-archive`, `takya-integrity` y `runtime/takya-runtime-jni`.
+Crates y módulos planificados para etapas posteriores: `takya-archive`, `takya-integrity` y `runtime/takya-runtime-jni`.
 
 ## 4. Uso rápido
 
@@ -118,8 +120,10 @@ takya {
                 includePackages.add("com.example.app")
             }
             resourceObfuscation {
-                enabled.set(false)
-                whitelist.add("drawable/ic_launcher*")
+                enabled.set(true)
+                whitelist.add("mipmap/ic_launcher*")
+                whitelist.add("string/app_name")
+                dryRun.set(false)
             }
             integrity {
                 enabled.set(false)
@@ -171,7 +175,7 @@ cd samples/sample-kotlin-compose
 | **Etapa 1 — Motor DEX round-trip** | `takya-dex`: parser + IR + writer + recálculo Adler-32/SHA-1 (DEX v035–v040; detección explícita de v041). `takya-cli`: `inspect`, `verify`, `roundtrip`. | Round-trip verificable; `DexVerifier` OK; `dexdump`/`d8` validan fixtures cuando están disponibles. |
 | **Etapa 2 — Cifrado de strings + R8** | `takya-passes` (string encryption), `takya-mapping`, `takya-runtime-android` (stub mínimo). | Strings sensibles desaparecen del DEX; `takya verify` y `dexdump` OK. Tests instrumentados Compose quedan para el sample de etapas posteriores. Ver [validation-stage-2.md](docs/validation-stage-2.md). |
 | **Etapa 3 — Plugin Gradle AGP 8/9** | `gradle-plugin` con `SingleArtifact.APK` / `BUNDLE`, Configuration Cache y re-firma. | `assembleRelease` y `bundleRelease` en `sample-kotlin-compose` funcionan con Configuration Cache activo. Ver [validation-stage-3.md](docs/validation-stage-3.md). |
-| **Etapa 4 — Protección de recursos** | `takya-res`: ofuscación de `resources.pb` (AAB) y `resources.arsc` (APK) con lista blanca. | `bundletool build-apks` genera APKs válidos; rutas/nombres ofuscados sin romper `getIdentifier` ni Compose. |
+| **Etapa 4 — Protección de recursos** | `takya-res`: ofuscación de `resources.pb` (AAB) y `resources.arsc` (APK) con lista blanca. | `bundletool build-apks` genera APKs válidos; rutas/nombres ofuscados sin romper `getIdentifier` ni Compose. Ver [validation-stage-4.md](docs/validation-stage-4.md). |
 | **Etapa 5 — Integridad runtime y endurecimiento** | `takya-integrity` + `takya-runtime-android` + **`takya-runtime-jni` (Rust NDK, incluido en el primer MVP)**: verificación de firma, hashes DEX y anti-tampering básico (TracerPid / maps). | App detecta APK re-firmado con certificado distinto en test E2E; reporte auditable `takya-report.json`. El módulo JNI nativo forma parte del primer MVP y no se aplaza a post-MVP. |
 
 ## 7. Licencia

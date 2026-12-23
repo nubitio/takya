@@ -22,6 +22,7 @@ class TakyaConfigJsonTest {
                     seed = "74616b7961",
                     resourceObfuscationEnabled = false,
                     resourceWhitelist = listOf("drawable/ic_launcher*"),
+                    resourceDryRun = false,
                     integrityEnabled = false,
                     expectedCertSha256 = null,
                 ),
@@ -42,7 +43,8 @@ class TakyaConfigJsonTest {
               },
               "resourceObfuscation": {
                 "enabled": false,
-                "whitelist": ["drawable/ic_launcher*"]
+                "whitelist": ["drawable/ic_launcher*"],
+                "dryRun": false
               },
               "integrity": {
                 "enabled": false,

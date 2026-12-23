@@ -64,8 +64,11 @@ takya {
                 seed.set("74616b79612d73616d706c65")
             }
             resourceObfuscation {
-                enabled.set(false)
+                enabled.set(true)
+                whitelist.add("mipmap/ic_launcher*")
+                whitelist.add("string/app_name")
                 whitelist.add("drawable/ic_launcher*")
+                dryRun.set(false)
             }
             integrity {
                 enabled.set(false)

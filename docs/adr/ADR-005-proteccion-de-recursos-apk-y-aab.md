@@ -21,7 +21,7 @@ Incluso con R8 activado, un APK o AAB suele exponer nombres descriptivos de recu
 Implementar el crate **`takya-res`** con estrategia dual y priorización realista:
 
 1. **Prioridad 1 — AAB (`resources.pb` vía `prost`):**
-   - Compilar los esquemas oficiales `Resources.proto` de AOSP en build-time (`prost-build`).
+   - Modelar los esquemas oficiales `Resources.proto` de AOSP con structs `prost::Message` (sin exigir `protoc` en CI).
    - Ofuscar nombres de entradas de recursos (`Entry.name`) y acortar/ofuscar rutas dentro de `base/res/` (ej. `res/a/a.xml`), actualizando consistentemente las referencias en el `ResourceTable` y el ZIP del bundle.
    - Validar la salida con `bundletool validate` y `bundletool build-apks`.
 2. **Prioridad 2 — APK (`resources.arsc` + AXML):**

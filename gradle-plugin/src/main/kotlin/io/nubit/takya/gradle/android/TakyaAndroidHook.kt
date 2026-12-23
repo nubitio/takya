@@ -70,6 +70,7 @@ object TakyaAndroidHook {
                 val resources = variantConfig?.resourceObfuscation
                 task.resourceObfuscationEnabled.set(resources?.enabled ?: project.provider { false })
                 task.resourceWhitelist.set(resources?.whitelist ?: project.provider { emptyList() })
+                task.resourceDryRun.set(resources?.dryRun ?: project.provider { false })
                 val integrity = variantConfig?.integrity
                 task.integrityEnabled.set(integrity?.enabled ?: project.provider { false })
                 if (integrity != null) {
