@@ -21,6 +21,52 @@ Si `takya.localBinaryPath` no está definido, el plugin descarga el CLI de GitHu
 
 Los samples de este repositorio siguen compilando el runtime desde fuentes y apuntan `localBinaryPath` a `cargo build -p takya-cli`.
 
+### Registro interino: GitHub Packages
+
+Mientras no publicamos en Maven Central ni en el Gradle Plugin Portal, el AAR y el plugin se publican en **GitHub Packages** con las mismas coordenadas `io.nubit.takya` (el salto a Central será solo cambiar la URL del repo). GitHub Packages exige un token con `read:packages` **incluso para paquetes públicos**, así que este camino es para las apps de la organización (pilotos), no para consumo OSS externo.
+
+En `~/.gradle/gradle.properties` (no se versiona):
+
+```properties
+gpr.user=<usuario-github>
+gpr.key=<PAT con read:packages>
+```
+
+En `settings.gradle.kts` de la app:
+
+```kotlin
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+        maven {
+            url = uri("https://maven.pkg.github.com/nubitio/takya")
+            credentials {
+                username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+                password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+            }
+        }
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven {
+            url = uri("https://maven.pkg.github.com/nubitio/takya")
+            credentials {
+                username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+                password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+            }
+        }
+    }
+}
+```
+
+Con eso, `plugins { id("io.nubit.takya") version "<version>" }` y `implementation("io.nubit.takya:takya-runtime-android:<version>")` resuelven desde GitHub Packages. El CLI sigue descargándose de GitHub Releases con verificación SHA-256; no necesita este repo Maven.
+
 ## 2. R8
 
 Takya no sustituye a R8. Deja `minifyEnabled true` (Full Mode) y deja que el plugin inyecte `takya-rules.pro`. Esas reglas conservan:

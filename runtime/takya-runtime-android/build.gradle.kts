@@ -59,5 +59,19 @@ publishing {
             name = "dist"
             url = uri(rootProject.layout.buildDirectory.dir("dist-repository"))
         }
+        // Interim registry while Maven Central is not set up. Same io.nubit.takya
+        // coordinates, so the move to Central is only a URL swap. GitHub Packages
+        // requires a token (read:packages) even for public packages, so this serves
+        // the internal pilots, not public OSS consumers. See docs/production-guide.md.
+        maven {
+            name = "GitHubPackages"
+            url = uri("https://maven.pkg.github.com/nubitio/takya")
+            credentials {
+                username = System.getenv("GITHUB_ACTOR")
+                    ?: providers.gradleProperty("gpr.user").orNull.orEmpty()
+                password = System.getenv("GITHUB_TOKEN")
+                    ?: providers.gradleProperty("gpr.key").orNull.orEmpty()
+            }
+        }
     }
 }
