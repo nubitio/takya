@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::names::{is_already_short_path, obfuscated_entry_name, obfuscated_file_path};
 use crate::whitelist::{
-    REASON_MANIFEST, REASON_PUBLIC, REASON_SHORT_PATH, REASON_USER, builtin_reason, user_matches,
+    REASON_MANIFEST, REASON_NAMED_IN_CODE, REASON_PUBLIC, REASON_SHORT_PATH, REASON_USER,
+    builtin_reason, user_matches,
 };
 
 /// One resource entry discovered in an APK or AAB.
@@ -51,6 +52,9 @@ pub struct ObfuscationPlan {
 pub struct ResourceOptions {
     pub seed: Vec<u8>,
     pub whitelist: Vec<String>,
+    /// String literals of the app's code. A resource whose name is one of them may be looked up
+    /// with `Resources.getIdentifier` (Firebase and Play services do), so it keeps its name.
+    pub code_literals: BTreeSet<String>,
     pub dry_run: bool,
 }
 
@@ -59,6 +63,7 @@ impl Default for ResourceOptions {
         Self {
             seed: b"takya-res".to_vec(),
             whitelist: Vec::new(),
+            code_literals: BTreeSet::new(),
             dry_run: false,
         }
     }
@@ -163,11 +168,22 @@ fn keep_reason(
     if user_matches(&options.whitelist, &entry.type_name, &entry.name, path) {
         return Some(REASON_USER);
     }
+    if is_named_in_code(entry, &options.code_literals) {
+        return Some(REASON_NAMED_IN_CODE);
+    }
     if entry.public && (entry.type_name == "style" || entry.type_name == "attr") {
         return Some(REASON_PUBLIC);
     }
     let _ = REASON_SHORT_PATH;
     None
+}
+
+/// `getIdentifier` accepts `name`, `type/name` and `package:type/name`.
+fn is_named_in_code(entry: &ResourceEntry, literals: &BTreeSet<String>) -> bool {
+    let typed = format!("{}/{}", entry.type_name, entry.name);
+    literals.contains(&entry.name)
+        || literals.contains(&typed)
+        || literals.contains(&format!("{}:{typed}", entry.package))
 }
 
 /// Count exclusions grouped by reason.
@@ -177,4 +193,35 @@ pub fn exclusions_by_reason(plan: &ObfuscationPlan) -> BTreeMap<String, u64> {
         *map.entry(exclusion.reason.clone()).or_insert(0) += 1;
     }
     map
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resources_named_in_code_keep_their_name() {
+        let entry = |name: &str| ResourceEntry {
+            package: "com.example".into(),
+            type_name: "string".into(),
+            name: name.into(),
+            resource_id: 0,
+            public: false,
+            paths: vec![],
+        };
+        let options = ResourceOptions {
+            code_literals: ["plain", "string/typed", "com.example:string/full"]
+                .map(String::from)
+                .into(),
+            ..ResourceOptions::default()
+        };
+        let plan = build_plan(
+            &["plain", "typed", "full", "unused"].map(entry),
+            &ManifestKeeps::default(),
+            &options,
+        );
+        assert_eq!(plan.exclusions.len(), 3);
+        assert_eq!(plan.renames.len(), 1);
+        assert_eq!(plan.renames[0].original_name, "unused");
+    }
 }

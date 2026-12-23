@@ -1,7 +1,7 @@
 //! Takya DEX engine: parse, inspect, rewrite, verify and mutate Dalvik Executable files.
 //!
-//! Supported versions: DEX 035–040. Version 041 is detected explicitly and rejected
-//! until container support lands.
+//! Supported versions: DEX 035–041. A version 041 file is a container that can hold several logical
+//! DEX files: see [`parse_container`] and [`write_container`].
 
 #![forbid(unsafe_code)]
 
@@ -21,7 +21,7 @@ mod rewrite;
 mod verify;
 mod write;
 
-pub use analyze::{InspectReport, inspect_dex};
+pub use analyze::{InspectReport, inspect_dex, string_literals};
 pub use checksum::{adler32, apply_header_hashes, sha1};
 pub use encoded::{
     AnnotationItem, AnnotationsDirectory, DebugInfo, DebugOp, EncodedAnnotation, EncodedValue,
@@ -38,17 +38,17 @@ pub use mutf8::{DexString, decode_mutf8_to_utf16, encode_mutf8_from_str};
 pub use opcodes::{
     DecodedInsn, IndexKind, InsnFormat, opcode_info, payload_width, walk_instructions,
 };
-pub use parse::{detect_version, parse_dex};
+pub use parse::{detect_version, parse_container, parse_dex};
 pub use reader::{DexVersion, Header, NO_INDEX};
 pub use rewrite::{
-    const_string_dest, encode_const, encode_invoke_static, encode_move_result_object,
-    replace_instructions,
+    add_scratch_register, const_string_dest, encode_const, encode_invoke_static,
+    encode_move_result_object, pc_line_table, replace_instructions,
+    replace_instructions_with_prologue,
 };
-pub use verify::{VerifyReport, verify_dex};
-pub use write::write_dex;
+pub use verify::{VerifyReport, verify_container, verify_dex};
+pub use write::{write_container, write_dex};
 
 /// Parse, rewrite and parse again. Returns the rewritten bytes.
 pub fn roundtrip(data: &[u8]) -> Result<Vec<u8>> {
-    let dex = parse_dex(data)?;
-    write_dex(&dex)
+    write_container(&parse_container(data)?)
 }

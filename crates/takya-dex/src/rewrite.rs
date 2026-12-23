@@ -13,6 +13,8 @@ use crate::opcodes::{
 const DBG_FIRST_SPECIAL: u8 = 0x0a;
 const DBG_LINE_BASE: i32 = -4;
 const DBG_LINE_RANGE: i32 = 15;
+/// Special opcode that emits a position without moving the address or the line.
+const DBG_EMIT_POSITION: u8 = DBG_FIRST_SPECIAL + (-DBG_LINE_BASE) as u8;
 
 /// Replace instructions at the given start PCs with new code-unit sequences.
 ///
@@ -24,7 +26,17 @@ pub fn replace_instructions(
     code: &mut CodeItem,
     replacements: &BTreeMap<u32, Vec<u16>>,
 ) -> Result<()> {
-    if replacements.is_empty() {
+    replace_instructions_with_prologue(code, replacements, &[])
+}
+
+/// Like [`replace_instructions`], with straight-line code that runs once on method entry.
+/// Branches to the original first instruction land after the prologue.
+pub fn replace_instructions_with_prologue(
+    code: &mut CodeItem,
+    replacements: &BTreeMap<u32, Vec<u16>>,
+    prologue: &[u16],
+) -> Result<()> {
+    if replacements.is_empty() && prologue.is_empty() {
         return Ok(());
     }
     let original = code.insns.clone();
@@ -51,7 +63,7 @@ pub fn replace_instructions(
     }
 
     for _ in 0..24 {
-        let layout = emit_items(&items)?;
+        let layout = emit_items(&items, prologue)?;
         if promote_if_needed(&mut items, &original, &layout)? {
             continue;
         }
@@ -145,8 +157,8 @@ fn split_items(insns: &[u16]) -> Result<Vec<Item>> {
     Ok(items)
 }
 
-fn emit_items(items: &[Item]) -> Result<Layout> {
-    let mut insns = Vec::new();
+fn emit_items(items: &[Item], prologue: &[u16]) -> Result<Layout> {
+    let mut insns = prologue.to_vec();
     let mut old_to_new = BTreeMap::new();
     for item in items {
         match item {
@@ -186,9 +198,11 @@ fn map_pc(
         .ok_or_else(|| DexError::Mutation(format!("no rewritten PC for original code unit {old}")))
 }
 
-fn original_branch_offset(original: &[u16], pc: u32, opcode: u8) -> i32 {
+/// Branch offset encoded in the original code. Reads the original opcode, never the promoted one:
+/// the two have different layouts.
+fn original_branch_offset(original: &[u16], pc: u32) -> i32 {
     let pc = pc as usize;
-    match opcode_info(opcode).format {
+    match opcode_info((original[pc] & 0xff) as u8).format {
         InsnFormat::F10t => i32::from((original[pc] >> 8) as i8),
         InsnFormat::F20t | InsnFormat::F21t | InsnFormat::F22t => {
             i32::from(original[pc + 1] as i16)
@@ -221,7 +235,7 @@ fn promote_if_needed(items: &mut [Item], original: &[u16], layout: &Layout) -> R
         ) {
             continue;
         }
-        let old_off = original_branch_offset(original, *pc, *orig_opcode);
+        let old_off = original_branch_offset(original, *pc);
         let old_target = *pc as i32 + old_off;
         if old_target < 0 {
             return Err(DexError::Mutation(format!(
@@ -315,7 +329,7 @@ fn patch_relative_offsets(original: &[u16], rewritten: &mut [u16], layout: &Layo
         let info = opcode_info(insn.opcode);
         match info.format {
             InsnFormat::F10t | InsnFormat::F20t | InsnFormat::F30t => {
-                let old_off = original_branch_offset(original, old_pc, insn.opcode);
+                let old_off = original_branch_offset(original, old_pc);
                 let old_target = old_pc as i32 + old_off;
                 let new_target = map_pc(
                     &layout.old_to_new,
@@ -327,7 +341,7 @@ fn patch_relative_offsets(original: &[u16], rewritten: &mut [u16], layout: &Layo
                 write_goto_offset(rewritten, new_pc as usize, new_off)?;
             }
             InsnFormat::F21t | InsnFormat::F22t => {
-                let old_off = original_branch_offset(original, old_pc, insn.opcode);
+                let old_off = original_branch_offset(original, old_pc);
                 let old_target = old_pc as i32 + old_off;
                 let new_target = map_pc(
                     &layout.old_to_new,
@@ -458,7 +472,8 @@ fn remap_debug_pcs(
     new_end: u32,
 ) -> Result<()> {
     let mut old_pc = 0u32;
-    let mut new_pc = map_pc(old_to_new, 0, original_end, new_end).unwrap_or(0);
+    // The debug state machine always starts at address 0, even when a prologue moved the code.
+    let mut new_pc = 0u32;
     let mut rebuilt = Vec::new();
     for op in &debug.ops {
         match op {
@@ -478,9 +493,8 @@ fn remap_debug_pcs(
                 } else {
                     map_pc(old_to_new, old_pc, original_end, new_end).unwrap_or(new_pc)
                 };
-                emit_advance_pc(&mut rebuilt, mapped.saturating_sub(new_pc));
+                emit_position(&mut rebuilt, mapped.saturating_sub(new_pc), line_delta);
                 new_pc = mapped;
-                emit_advance_line(&mut rebuilt, line_delta);
             }
             other => rebuilt.push(other.clone()),
         }
@@ -495,10 +509,44 @@ fn emit_advance_pc(ops: &mut Vec<DebugOp>, delta: u32) {
     }
 }
 
-fn emit_advance_line(ops: &mut Vec<DebugOp>, delta: i32) {
-    if delta != 0 {
-        ops.push(DebugOp::AdvanceLine(delta));
+/// Move the address and the line and add a row to the line table. Only special opcodes add rows;
+/// one is enough when both deltas are small.
+fn emit_position(ops: &mut Vec<DebugOp>, pc_delta: u32, line_delta: i32) {
+    let line_step = line_delta - DBG_LINE_BASE;
+    if (0..DBG_LINE_RANGE).contains(&line_step) {
+        let adjusted = u64::from(pc_delta) * DBG_LINE_RANGE as u64 + line_step as u64;
+        if let Ok(opcode) = u8::try_from(adjusted + u64::from(DBG_FIRST_SPECIAL)) {
+            ops.push(DebugOp::Special { opcode });
+            return;
+        }
     }
+    emit_advance_pc(ops, pc_delta);
+    if line_delta != 0 {
+        ops.push(DebugOp::AdvanceLine(line_delta));
+    }
+    ops.push(DebugOp::Special {
+        opcode: DBG_EMIT_POSITION,
+    });
+}
+
+/// Line table where the line of every instruction is its own address.
+///
+/// For minSdk 26+ R8 drops `debug_info`: ART then reports the address as the line and
+/// `mapping.txt` translates it. Rewriting moves the addresses, so a method without debug info
+/// needs this table *before* the rewrite to keep reporting the ones R8 wrote in the mapping.
+pub fn pc_line_table(code: &CodeItem, parameter_count: usize) -> Result<DebugInfo> {
+    let mut ops = Vec::new();
+    let mut last = 0;
+    for insn in walk_instructions(&code.insns)? {
+        let delta = insn.pc - last;
+        emit_position(&mut ops, delta, delta as i32);
+        last = insn.pc;
+    }
+    Ok(DebugInfo {
+        line_start: 0,
+        parameter_names: vec![None; parameter_count],
+        ops,
+    })
 }
 
 fn write_goto_offset(insns: &mut [u16], pc: usize, off: i32) -> Result<()> {
@@ -545,6 +593,47 @@ fn write_i32(insns: &mut [u16], pc: usize, value: i32) {
     let v = value as u32;
     insns[pc] = (v & 0xffff) as u16;
     insns[pc + 1] = (v >> 16) as u16;
+}
+
+/// Grow the frame by one register without disturbing the existing register numbers.
+///
+/// Dalvik passes arguments in the *last* `ins_size` registers, so a bigger frame moves every
+/// parameter up by one. The returned prologue moves them back to the registers the method body
+/// uses, which leaves the new last register free as scratch. `parameters` is the shorty of the
+/// arguments (`L` for `this`), without the return type.
+///
+/// Returns `None`, leaving `code` untouched, when the scratch register would not fit in 8 bits.
+pub fn add_scratch_register(
+    code: &mut CodeItem,
+    parameters: &str,
+) -> Result<Option<(u16, Vec<u16>)>> {
+    let scratch = code.registers_size;
+    if scratch > 255 {
+        return Ok(None);
+    }
+    let width: u16 = parameters
+        .chars()
+        .map(|kind| if matches!(kind, 'J' | 'D') { 2 } else { 1 })
+        .sum();
+    if width != code.ins_size || width > code.registers_size {
+        return Err(DexError::Mutation(format!(
+            "parameters {parameters:?} take {width} registers but ins_size is {}",
+            code.ins_size
+        )));
+    }
+    let mut prologue = Vec::new();
+    let mut register = code.registers_size - code.ins_size;
+    for kind in parameters.chars() {
+        let (opcode, size) = match kind {
+            'L' => (0x08, 1),       // move-object/from16
+            'J' | 'D' => (0x05, 2), // move-wide/from16
+            _ => (0x02, 1),         // move/from16
+        };
+        prologue.extend([opcode | (register << 8), register + 1]);
+        register += size;
+    }
+    code.registers_size += 1;
+    Ok(Some((scratch, prologue)))
 }
 
 /// Encode a constant integer load into `dest`.
@@ -630,6 +719,144 @@ mod tests {
         let goto = decoded.iter().find(|i| i.opcode == 0x28).unwrap();
         let goff = i32::from((code.insns[goto.pc as usize] >> 8) as i8);
         assert_eq!(goto.pc as i32 + goff, ret.pc as i32);
+    }
+
+    #[test]
+    fn promoted_goto_keeps_its_target_when_promotion_takes_several_rounds() {
+        // goto over 120 units of const-string: replacing them pushes the target out of i8 range.
+        let mut insns = vec![0x7928];
+        for _ in 0..60 {
+            insns.extend([0x001a, 0x0000]);
+        }
+        insns.push(0x000e);
+        let mut code = CodeItem {
+            registers_size: 1,
+            ins_size: 0,
+            outs_size: 1,
+            debug_info: None,
+            insns,
+            tries: vec![],
+            handlers: vec![],
+        };
+        let repl = (0..60)
+            .map(|i| (1 + i * 2, vec![0x0013, 0x0100, 0x1071, 0, 0, 0x000c]))
+            .collect();
+        replace_instructions(&mut code, &repl).unwrap();
+        assert_eq!(code.insns[0], 0x0029);
+        assert_eq!(code.insns[code.insns[1] as usize], 0x000e);
+        assert_eq!(usize::from(code.insns[1]), code.insns.len() - 1);
+    }
+
+    #[test]
+    fn scratch_register_restores_parameters_and_keeps_loops_out_of_the_prologue() {
+        // Instance method (int, long): v0 local, v1 this, v2 int, v3/v4 long.
+        let mut code = CodeItem {
+            registers_size: 5,
+            ins_size: 4,
+            outs_size: 0,
+            debug_info: None,
+            // pc0 const-string v0; pc2 goto -2 -> pc0
+            insns: vec![0x001a, 0x0000, 0xfe28],
+            tries: vec![],
+            handlers: vec![],
+        };
+        let (scratch, prologue) = add_scratch_register(&mut code, "LIJ").unwrap().unwrap();
+        assert_eq!(scratch, 5);
+        assert_eq!(code.registers_size, 6);
+        assert_eq!(prologue, vec![0x0108, 2, 0x0202, 3, 0x0305, 4]);
+        replace_instructions_with_prologue(&mut code, &BTreeMap::new(), &prologue).unwrap();
+        assert_eq!(code.insns[..6], prologue);
+        assert_eq!(code.insns[8], 0xfe28);
+    }
+
+    #[test]
+    fn scratch_register_is_refused_when_it_does_not_fit() {
+        let mut code = CodeItem {
+            registers_size: 256,
+            ins_size: 0,
+            outs_size: 0,
+            debug_info: None,
+            insns: vec![0x000e],
+            tries: vec![],
+            handlers: vec![],
+        };
+        assert_eq!(add_scratch_register(&mut code, "").unwrap(), None);
+        assert_eq!(code.registers_size, 256);
+    }
+
+    #[test]
+    fn debug_positions_survive_a_rewrite() {
+        let mut debug = DebugInfo {
+            line_start: 10,
+            parameter_names: vec![],
+            // line 10 at pc0, then line 11 at pc2.
+            ops: vec![
+                DebugOp::Special { opcode: 0x0e },
+                DebugOp::Special {
+                    opcode: 0x0a + 2 * 15 + 5,
+                },
+            ],
+        };
+        let map = BTreeMap::from([(0, 4), (2, 9)]);
+        remap_debug_pcs(&mut debug, &map, 3, 10).unwrap();
+        assert_eq!(
+            debug.ops,
+            vec![
+                DebugOp::Special {
+                    opcode: 0x0a + 4 * 15 + 4,
+                },
+                DebugOp::Special {
+                    opcode: 0x0a + 5 * 15 + 5,
+                },
+            ]
+        );
+    }
+
+    /// Runs the debug state machine and returns the (address, line) rows.
+    fn rows(debug: &DebugInfo) -> Vec<(u32, i32)> {
+        let (mut pc, mut line) = (0, debug.line_start as i32);
+        let mut rows = Vec::new();
+        for op in &debug.ops {
+            match op {
+                DebugOp::AdvancePc(delta) => pc += delta,
+                DebugOp::AdvanceLine(delta) => line += delta,
+                DebugOp::Special { opcode } => {
+                    let adjusted = i32::from(opcode - DBG_FIRST_SPECIAL);
+                    pc += (adjusted / DBG_LINE_RANGE) as u32;
+                    line += adjusted % DBG_LINE_RANGE + DBG_LINE_BASE;
+                    rows.push((pc, line));
+                }
+                _ => {}
+            }
+        }
+        rows
+    }
+
+    #[test]
+    fn pc_line_table_reports_the_original_addresses_after_a_rewrite() {
+        let mut insns = vec![0x001a, 0x0000];
+        insns.extend([0x0018, 1, 2, 3, 4]); // const-wide, 5 units
+        insns.push(0x000e);
+        let mut code = CodeItem {
+            registers_size: 2,
+            ins_size: 0,
+            outs_size: 1,
+            debug_info: None,
+            insns,
+            tries: vec![],
+            handlers: vec![],
+        };
+        code.debug_info = Some(pc_line_table(&code, 0).unwrap());
+        assert_eq!(
+            rows(code.debug_info.as_ref().unwrap()),
+            [(0, 0), (2, 2), (7, 7)]
+        );
+        let repl = BTreeMap::from([(0, vec![0x0013, 0x0100, 0x1071, 0, 0, 0x000c])]);
+        replace_instructions_with_prologue(&mut code, &repl, &[0; 40]).unwrap();
+        assert_eq!(
+            rows(code.debug_info.as_ref().unwrap()),
+            [(40, 0), (46, 2), (51, 7)]
+        );
     }
 
     #[test]

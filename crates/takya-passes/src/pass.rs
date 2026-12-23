@@ -2,6 +2,7 @@ use takya_dex::DexFile;
 use takya_mapping::{MappingFile, TakyaReport};
 
 use crate::error::Result;
+use crate::vault::StringVault;
 
 /// Shared configuration for hardening passes.
 #[derive(Debug, Clone)]
@@ -29,6 +30,8 @@ pub struct PassContext<'a> {
     pub mapping: Option<&'a MappingFile>,
     pub config: &'a PassConfig,
     pub report: &'a mut TakyaReport,
+    /// Encrypted strings of the whole app, not only of this DEX.
+    pub vault: &'a mut StringVault,
     pub dex_name: String,
 }
 

@@ -14,12 +14,12 @@ pub use crypto::{
 pub use error::{PassError, Result};
 pub use pass::{Pass, PassConfig, PassContext, PassReport};
 pub use strings::StringEncryptionPass;
-pub use vault::{KEEP_DESC, STRINGS_CLASS, VAULT_CLASS};
+pub use vault::{KEEP_DESC, STRINGS_CLASS, StringVault, VAULT_CLASS};
 
-use takya_dex::{DexFile, parse_dex, verify_dex, write_dex};
+use takya_dex::{DexFile, parse_container, verify_container, write_container};
 use takya_mapping::{DexStats, MappingFile, TakyaReport};
 
-/// Protect one DEX buffer: parse, run string encryption, write and verify.
+/// Protect one DEX file. Apps with several must use [`protect_app`], which shares the vault.
 pub fn protect_dex(
     bytes: &[u8],
     dex_name: &str,
@@ -27,28 +27,70 @@ pub fn protect_dex(
     config: &PassConfig,
     report: &mut TakyaReport,
 ) -> Result<Vec<u8>> {
-    let mut dex = parse_dex(bytes)?;
-    report
-        .dex_before
-        .push(stats(dex_name, &dex, bytes.len() as u64));
-    let mut ctx = PassContext {
-        dex: &mut dex,
-        mapping,
-        config,
-        report,
-        dex_name: dex_name.to_string(),
-    };
-    StringEncryptionPass.run(&mut ctx)?;
-    let written = write_dex(&dex)?;
-    verify_dex(&written)?;
-    let parsed = parse_dex(&written)?;
-    report
-        .dex_after
-        .push(stats(dex_name, &parsed, written.len() as u64));
-    Ok(written)
+    let files = [(dex_name.to_string(), bytes.to_vec())];
+    Ok(protect_app(&files, mapping, config, report)?.remove(0))
 }
 
-fn stats(name: &str, dex: &DexFile, file_size: u64) -> DexStats {
+/// Protect all the DEX files of an app, given as `(name, bytes)`. Returns the new contents in the
+/// same order.
+pub fn protect_app(
+    files: &[(String, Vec<u8>)],
+    mapping: Option<&MappingFile>,
+    config: &PassConfig,
+    report: &mut TakyaReport,
+) -> Result<Vec<Vec<u8>>> {
+    let mut vault = StringVault::new(derive_key(config.seed.as_deref())?);
+    let mut containers = Vec::with_capacity(files.len());
+    // Before any change: rewriting makes every DEX mention the runtime classes.
+    let mut vault_home = None;
+    for (file_i, (name, bytes)) in files.iter().enumerate() {
+        let logical = parse_container(bytes)?;
+        for (dex_i, dex) in logical.iter().enumerate() {
+            report.dex_before.push(stats(name, dex));
+            if vault_home.is_none() && dex.class_by_descriptor(VAULT_CLASS).is_some() {
+                vault_home = Some((file_i, dex_i));
+            }
+        }
+        containers.push(logical);
+    }
+    for ((name, _), logical) in files.iter().zip(&mut containers) {
+        for dex in logical {
+            StringEncryptionPass.run(&mut PassContext {
+                dex,
+                mapping,
+                config,
+                report,
+                vault: &mut vault,
+                dex_name: name.clone(),
+            })?;
+        }
+    }
+    if !vault.is_empty() {
+        if vault_home.is_none() {
+            report.warn(
+                "string_encryption",
+                "the app does not contain io.nubit.takya.runtime.TakyaStringVault: add the Takya \
+                 runtime or it will crash on the first encrypted string",
+                None,
+                None,
+            );
+        }
+        let (file_i, dex_i) = vault_home.unwrap_or((0, 0));
+        vault.install(&mut containers[file_i][dex_i])?;
+    }
+    let mut out = Vec::with_capacity(files.len());
+    for ((name, _), logical) in files.iter().zip(&containers) {
+        let written = write_container(logical)?;
+        verify_container(&written)?;
+        for dex in parse_container(&written)? {
+            report.dex_after.push(stats(name, &dex));
+        }
+        out.push(written);
+    }
+    Ok(out)
+}
+
+fn stats(name: &str, dex: &DexFile) -> DexStats {
     DexStats {
         name: name.to_string(),
         strings: dex.strings.len() as u64,
@@ -57,6 +99,6 @@ fn stats(name: &str, dex: &DexFile, file_size: u64) -> DexStats {
         fields: dex.fields.len() as u64,
         methods: dex.methods.len() as u64,
         classes: dex.classes.len() as u64,
-        file_size,
+        file_size: u64::from(dex.header.file_size),
     }
 }

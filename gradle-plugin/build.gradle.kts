@@ -1,19 +1,40 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     kotlin("jvm") version "2.0.21"
     `java-gradle-plugin`
+    `maven-publish`
 }
 
 group = "io.nubit.takya"
 version = "0.1.0"
 
+// AGP 8.x runs on JDK 17, so the plugin must load there even when it is built with a newer JDK.
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(17)
+}
+
 java {
-    toolchain {
-        languageVersion.set(JavaLanguageVersion.of(21))
-    }
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
 }
 
 kotlin {
-    jvmToolchain(21)
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+        freeCompilerArgs.add("-Xjdk-release=17")
+    }
+}
+
+// Maven repository layout inside build/, zipped by the release workflow:
+// ./gradlew publishAllPublicationsToDistRepository
+publishing {
+    repositories {
+        maven {
+            name = "dist"
+            url = uri(layout.buildDirectory.dir("dist-repository"))
+        }
+    }
 }
 
 dependencies {

@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use crate::checksum::apply_header_hashes;
 use crate::encoded::{
     AnnotationItem, EncodedArray, remap_annotations_directory, remap_debug_info,
@@ -8,16 +10,52 @@ use crate::ir::{ClassData, CodeItem, DexFile, EncodedField, EncodedMethod};
 use crate::leb128::{uleb128_len, write_sleb128, write_uleb128};
 use crate::mutf8::write_string_data_item;
 use crate::opcodes::remap_instruction_indices;
-use crate::reader::{DexVersion, ENDIAN_CONSTANT, HEADER_SIZE_V035, MapItemType, NO_INDEX};
+use crate::reader::{
+    DexVersion, ENDIAN_CONSTANT, HEADER_SIZE_V035, HEADER_SIZE_V041, MapItemType, NO_INDEX,
+};
 
 /// Rewrite a DEX file from IR with canonical table ordering and fresh hashes.
 pub fn write_dex(input: &DexFile) -> Result<Vec<u8>> {
-    if input.version == DexVersion::V041 {
-        return Err(DexError::Dex041Detected);
+    write_container(std::slice::from_ref(input))
+}
+
+/// Write the logical DEX files of a container. Only version 041 allows more than one.
+///
+/// Every file is written self-contained: the format allows sharing data between them, and D8 does
+/// so with strings, but it does not require it. Strings a file does not use are dropped so the
+/// table that was shared is not copied whole into each one.
+pub fn write_container(files: &[DexFile]) -> Result<Vec<u8>> {
+    if files.is_empty() {
+        return Err(DexError::InvalidContainer("no DEX files to write".into()));
     }
-    let mut dex = input.clone();
-    canonicalize(&mut dex)?;
-    emit(&dex)
+    if files.len() > 1 && files.iter().any(|dex| dex.version != DexVersion::V041) {
+        return Err(DexError::InvalidContainer(
+            "only version 041 can hold several DEX files".into(),
+        ));
+    }
+    let mut out = Vec::new();
+    let mut starts = Vec::new();
+    for input in files {
+        let mut dex = input.clone();
+        if files.len() > 1 {
+            dex.gc_unused_strings()?;
+        }
+        canonicalize(&mut dex)?;
+        starts.push(out.len());
+        out.extend(emit(&dex, out.len() as u32)?);
+    }
+    let end = out.len();
+    if u32::try_from(end).is_err() {
+        return Err(DexError::InvalidContainer("larger than 4 GiB".into()));
+    }
+    let ends = starts.iter().copied().skip(1).chain([end]);
+    for ((start, stop), dex) in starts.iter().copied().zip(ends).zip(files) {
+        if dex.version == DexVersion::V041 {
+            patch_u32(&mut out, start + 112, end as u32);
+        }
+        apply_header_hashes(&mut out[start..stop]);
+    }
+    Ok(out)
 }
 
 fn canonicalize(dex: &mut DexFile) -> Result<()> {
@@ -290,11 +328,12 @@ fn sort_class_defs(dex: &mut DexFile) -> Result<()> {
     let mut remaining: Vec<usize> = (0..n).collect();
     let mut placed = vec![false; dex.types.len()];
     let mut ordered = Vec::with_capacity(n);
+    let defined: HashSet<u32> = dex.classes.iter().map(|c| c.class_idx).collect();
     while !remaining.is_empty() {
         let mut progressed = false;
         remaining.retain(|&i| {
             let class = &dex.classes[i];
-            let defined = |idx: u32| dex.classes.iter().any(|c| c.class_idx == idx);
+            let defined = |idx: u32| defined.contains(&idx);
             let super_ok = class.superclass_idx == NO_INDEX
                 || !defined(class.superclass_idx)
                 || placed
@@ -330,12 +369,15 @@ fn sort_class_defs(dex: &mut DexFile) -> Result<()> {
 
 struct Layout {
     buf: Vec<u8>,
+    /// Position of this logical DEX in the container; offsets are relative to the container.
+    base: u32,
 }
 
 impl Layout {
-    fn new() -> Self {
+    fn new(base: u32, header_size: u32) -> Self {
         Self {
-            buf: vec![0u8; HEADER_SIZE_V035 as usize],
+            buf: vec![0u8; header_size as usize],
+            base,
         }
     }
 
@@ -346,7 +388,7 @@ impl Layout {
     }
 
     fn offset(&self) -> u32 {
-        self.buf.len() as u32
+        self.base + self.buf.len() as u32
     }
 
     fn write_u16(&mut self, v: u16) {
@@ -376,8 +418,16 @@ struct AnnCounts {
     first_ref: Option<u32>,
 }
 
-fn emit(dex: &DexFile) -> Result<Vec<u8>> {
-    let mut layout = Layout::new();
+/// Lay out one logical DEX that starts at `base`. `write_container` fills the container size and
+/// the hashes.
+fn emit(dex: &DexFile, base: u32) -> Result<Vec<u8>> {
+    let is_container = dex.version == DexVersion::V041;
+    let header_size = if is_container {
+        HEADER_SIZE_V041
+    } else {
+        HEADER_SIZE_V035
+    };
+    let mut layout = Layout::new(base, header_size);
 
     let string_ids_off = table_off(&mut layout, dex.strings.len());
     let string_id_slots = layout.buf.len();
@@ -494,8 +544,7 @@ fn emit(dex: &DexFile) -> Result<Vec<u8>> {
         write_encoded_array(&mut layout.buf, site);
     }
 
-    let mut debug_count = 0u32;
-    let mut first_debug = None;
+    let mut debug_offs = HashMap::new();
     let mut pending = Vec::new();
     for (class_i, class) in dex.classes.iter().enumerate() {
         let Some(data) = &class.class_data else {
@@ -507,8 +556,7 @@ fn emit(dex: &DexFile) -> Result<Vec<u8>> {
             true,
             &data.direct_methods,
             &mut pending,
-            &mut debug_count,
-            &mut first_debug,
+            &mut debug_offs,
         );
         collect_pending(
             &mut layout,
@@ -516,8 +564,7 @@ fn emit(dex: &DexFile) -> Result<Vec<u8>> {
             false,
             &data.virtual_methods,
             &mut pending,
-            &mut debug_count,
-            &mut first_debug,
+            &mut debug_offs,
         );
     }
 
@@ -591,7 +638,7 @@ fn emit(dex: &DexFile) -> Result<Vec<u8>> {
     }
 
     let mut map_items: Vec<(u16, u32, u32)> = Vec::new();
-    push_map(&mut map_items, MapItemType::HeaderItem, 1, 0);
+    push_map(&mut map_items, MapItemType::HeaderItem, 1, base);
     push_nonzero(
         &mut map_items,
         MapItemType::StringIdItem,
@@ -673,8 +720,13 @@ fn emit(dex: &DexFile) -> Result<Vec<u8>> {
             off,
         );
     }
-    if let Some(off) = first_debug {
-        push_map(&mut map_items, MapItemType::DebugInfoItem, debug_count, off);
+    if let Some(off) = debug_offs.values().copied().min() {
+        push_map(
+            &mut map_items,
+            MapItemType::DebugInfoItem,
+            debug_offs.len() as u32,
+            off,
+        );
     }
     if let Some(off) = written_code_off.iter().copied().min() {
         push_map(
@@ -740,10 +792,16 @@ fn emit(dex: &DexFile) -> Result<Vec<u8>> {
     }
 
     let file_size = layout.buf.len() as u32;
-    let data_size = file_size - data_off;
+    // Unused since version 041.
+    let (data_size, data_off) = if is_container {
+        patch_u32(&mut layout.buf, 116, base);
+        (0, 0)
+    } else {
+        (file_size - data_off, data_off)
+    };
     layout.buf[0..8].copy_from_slice(&dex.version.magic_bytes());
     patch_u32(&mut layout.buf, 32, file_size);
-    patch_u32(&mut layout.buf, 36, HEADER_SIZE_V035);
+    patch_u32(&mut layout.buf, 36, header_size);
     patch_u32(&mut layout.buf, 40, ENDIAN_CONSTANT);
     patch_u32(&mut layout.buf, 44, dex.link_data.len() as u32);
     patch_u32(&mut layout.buf, 48, link_off);
@@ -763,7 +821,6 @@ fn emit(dex: &DexFile) -> Result<Vec<u8>> {
     patch_u32(&mut layout.buf, 104, data_size);
     patch_u32(&mut layout.buf, 108, data_off);
 
-    apply_header_hashes(&mut layout.buf);
     Ok(layout.buf)
 }
 
@@ -1029,19 +1086,21 @@ fn collect_pending(
     direct: bool,
     methods: &[EncodedMethod],
     pending: &mut Vec<PendingCode>,
-    debug_count: &mut u32,
-    first_debug: &mut Option<u32>,
+    debug_offs: &mut HashMap<Vec<u8>, u32>,
 ) {
     for (method_i, method) in methods.iter().enumerate() {
         let Some(code) = &method.code else {
             continue;
         };
         let debug_off = if let Some(debug) = &code.debug_info {
-            *debug_count += 1;
-            let off = layout.offset();
-            *first_debug = min_opt(*first_debug, off);
-            write_debug_info(&mut layout.buf, debug);
-            off
+            // R8 makes thousands of methods share one debug_info_item; keep them shared.
+            let mut encoded = Vec::new();
+            write_debug_info(&mut encoded, debug);
+            let next = layout.offset();
+            *debug_offs.entry(encoded).or_insert_with_key(|encoded| {
+                layout.buf.extend_from_slice(encoded);
+                next
+            })
         } else {
             0
         };

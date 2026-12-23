@@ -8,6 +8,7 @@
 *.apk
 !crates/takya-cli/tests/fixtures/*.apk
 samples/**/jniLibs/**/*.so
+runtime/**/jniLibs/**/*.so
 *.idsig
 .gradle/
 local.properties

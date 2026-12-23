@@ -15,20 +15,14 @@ pub fn read_uleb128(data: &[u8], offset: usize) -> Result<(u32, usize)> {
         }
         let byte = data[offset + consumed];
         consumed += 1;
-        if shift >= 32 && (byte & 0x7f) != 0 {
+        if consumed > 5 {
             return Err(DexError::InvalidUleb128(offset));
         }
         result |= u32::from(byte & 0x7f) << shift;
         if byte & 0x80 == 0 {
-            if consumed > 5 {
-                return Err(DexError::InvalidUleb128(offset));
-            }
             return Ok((result, consumed));
         }
         shift += 7;
-        if consumed > 5 {
-            return Err(DexError::InvalidUleb128(offset));
-        }
     }
 }
 

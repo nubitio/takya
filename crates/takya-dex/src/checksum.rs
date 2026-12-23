@@ -23,7 +23,7 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
     out
 }
 
-/// Recompute checksum and signature in a DEX buffer whose header is already laid out.
+/// Recompute checksum and signature of one (logical) DEX whose header is already laid out.
 pub fn apply_header_hashes(buf: &mut [u8]) {
     let signature = sha1(&buf[32..]);
     buf[12..32].copy_from_slice(&signature);

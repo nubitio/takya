@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "io.nubit.takya.sample"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"

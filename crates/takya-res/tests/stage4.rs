@@ -9,6 +9,7 @@ fn options(dry_run: bool) -> ResourceOptions {
         seed: b"takya-stage4".to_vec(),
         whitelist: vec!["mipmap/ic_launcher*".into(), "string/app_name".into()],
         dry_run,
+        ..ResourceOptions::default()
     }
 }
 

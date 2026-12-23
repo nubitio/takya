@@ -6,18 +6,27 @@ pub const REASON_BUILTIN: &str = "builtin_sdk";
 pub const REASON_USER: &str = "user_whitelist";
 pub const REASON_COMPOSE: &str = "compose_resources";
 pub const REASON_SHORT_PATH: &str = "already_short_path";
+pub const REASON_NAMED_IN_CODE: &str = "named_in_code";
 pub const REASON_PUBLIC: &str = "public_visibility";
 
 const BUILTIN_NAMES: &[&str] = &[
     "google_app_id",
     "gcm_defaultSenderId",
     "default_web_client_id",
+    "ga_trackingId",
+    "google_api_key",
+    "google_crash_reporting_api_key",
+    "google_storage_bucket",
+    "project_id",
     "composeResources",
 ];
 
 const BUILTIN_PREFIXES: &[&str] = &[
     "firebase_",
     "com.crashlytics.",
+    "com.google.firebase.",
+    "common_google_play_services_",
+    "fcm_",
     "androidx_",
     "abc_",
     "m3_",

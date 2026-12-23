@@ -1,5 +1,11 @@
 use crate::error::{DexError, Result};
 
+/// Vector for `count` items. The count comes from the file, so it is only a hint: a damaged one must
+/// end in a read error, not in a huge allocation.
+pub(crate) fn vec_for<T>(count: u32) -> Vec<T> {
+    Vec::with_capacity((count as usize).min(1 << 16))
+}
+
 /// Bounds-checked little-endian reader over a DEX buffer.
 #[derive(Clone, Copy)]
 pub struct Reader<'a> {
@@ -152,29 +158,29 @@ pub struct Header {
 }
 
 impl Header {
+    /// Parse the header at the start of the file.
     pub fn parse(reader: &Reader<'_>) -> Result<(DexVersion, Self)> {
-        if reader.len() < 8 {
-            return Err(DexError::Truncated {
-                offset: 0,
-                needed: 8,
-                available: reader.len(),
-            });
-        }
-        let magic = reader.bytes::<8>(0)?;
+        Self::parse_at(reader, 0)
+    }
+
+    /// Parse the header of the logical DEX file that starts at `base` (0 before version 041).
+    pub fn parse_at(reader: &Reader<'_>, base: usize) -> Result<(DexVersion, Self)> {
+        let magic = reader.bytes::<8>(base)?;
         let version = DexVersion::parse_magic(magic)?;
         let min_header = if version == DexVersion::V041 {
             HEADER_SIZE_V041
         } else {
             HEADER_SIZE_V035
         };
-        if reader.len() < min_header as usize {
+        let available = reader.len() - base;
+        if available < min_header as usize {
             return Err(DexError::Truncated {
-                offset: 0,
+                offset: base,
                 needed: min_header as usize,
-                available: reader.len(),
+                available,
             });
         }
-        let header_size = reader.u32(36)?;
+        let header_size = reader.u32(base + 36)?;
         let expected = min_header;
         if header_size != expected {
             return Err(DexError::InvalidHeaderSize {
@@ -182,40 +188,40 @@ impl Header {
                 expected,
             });
         }
-        let endian_tag = reader.u32(40)?;
+        let endian_tag = reader.u32(base + 40)?;
         if endian_tag != ENDIAN_CONSTANT {
             return Err(DexError::UnsupportedEndian(endian_tag));
         }
         let mut header = Self {
             magic,
-            checksum: reader.u32(8)?,
-            signature: reader.bytes::<20>(12)?,
-            file_size: reader.u32(32)?,
+            checksum: reader.u32(base + 8)?,
+            signature: reader.bytes::<20>(base + 12)?,
+            file_size: reader.u32(base + 32)?,
             header_size,
             endian_tag,
-            link_size: reader.u32(44)?,
-            link_off: reader.u32(48)?,
-            map_off: reader.u32(52)?,
-            string_ids_size: reader.u32(56)?,
-            string_ids_off: reader.u32(60)?,
-            type_ids_size: reader.u32(64)?,
-            type_ids_off: reader.u32(68)?,
-            proto_ids_size: reader.u32(72)?,
-            proto_ids_off: reader.u32(76)?,
-            field_ids_size: reader.u32(80)?,
-            field_ids_off: reader.u32(84)?,
-            method_ids_size: reader.u32(88)?,
-            method_ids_off: reader.u32(92)?,
-            class_defs_size: reader.u32(96)?,
-            class_defs_off: reader.u32(100)?,
-            data_size: reader.u32(104)?,
-            data_off: reader.u32(108)?,
+            link_size: reader.u32(base + 44)?,
+            link_off: reader.u32(base + 48)?,
+            map_off: reader.u32(base + 52)?,
+            string_ids_size: reader.u32(base + 56)?,
+            string_ids_off: reader.u32(base + 60)?,
+            type_ids_size: reader.u32(base + 64)?,
+            type_ids_off: reader.u32(base + 68)?,
+            proto_ids_size: reader.u32(base + 72)?,
+            proto_ids_off: reader.u32(base + 76)?,
+            field_ids_size: reader.u32(base + 80)?,
+            field_ids_off: reader.u32(base + 84)?,
+            method_ids_size: reader.u32(base + 88)?,
+            method_ids_off: reader.u32(base + 92)?,
+            class_defs_size: reader.u32(base + 96)?,
+            class_defs_off: reader.u32(base + 100)?,
+            data_size: reader.u32(base + 104)?,
+            data_off: reader.u32(base + 108)?,
             container_size: None,
             header_offset: None,
         };
         if version == DexVersion::V041 {
-            header.container_size = Some(reader.u32(112)?);
-            header.header_offset = Some(reader.u32(116)?);
+            header.container_size = Some(reader.u32(base + 112)?);
+            header.header_offset = Some(reader.u32(base + 116)?);
         }
         Ok((version, header))
     }
@@ -258,7 +264,7 @@ pub fn parse_map_list(reader: &Reader<'_>, map_off: u32) -> Result<Vec<MapItem>>
     reader.require_align4(map_off)?;
     let off = reader.check_offset(map_off)?;
     let size = reader.u32(off)?;
-    let mut items = Vec::with_capacity(size as usize);
+    let mut items = vec_for(size);
     for i in 0..size {
         let base = off + 4 + (i as usize) * 12;
         items.push(MapItem {

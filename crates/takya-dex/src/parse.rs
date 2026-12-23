@@ -9,28 +9,87 @@ use crate::ir::{
 use crate::leb128::{read_sleb128, read_uleb128};
 use crate::mutf8::read_string_data_item;
 use crate::reader::{
-    DexVersion, Header, MapItemType, NO_INDEX, Reader, find_map_item, parse_map_list,
+    DexVersion, Header, MapItemType, NO_INDEX, Reader, find_map_item, parse_map_list, vec_for,
 };
 
+/// Parse a file with a single DEX: any file up to version 040, or a version 041 container that
+/// holds one logical DEX.
 pub fn parse_dex(data: &[u8]) -> Result<DexFile> {
-    let reader = Reader::new(data);
-    let (version, header) = Header::parse(&reader)?;
-    if version == DexVersion::V041 {
-        return Err(DexError::Dex041Detected);
+    let mut files = parse_container(data)?;
+    if files.len() != 1 {
+        return Err(DexError::MultipleDexInContainer(files.len()));
     }
-    if header.file_size as usize != data.len() {
-        return Err(DexError::FileSizeMismatch {
-            header: header.file_size,
-            actual: data.len() as u32,
-        });
-    }
+    Ok(files.remove(0))
+}
 
-    let strings = parse_strings(&reader, &header)?;
-    let types = parse_types(&reader, &header, strings.len() as u32)?;
-    let protos = parse_protos(&reader, &header, strings.len() as u32, types.len() as u32)?;
-    let fields = parse_fields(&reader, &header, types.len() as u32, strings.len() as u32)?;
+/// Parse every logical DEX of a file, in order. Files up to version 040 always hold one.
+///
+/// Sections shared inside a version 041 container (the string table, in what D8 writes) appear in
+/// each of the returned files.
+pub fn parse_container(data: &[u8]) -> Result<Vec<DexFile>> {
+    let reader = Reader::new(data);
+    logical_files(&reader)?
+        .into_iter()
+        .map(|(version, header)| parse_logical(&reader, data, version, header))
+        .collect()
+}
+
+/// Headers of the logical DEX files, after checking that they cover the whole buffer.
+pub(crate) fn logical_files(reader: &Reader<'_>) -> Result<Vec<(DexVersion, Header)>> {
+    let (version, header) = Header::parse(reader)?;
+    if version != DexVersion::V041 {
+        if header.file_size as usize != reader.len() {
+            return Err(DexError::FileSizeMismatch {
+                header: header.file_size,
+                actual: reader.len() as u32,
+            });
+        }
+        return Ok(vec![(version, header)]);
+    }
+    let mut files = Vec::new();
+    let mut base = 0usize;
+    while base < reader.len() {
+        let (version, header) = Header::parse_at(reader, base)?;
+        let fail = |reason: String| {
+            Err(DexError::InvalidContainer(format!(
+                "logical DEX at {base:#x}: {reason}"
+            )))
+        };
+        if version != DexVersion::V041 {
+            return fail(format!("version {} inside a container", version.as_str()));
+        }
+        if header.container_size != Some(reader.len() as u32) {
+            return fail(format!(
+                "container_size {:?} but the file has {} bytes",
+                header.container_size,
+                reader.len()
+            ));
+        }
+        if header.header_offset != Some(base as u32) {
+            return fail(format!("header_offset is {:?}", header.header_offset));
+        }
+        let size = header.file_size as usize;
+        if size < header.header_size as usize || size > reader.len() - base || size % 4 != 0 {
+            return fail(format!("file_size {size} is out of range"));
+        }
+        files.push((version, header));
+        base += size;
+    }
+    Ok(files)
+}
+
+fn parse_logical(
+    reader: &Reader<'_>,
+    data: &[u8],
+    version: DexVersion,
+    header: Header,
+) -> Result<DexFile> {
+    let strings = parse_strings(reader, &header)?;
+    let types = parse_types(reader, &header, strings.len() as u32)?;
+    let protos = parse_protos(reader, &header, strings.len() as u32, types.len() as u32)?;
+    let fields = parse_fields(reader, &header, types.len() as u32, strings.len() as u32)?;
     let methods = parse_methods(
-        &reader,
+        reader,
         &header,
         types.len() as u32,
         protos.len() as u32,
@@ -40,23 +99,23 @@ pub fn parse_dex(data: &[u8]) -> Result<DexFile> {
     let map = if header.map_off == 0 {
         Vec::new()
     } else {
-        parse_map_list(&reader, header.map_off)?
+        parse_map_list(reader, header.map_off)?
     };
 
     let mut call_sites = Vec::new();
     let mut method_handles = Vec::new();
     let mut hiddenapi = None;
     if let Some(item) = find_map_item(&map, MapItemType::CallSiteIdItem) {
-        call_sites = parse_call_sites(&reader, data, item.offset, item.size)?;
+        call_sites = parse_call_sites(reader, data, item.offset, item.size)?;
     }
     if let Some(item) = find_map_item(&map, MapItemType::MethodHandleItem) {
-        method_handles = parse_method_handles(&reader, item.offset, item.size)?;
+        method_handles = parse_method_handles(reader, item.offset, item.size)?;
     }
     if let Some(item) = find_map_item(&map, MapItemType::HiddenApiClassDataItem) {
-        hiddenapi = Some(parse_hiddenapi(&reader, item.offset)?);
+        hiddenapi = Some(parse_hiddenapi(reader, item.offset)?);
     }
 
-    let classes = parse_classes(&reader, data, &header)?;
+    let classes = parse_classes(reader, data, &header)?;
 
     let link_data = if header.link_size == 0 || header.link_off == 0 {
         Vec::new()
@@ -83,7 +142,7 @@ pub fn parse_dex(data: &[u8]) -> Result<DexFile> {
     })
 }
 
-/// Detect DEX version from magic without a full parse. Used by inspect for v041.
+/// Detect DEX version from magic without a full parse.
 pub fn detect_version(data: &[u8]) -> Result<DexVersion> {
     let reader = Reader::new(data);
     let (version, _) = Header::parse(&reader)?;
@@ -95,7 +154,7 @@ fn parse_strings(reader: &Reader<'_>, header: &Header) -> Result<Vec<crate::mutf
         return Ok(Vec::new());
     }
     reader.require_align4(header.string_ids_off)?;
-    let mut strings = Vec::with_capacity(header.string_ids_size as usize);
+    let mut strings = vec_for(header.string_ids_size);
     for i in 0..header.string_ids_size {
         let off = header.string_ids_off as usize + (i as usize) * 4;
         let string_off = reader.u32(off)?;
@@ -110,7 +169,7 @@ fn parse_types(reader: &Reader<'_>, header: &Header, string_count: u32) -> Resul
         return Ok(Vec::new());
     }
     reader.require_align4(header.type_ids_off)?;
-    let mut types = Vec::with_capacity(header.type_ids_size as usize);
+    let mut types = vec_for(header.type_ids_size);
     for i in 0..header.type_ids_size {
         let off = header.type_ids_off as usize + (i as usize) * 4;
         let descriptor_idx = reader.u32(off)?;
@@ -133,7 +192,7 @@ fn parse_type_list(reader: &Reader<'_>, off: u32, type_count: u32) -> Result<Vec
     reader.require_align4(off)?;
     let base = reader.check_offset(off)?;
     let size = reader.u32(base)?;
-    let mut list = Vec::with_capacity(size as usize);
+    let mut list = vec_for(size);
     for i in 0..size {
         let ty = reader.u16(base + 4 + (i as usize) * 2)?;
         if u32::from(ty) >= type_count {
@@ -158,7 +217,7 @@ fn parse_protos(
         return Ok(Vec::new());
     }
     reader.require_align4(header.proto_ids_off)?;
-    let mut protos = Vec::with_capacity(header.proto_ids_size as usize);
+    let mut protos = vec_for(header.proto_ids_size);
     for i in 0..header.proto_ids_size {
         let off = header.proto_ids_off as usize + (i as usize) * 12;
         let shorty_idx = reader.u32(off)?;
@@ -198,7 +257,7 @@ fn parse_fields(
         return Ok(Vec::new());
     }
     reader.require_align4(header.field_ids_off)?;
-    let mut fields = Vec::with_capacity(header.field_ids_size as usize);
+    let mut fields = vec_for(header.field_ids_size);
     for i in 0..header.field_ids_size {
         let off = header.field_ids_off as usize + (i as usize) * 8;
         let class_idx = reader.u16(off)?;
@@ -238,7 +297,7 @@ fn parse_methods(
         return Ok(Vec::new());
     }
     reader.require_align4(header.method_ids_off)?;
-    let mut methods = Vec::with_capacity(header.method_ids_size as usize);
+    let mut methods = vec_for(header.method_ids_size);
     for i in 0..header.method_ids_size {
         let off = header.method_ids_off as usize + (i as usize) * 8;
         let class_idx = reader.u16(off)?;
@@ -281,7 +340,7 @@ fn parse_call_sites(
     size: u32,
 ) -> Result<Vec<EncodedArray>> {
     reader.require_align4(off)?;
-    let mut sites = Vec::with_capacity(size as usize);
+    let mut sites = vec_for(size);
     for i in 0..size {
         let call_site_off = reader.u32(off as usize + (i as usize) * 4)?;
         let (array, _) = read_encoded_array(data, call_site_off as usize)?;
@@ -292,7 +351,7 @@ fn parse_call_sites(
 
 fn parse_method_handles(reader: &Reader<'_>, off: u32, size: u32) -> Result<Vec<MethodHandle>> {
     reader.require_align4(off)?;
-    let mut handles = Vec::with_capacity(size as usize);
+    let mut handles = vec_for(size);
     for i in 0..size {
         let base = off as usize + (i as usize) * 8;
         handles.push(MethodHandle {
@@ -336,7 +395,7 @@ fn parse_classes(reader: &Reader<'_>, data: &[u8], header: &Header) -> Result<Ve
         return Ok(Vec::new());
     }
     reader.require_align4(header.class_defs_off)?;
-    let mut classes = Vec::with_capacity(header.class_defs_size as usize);
+    let mut classes = vec_for(header.class_defs_size);
     for i in 0..header.class_defs_size {
         let off = header.class_defs_off as usize + (i as usize) * 32;
         let class_idx = reader.u32(off)?;
@@ -405,7 +464,7 @@ fn parse_class_data(reader: &Reader<'_>, data: &[u8], off: u32) -> Result<ClassD
 }
 
 fn parse_encoded_fields(data: &[u8], cursor: &mut usize, count: u32) -> Result<Vec<EncodedField>> {
-    let mut fields = Vec::with_capacity(count as usize);
+    let mut fields = vec_for(count);
     let mut idx = 0u32;
     for _ in 0..count {
         let (diff, n) = read_uleb128(data, *cursor)?;
@@ -429,7 +488,7 @@ fn parse_encoded_methods(
     cursor: &mut usize,
     count: u32,
 ) -> Result<Vec<EncodedMethod>> {
-    let mut methods = Vec::with_capacity(count as usize);
+    let mut methods = vec_for(count);
     let mut idx = 0u32;
     for _ in 0..count {
         let (diff, n) = read_uleb128(data, *cursor)?;
@@ -465,7 +524,7 @@ fn parse_code_item(reader: &Reader<'_>, data: &[u8], off: u32) -> Result<CodeIte
     let debug_info_off = reader.u32(base + 8)?;
     let insns_size = reader.u32(base + 12)?;
     let mut cursor = base + 16;
-    let mut insns = Vec::with_capacity(insns_size as usize);
+    let mut insns = vec_for(insns_size);
     for _ in 0..insns_size {
         insns.push(reader.u16(cursor)?);
         cursor += 2;

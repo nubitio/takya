@@ -3,16 +3,17 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use takya_dex::{
-    CodeItem, DexFile, EncodedMethod, const_string_dest, encode_const, encode_invoke_static,
-    encode_move_result_object, replace_instructions, walk_instructions,
+    CodeItem, DexFile, EncodedMethod, add_scratch_register, const_string_dest, encode_const,
+    encode_invoke_static, encode_move_result_object, pc_line_table,
+    replace_instructions_with_prologue, walk_instructions,
 };
 use takya_mapping::{descriptor_to_dotted, package_of};
 
-use crate::crypto::{derive_key, encode_payload, encrypt_string};
 use crate::error::{PassError, Result};
 use crate::pass::{Pass, PassContext, PassReport};
-use crate::vault::{KEEP_DESC, STRINGS_CLASS, VAULT_CLASS, install_vault};
+use crate::vault::{KEEP_DESC, STRINGS_CLASS, StringVault, VAULT_CLASS};
 
+const ACC_STATIC: u32 = 0x0008;
 const ACC_ENUM: u32 = 0x4000;
 const ENUM_SUPER: &str = "Ljava/lang/Enum;";
 
@@ -46,13 +47,11 @@ struct Candidate {
     direct: bool,
     method_i: usize,
     pc: u32,
-    string_idx: u32,
     text: String,
 }
 
 fn encrypt_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
     let before_strings = ctx.dex.strings.len();
-    let key = derive_key(ctx.config.seed.as_deref())?;
     let mut excluded = 0u64;
     let mut candidates = Vec::new();
 
@@ -72,32 +71,34 @@ fn encrypt_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
         });
     }
 
+    // R8 fills classes.dex up to the 64K limit in multidex apps, and the call needs one more.
+    let has_decoder = ctx.dex.has_method(STRINGS_CLASS, "d");
+    if !has_decoder && ctx.dex.methods.len() > usize::from(u16::MAX) {
+        let skipped = candidates.len() as u64;
+        for _ in 0..skipped {
+            ctx.report.exclude("method_ids_full");
+        }
+        ctx.report.warn(
+            "string_encryption",
+            format!(
+                "{}: no method_ids left to reference the decoder; {skipped} strings stay in clear text",
+                ctx.dex_name
+            ),
+            None,
+            None,
+        );
+        return Ok(PassReport {
+            name: "string-encryption".into(),
+            changed: false,
+            encrypted: 0,
+            excluded: excluded + skipped,
+        });
+    }
+
     let decrypt_idx = ctx
         .dex
         .intern_method(STRINGS_CLASS, "d", "Ljava/lang/String;", &["I"]);
-    if decrypt_idx > 0xffff {
-        return Err(PassError::Message(
-            "method_ids overflow while interning TakyaStrings.d".into(),
-        ));
-    }
-
-    let mut interned: HashMap<String, u32> = HashMap::new();
-    let mut vault_plain = Vec::new();
-    for cand in &candidates {
-        if !interned.contains_key(&cand.text) {
-            let id = vault_plain.len() as u32;
-            interned.insert(cand.text.clone(), id);
-            vault_plain.push(cand.text.clone());
-        }
-    }
-    let mut ciphertexts = Vec::with_capacity(vault_plain.len());
-    for (i, text) in vault_plain.iter().enumerate() {
-        ciphertexts.push(encrypt_string(&key, i as u32, text));
-    }
-    let payload = encode_payload(&ciphertexts);
-
-    rewrite_candidates(ctx.dex, &candidates, &interned, decrypt_idx as u16)?;
-    install_vault(ctx.dex, &key, &payload)?;
+    rewrite_candidates(ctx.dex, &candidates, ctx.vault, decrypt_idx as u16)?;
     let removed = ctx.dex.gc_unused_strings()?;
     if removed > 0 {
         ctx.report.notes.push(format!(
@@ -205,6 +206,11 @@ fn analyze_method(
             Some("min_length")
         } else if sensitive.contains(&insn.pc) {
             Some("reflection_or_jni")
+        } else if !is_well_formed_utf16(ctx.dex, string_idx) {
+            // The vault stores UTF-8, which cannot represent an unpaired surrogate.
+            Some("unpaired_surrogate")
+        } else if code.registers_size > 255 && in_try(code, insn.pc) {
+            Some("no_scratch_register")
         } else {
             None
         };
@@ -218,17 +224,23 @@ fn analyze_method(
             direct,
             method_i,
             pc: insn.pc,
-            string_idx,
             text,
         });
     }
     Ok(())
 }
 
+fn is_well_formed_utf16(dex: &DexFile, string_idx: u32) -> bool {
+    dex.strings
+        .get(string_idx as usize)
+        .and_then(|s| s.as_utf16().ok())
+        .is_some_and(|units| String::from_utf16(&units).is_ok())
+}
+
 fn rewrite_candidates(
     dex: &mut DexFile,
     candidates: &[Candidate],
-    interned: &HashMap<String, u32>,
+    vault: &mut StringVault,
     decrypt_idx: u16,
 ) -> Result<()> {
     let mut by_method: BTreeMap<(usize, bool, usize), Vec<&Candidate>> = BTreeMap::new();
@@ -239,6 +251,18 @@ fn rewrite_candidates(
             .push(cand);
     }
     for ((class_i, direct, method_i), group) in by_method {
+        let parameters = dex.classes[class_i]
+            .class_data
+            .as_ref()
+            .map(|data| {
+                if direct {
+                    &data.direct_methods[method_i]
+                } else {
+                    &data.virtual_methods[method_i]
+                }
+            })
+            .and_then(|method| parameter_shorty(dex, method))
+            .ok_or_else(|| PassError::Message("method prototype is missing".into()))?;
         let data = dex.classes[class_i]
             .class_data
             .as_mut()
@@ -248,45 +272,71 @@ fn rewrite_candidates(
         } else {
             &mut data.virtual_methods[method_i]
         };
+        let is_static = method.access_flags & ACC_STATIC != 0;
         let code = method
             .code
             .as_mut()
             .ok_or_else(|| PassError::Message("missing code during rewrite".into()))?;
-        rewrite_method(code, &group, interned, decrypt_idx)?;
+        rewrite_method(code, &parameters, is_static, &group, vault, decrypt_idx)?;
     }
     Ok(())
 }
 
 fn rewrite_method(
     code: &mut CodeItem,
+    parameters: &str,
+    is_static: bool,
     group: &[&Candidate],
-    interned: &HashMap<String, u32>,
+    vault: &mut StringVault,
     decrypt_idx: u16,
 ) -> Result<()> {
-    if code.registers_size >= 256 {
-        return Err(PassError::Message(
-            "cannot allocate a scratch register: registers_size is already 256".into(),
-        ));
+    // Outside a `try`, the destination register holds the string id until the decoder returns.
+    // Inside one, a handler may still read the previous value of that register, so the id needs
+    // a register of its own. `analyze_method` already dropped the frames with no room for it.
+    let (scratch, prologue) = if group.iter().any(|cand| in_try(code, cand.pc)) {
+        let (scratch, prologue) = add_scratch_register(code, parameters)?.ok_or_else(|| {
+            PassError::Message("no room for a scratch register inside a try block".into())
+        })?;
+        (Some(scratch), prologue)
+    } else {
+        (None, Vec::new())
+    };
+    if code.debug_info.is_none() {
+        // `this` is not part of the debug_info parameters.
+        let declared = parameters.len() - usize::from(!is_static);
+        code.debug_info = Some(pc_line_table(code, declared)?);
     }
-    let tmp = code.registers_size;
-    code.registers_size = code.registers_size.saturating_add(1);
-    if code.outs_size < 1 {
-        code.outs_size = 1;
-    }
+    code.outs_size = code.outs_size.max(1);
     let mut replacements = BTreeMap::new();
     for cand in group {
         let dest = const_string_dest(&code.insns, cand.pc as usize);
-        let id = *interned
-            .get(&cand.text)
-            .ok_or_else(|| PassError::Message("missing vault index".into()))?;
-        let mut units = encode_const(tmp, id as i32)?;
-        units.extend(encode_invoke_static(decrypt_idx, tmp)?);
+        let id_register = scratch.unwrap_or(dest);
+        let id = vault.intern(&cand.text);
+        let mut units = encode_const(id_register, id as i32)?;
+        units.extend(encode_invoke_static(decrypt_idx, id_register)?);
         units.extend(encode_move_result_object(dest)?);
         replacements.insert(cand.pc, units);
-        let _ = cand.string_idx;
     }
-    replace_instructions(code, &replacements)?;
+    replace_instructions_with_prologue(code, &replacements, &prologue)?;
     Ok(())
+}
+
+fn in_try(code: &CodeItem, pc: u32) -> bool {
+    code.tries
+        .iter()
+        .any(|t| (t.start_addr..t.start_addr + u32::from(t.insn_count)).contains(&pc))
+}
+
+/// Shorty of the arguments, including `this` and without the return type.
+fn parameter_shorty(dex: &DexFile, method: &EncodedMethod) -> Option<String> {
+    let id = dex.methods.get(method.method_idx as usize)?;
+    let shorty = dex.string_lossy(dex.protos.get(id.proto_idx as usize)?.shorty_idx)?;
+    let this = if method.access_flags & ACC_STATIC == 0 {
+        "L"
+    } else {
+        ""
+    };
+    Some(format!("{this}{}", shorty.get(1..)?))
 }
 
 fn resolve_class(ctx: &PassContext<'_>, descriptor: &str) -> String {

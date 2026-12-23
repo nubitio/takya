@@ -1,8 +1,8 @@
 use crate::checksum::{adler32, sha1};
 use crate::error::{DexError, Result};
 use crate::opcodes::walk_instructions;
-use crate::parse::parse_dex;
-use crate::reader::{DexVersion, Header, NO_INDEX, Reader};
+use crate::parse::{logical_files, parse_container};
+use crate::reader::{DexVersion, NO_INDEX, Reader};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifyReport {
@@ -16,47 +16,52 @@ pub struct VerifyReport {
     pub class_defs: u32,
 }
 
-/// Verify structural invariants of a DEX buffer.
+/// Verify structural invariants of a file with a single DEX.
 pub fn verify_dex(data: &[u8]) -> Result<VerifyReport> {
-    let reader = Reader::new(data);
-    let (version, header) = Header::parse(&reader)?;
-    if version == DexVersion::V041 {
-        return Err(DexError::Dex041Detected);
+    let mut reports = verify_container(data)?;
+    if reports.len() != 1 {
+        return Err(DexError::MultipleDexInContainer(reports.len()));
     }
-    if header.file_size as usize != data.len() {
-        return Err(DexError::FileSizeMismatch {
-            header: header.file_size,
-            actual: data.len() as u32,
-        });
-    }
-    let computed_checksum = adler32(&data[12..]);
-    if computed_checksum != header.checksum {
-        return Err(DexError::ChecksumMismatch {
-            header: header.checksum,
-            computed: computed_checksum,
-        });
-    }
-    let computed_sig = sha1(&data[32..]);
-    if computed_sig != header.signature {
-        return Err(DexError::SignatureMismatch);
-    }
-    if header.map_off == 0 || header.map_off as usize >= data.len() {
-        return Err(DexError::InvalidMap(
-            "map_off missing or out of range".into(),
-        ));
-    }
+    Ok(reports.remove(0))
+}
 
-    let dex = parse_dex(data)?;
+/// Verify every logical DEX of a file. Files up to version 040 always hold one.
+pub fn verify_container(data: &[u8]) -> Result<Vec<VerifyReport>> {
+    let reader = Reader::new(data);
+    for (_, header) in logical_files(&reader)? {
+        let base = header.header_offset.unwrap_or(0) as usize;
+        let own = &data[base..base + header.file_size as usize];
+        let computed_checksum = adler32(&own[12..]);
+        if computed_checksum != header.checksum {
+            return Err(DexError::ChecksumMismatch {
+                header: header.checksum,
+                computed: computed_checksum,
+            });
+        }
+        if sha1(&own[32..]) != header.signature {
+            return Err(DexError::SignatureMismatch);
+        }
+        if header.map_off == 0 || header.map_off as usize >= data.len() {
+            return Err(DexError::InvalidMap(
+                "map_off missing or out of range".into(),
+            ));
+        }
+    }
+    parse_container(data)?.iter().map(verify_parsed).collect()
+}
+
+fn verify_parsed(dex: &crate::ir::DexFile) -> Result<VerifyReport> {
+    let header = &dex.header;
     check_string_order(&dex.strings)?;
-    check_type_order(&dex)?;
-    check_proto_order(&dex)?;
-    check_field_order(&dex)?;
-    check_method_order(&dex)?;
-    check_index_bounds(&dex)?;
-    check_code_items(&dex)?;
+    check_type_order(dex)?;
+    check_proto_order(dex)?;
+    check_field_order(dex)?;
+    check_method_order(dex)?;
+    check_index_bounds(dex)?;
+    check_code_items(dex)?;
 
     Ok(VerifyReport {
-        version,
+        version: dex.version,
         file_size: header.file_size,
         string_ids: header.string_ids_size,
         type_ids: header.type_ids_size,
