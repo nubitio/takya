@@ -20,6 +20,7 @@ fn cli_help_lists_stage1_commands() {
     assert!(stdout.contains("inspect"));
     assert!(stdout.contains("verify"));
     assert!(stdout.contains("roundtrip"));
+    assert!(stdout.contains("protect"));
 }
 
 #[test]

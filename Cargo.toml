@@ -1,6 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/takya-dex", "crates/takya-cli"]
+members = [
+    "crates/takya-dex",
+    "crates/takya-mapping",
+    "crates/takya-passes",
+    "crates/takya-cli",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,8 +17,15 @@ authors = ["Nubitlabs"]
 
 [workspace.dependencies]
 takya-dex = { path = "crates/takya-dex" }
+takya-mapping = { path = "crates/takya-mapping" }
+takya-passes = { path = "crates/takya-passes" }
 thiserror = "2"
 sha1 = "0.10"
+sha2 = "0.10"
 clap = { version = "4", features = ["derive"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+getrandom = "0.2"
+hex = "0.4"

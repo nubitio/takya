@@ -7,7 +7,7 @@
 
 mod analyze;
 mod checksum;
-mod encoded;
+pub mod encoded;
 mod error;
 mod fixture;
 mod ir;
@@ -17,20 +17,33 @@ mod mutf8;
 mod opcodes;
 mod parse;
 mod reader;
+mod rewrite;
 mod verify;
 mod write;
 
 pub use analyze::{InspectReport, inspect_dex};
 pub use checksum::{adler32, apply_header_hashes, sha1};
+pub use encoded::{
+    AnnotationItem, AnnotationsDirectory, DebugInfo, DebugOp, EncodedAnnotation, EncodedValue,
+};
 pub use error::{DexError, Result};
 pub use fixture::{build_stage1_dex, build_stage1_ir};
-pub use ir::{ClassDef, CodeItem, DexFile};
+pub use ir::{
+    ACC_NATIVE, CatchHandler, ClassData, ClassDef, CodeItem, DexFile, EncodedField, EncodedMethod,
+    FieldId, MethodId, ProtoId, TryItem,
+};
 pub use leb128::{read_sleb128, read_uleb128, write_sleb128, write_uleb128};
 pub use mutate::semantically_equivalent;
 pub use mutf8::{DexString, decode_mutf8_to_utf16, encode_mutf8_from_str};
-pub use opcodes::{DecodedInsn, opcode_info, walk_instructions};
+pub use opcodes::{
+    DecodedInsn, IndexKind, InsnFormat, opcode_info, payload_width, walk_instructions,
+};
 pub use parse::{detect_version, parse_dex};
-pub use reader::{DexVersion, Header};
+pub use reader::{DexVersion, Header, NO_INDEX};
+pub use rewrite::{
+    const_string_dest, encode_const, encode_invoke_static, encode_move_result_object,
+    replace_instructions,
+};
 pub use verify::{VerifyReport, verify_dex};
 pub use write::write_dex;
 

@@ -1,0 +1,252 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use takya_dex::{parse_dex, verify_dex};
+use takya_mapping::TakyaReport;
+use takya_passes::{
+    PassConfig, decode_payload, derive_key, encode_payload, encrypt_string, protect_dex,
+};
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn find_tool(name: &str) -> Option<PathBuf> {
+    let sdk = PathBuf::from("/tmp/android-sdk/build-tools/34.0.0").join(name);
+    if sdk.exists() {
+        return Some(sdk);
+    }
+    if Command::new(name).arg("--version").output().is_ok() || Command::new(name).output().is_ok() {
+        return Some(PathBuf::from(name));
+    }
+    None
+}
+
+fn collect_classes(dir: &Path, out: &mut Vec<PathBuf>) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect_classes(&path, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("class") {
+                out.push(path);
+            }
+        }
+    }
+}
+
+fn compile_stage2_dex() -> Option<PathBuf> {
+    let d8 = find_tool("d8")?;
+    let root = repo_root();
+    let out_dir = std::env::temp_dir().join(format!("takya-stage2-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&out_dir);
+    fs::create_dir_all(&out_dir).ok()?;
+    let sources = [
+        root.join("runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaKeep.java"),
+        root.join(
+            "runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaStringVault.java",
+        ),
+        root.join(
+            "runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaStrings.java",
+        ),
+        root.join("fixtures/java/Stage2Fixture.java"),
+    ];
+    let mut javac = Command::new("javac");
+    javac.args(["--release", "11", "-parameters", "-encoding", "UTF-8", "-d"]);
+    javac.arg(&out_dir);
+    for src in &sources {
+        javac.arg(src);
+    }
+    if !javac.status().ok()?.success() {
+        panic!("javac failed for stage 2 fixture");
+    }
+    let mut classes = Vec::new();
+    collect_classes(&out_dir, &mut classes);
+    let dex_out = out_dir.join("dex");
+    fs::create_dir_all(&dex_out).ok()?;
+    let mut cmd = Command::new(d8);
+    cmd.arg("--min-api").arg("21").arg("--output").arg(&dex_out);
+    for class in &classes {
+        cmd.arg(class);
+    }
+    if !cmd.status().ok()?.success() {
+        panic!("d8 failed for stage 2 fixture");
+    }
+    let dex = dex_out.join("classes.dex");
+    dex.exists().then_some(dex)
+}
+
+fn dexdump_ok(path: &Path) {
+    let Some(dexdump) = find_tool("dexdump") else {
+        return;
+    };
+    for flag in ["-c", "-d"] {
+        let output = Command::new(&dexdump).arg(flag).arg(path).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "dexdump {flag} failed: {stderr}");
+        assert!(
+            !stderr.to_lowercase().contains("error"),
+            "dexdump {flag} reported errors: {stderr}"
+        );
+    }
+}
+
+fn const_strings(bytes: &[u8]) -> Vec<String> {
+    let dex = parse_dex(bytes).unwrap();
+    let mut out = Vec::new();
+    for class in &dex.classes {
+        let Some(data) = &class.class_data else {
+            continue;
+        };
+        for method in data
+            .direct_methods
+            .iter()
+            .chain(data.virtual_methods.iter())
+        {
+            let Some(code) = &method.code else {
+                continue;
+            };
+            for insn in takya_dex::walk_instructions(&code.insns).unwrap() {
+                if insn.opcode == 0x1a || insn.opcode == 0x1b {
+                    if let Some(idx) = insn.index {
+                        out.push(dex.string_lossy(idx).unwrap_or_default());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn javac_d8_protect_hides_sensitive_strings() {
+    let Some(dex_path) = compile_stage2_dex() else {
+        eprintln!("skipping stage2 integration: javac or d8 unavailable");
+        return;
+    };
+    let original = fs::read(&dex_path).unwrap();
+    verify_dex(&original).unwrap();
+    let before = const_strings(&original);
+    assert!(before.iter().any(|s| s.contains("secret-token")));
+
+    let mut report = TakyaReport::new();
+    let config = PassConfig {
+        include_packages: vec!["takya.fixtures".into()],
+        seed: Some(b"integration-seed".to_vec()),
+        min_length: 1,
+        ..PassConfig::default()
+    };
+    let protected = protect_dex(&original, "classes.dex", None, &config, &mut report).unwrap();
+    verify_dex(&protected).unwrap();
+
+    let out =
+        std::env::temp_dir().join(format!("takya-stage2-protected-{}.dex", std::process::id()));
+    fs::write(&out, &protected).unwrap();
+    dexdump_ok(&out);
+
+    let after = const_strings(&protected);
+    for secret in [
+        "https://api.takya.example/v1/secret-token",
+        "canción española 🔐",
+        "branch-true-secret",
+        "branch-false-secret",
+        "handler-secret",
+        "boom-stage2",
+    ] {
+        assert!(
+            !after.iter().any(|s| s == secret),
+            "sensitive const-string still present: {secret}"
+        );
+        assert!(
+            !protected
+                .windows(secret.len())
+                .any(|w| w == secret.as_bytes()),
+            "sensitive bytes still present in DEX: {secret}"
+        );
+    }
+    assert!(
+        after.iter().any(|s| s == "kept-by-annotation-takya"),
+        "@TakyaKeep class literal must remain: {after:?}"
+    );
+    assert!(
+        after.iter().any(|s| s == "kept-method-literal"),
+        "@TakyaKeep method literal must remain: {after:?}"
+    );
+    assert!(
+        after.iter().any(|s| s == "takya.fixtures.Stage2Fixture"),
+        "Class.forName argument must remain: {after:?}"
+    );
+    assert!(
+        after.iter().any(|s| s == "RED") && after.iter().any(|s| s == "GREEN"),
+        "enum name literals must remain: {after:?}"
+    );
+    assert!(report.strings_encrypted >= 1);
+    assert!(report.warnings.iter().any(|w| w.category == "reflection"));
+}
+
+#[test]
+fn cross_language_decrypt_matches_java_runtime() {
+    let key = derive_key(Some(b"cross-lang")).unwrap();
+    let plains = [
+        "secreto",
+        "canción española",
+        "clave-🔐-takya",
+        "https://api.takya.example/v1/secret-token",
+    ];
+    let ciphertexts: Vec<_> = plains
+        .iter()
+        .enumerate()
+        .map(|(i, text)| encrypt_string(&key, i as u32, text))
+        .collect();
+    let payload = encode_payload(&ciphertexts);
+    let decoded = decode_payload(&payload).unwrap();
+    assert_eq!(decoded.len(), plains.len());
+
+    let dir = std::env::temp_dir().join(format!("takya-xlang-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let root = repo_root();
+    let sources = [
+        root.join("runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaKeep.java"),
+        root.join(
+            "runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaStringVault.java",
+        ),
+        root.join(
+            "runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaStrings.java",
+        ),
+        root.join("runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaStringsCheck.java"),
+    ];
+    let mut javac = Command::new("javac");
+    javac.args(["--release", "11", "-parameters", "-encoding", "UTF-8", "-d"]);
+    javac.arg(&dir);
+    for src in &sources {
+        javac.arg(src);
+    }
+    let status = javac.status().expect("javac");
+    assert!(status.success(), "javac failed for runtime sources");
+
+    let key_path = dir.join("key.bin");
+    let payload_path = dir.join("payload.bin");
+    let expected_path = dir.join("expected.txt");
+    fs::write(&key_path, key).unwrap();
+    fs::write(&payload_path, payload).unwrap();
+    fs::write(&expected_path, plains.join("\n") + "\n").unwrap();
+
+    let output = Command::new("java")
+        .arg("-cp")
+        .arg(&dir)
+        .arg("io.nubit.takya.runtime.TakyaStringsCheck")
+        .arg(&key_path)
+        .arg(&payload_path)
+        .arg(&expected_path)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "Java decrypt failed: stdout={stdout} stderr={stderr}"
+    );
+    assert!(stdout.contains("OK decrypted"));
+}

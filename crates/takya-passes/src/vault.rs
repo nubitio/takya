@@ -1,0 +1,182 @@
+//! Inject or replace `TakyaStringVault` so the runtime can load the build key and payload.
+
+use takya_dex::{ClassData, ClassDef, CodeItem, DexFile, EncodedField, EncodedMethod, NO_INDEX};
+
+use crate::error::{PassError, Result};
+
+pub const VAULT_CLASS: &str = "Lio/nubit/takya/runtime/TakyaStringVault;";
+pub const STRINGS_CLASS: &str = "Lio/nubit/takya/runtime/TakyaStrings;";
+pub const KEEP_DESC: &str = "Lio/nubit/takya/runtime/TakyaKeep;";
+
+const ACC_PUBLIC: u32 = 0x0001;
+const ACC_PRIVATE: u32 = 0x0002;
+const ACC_STATIC: u32 = 0x0008;
+const ACC_FINAL: u32 = 0x0010;
+const ACC_CONSTRUCTOR: u32 = 0x1_0000;
+
+/// Install vault bytecode that materializes `KEY` and `PAYLOAD` in `<clinit>`.
+pub fn install_vault(dex: &mut DexFile, key: &[u8; 32], payload: &[u8]) -> Result<()> {
+    let class_idx = dex.intern_type(VAULT_CLASS);
+    let object_idx = dex.intern_type("Ljava/lang/Object;");
+    let init_idx = dex.intern_method(VAULT_CLASS, "<init>", "V", &[]);
+    let clinit_idx = dex.intern_method(VAULT_CLASS, "<clinit>", "V", &[]);
+    let object_init = dex.intern_method("Ljava/lang/Object;", "<init>", "V", &[]);
+    let key_field = dex.intern_field(VAULT_CLASS, "KEY", "[B");
+    let payload_field = dex.intern_field(VAULT_CLASS, "PAYLOAD", "[B");
+    let byte_array_type = dex.intern_type("[B") as u16;
+
+    if init_idx > 0xffff || clinit_idx > 0xffff || object_init > 0xffff {
+        return Err(PassError::Message(
+            "method_ids overflow while injecting TakyaStringVault".into(),
+        ));
+    }
+    if key_field > 0xffff || payload_field > 0xffff {
+        return Err(PassError::Message(
+            "field_ids overflow while injecting TakyaStringVault".into(),
+        ));
+    }
+
+    let init_code = CodeItem {
+        registers_size: 1,
+        ins_size: 1,
+        outs_size: 1,
+        debug_info: None,
+        insns: vec![0x1070, object_init as u16, 0x0000, 0x000e],
+        tries: vec![],
+        handlers: vec![],
+    };
+    let clinit_code = build_vault_clinit(
+        byte_array_type,
+        key_field as u16,
+        payload_field as u16,
+        key,
+        payload,
+    )?;
+
+    let class_data = ClassData {
+        static_fields: vec![
+            EncodedField {
+                field_idx: key_field,
+                access_flags: ACC_PUBLIC | ACC_STATIC,
+            },
+            EncodedField {
+                field_idx: payload_field,
+                access_flags: ACC_PUBLIC | ACC_STATIC,
+            },
+        ],
+        instance_fields: vec![],
+        direct_methods: vec![
+            EncodedMethod {
+                method_idx: clinit_idx,
+                access_flags: ACC_STATIC | ACC_CONSTRUCTOR,
+                code: Some(clinit_code),
+            },
+            EncodedMethod {
+                method_idx: init_idx,
+                access_flags: ACC_PRIVATE | ACC_CONSTRUCTOR,
+                code: Some(init_code),
+            },
+        ],
+        virtual_methods: vec![],
+    };
+
+    if let Some(existing) = dex.class_by_descriptor(VAULT_CLASS) {
+        let class = &mut dex.classes[existing];
+        class.access_flags = ACC_PUBLIC | ACC_FINAL;
+        class.superclass_idx = object_idx;
+        class.class_data = Some(class_data);
+        class.static_values = None;
+        return Ok(());
+    }
+
+    dex.classes.push(ClassDef {
+        class_idx,
+        access_flags: ACC_PUBLIC | ACC_FINAL,
+        superclass_idx: object_idx,
+        interfaces: vec![],
+        source_file_idx: NO_INDEX,
+        annotations: None,
+        class_data: Some(class_data),
+        static_values: None,
+    });
+    Ok(())
+}
+
+fn build_vault_clinit(
+    byte_array_type: u16,
+    key_field: u16,
+    payload_field: u16,
+    key: &[u8],
+    payload: &[u8],
+) -> Result<CodeItem> {
+    let mut prefix = Vec::new();
+    let mut arrays = Vec::new();
+    emit_array_prefix(&mut prefix, byte_array_type, key_field, key, &mut arrays)?;
+    emit_array_prefix(
+        &mut prefix,
+        byte_array_type,
+        payload_field,
+        payload,
+        &mut arrays,
+    )?;
+    prefix.push(0x000e);
+    if prefix.len() % 2 == 1 {
+        prefix.push(0x0000);
+    }
+    let mut insns = prefix;
+    for (fill_pc, data) in arrays {
+        let payload_pc = insns.len();
+        let rel = payload_pc as i32 - fill_pc as i32;
+        insns[fill_pc + 1] = (rel as u32 & 0xffff) as u16;
+        insns[fill_pc + 2] = ((rel as u32) >> 16) as u16;
+        insns.push(0x0300);
+        insns.push(1);
+        insns.push((data.len() as u32 & 0xffff) as u16);
+        insns.push((data.len() as u32 >> 16) as u16);
+        let mut i = 0usize;
+        while i < data.len() {
+            let lo = data[i];
+            let hi = if i + 1 < data.len() { data[i + 1] } else { 0 };
+            insns.push(u16::from(lo) | (u16::from(hi) << 8));
+            i += 2;
+        }
+    }
+    Ok(CodeItem {
+        registers_size: 1,
+        ins_size: 0,
+        outs_size: 0,
+        debug_info: None,
+        insns,
+        tries: vec![],
+        handlers: vec![],
+    })
+}
+
+fn emit_array_prefix(
+    insns: &mut Vec<u16>,
+    byte_array_type: u16,
+    field_idx: u16,
+    data: &[u8],
+    arrays: &mut Vec<(usize, Vec<u8>)>,
+) -> Result<()> {
+    if data.len() > 32767 {
+        insns.push(0x0014);
+        insns.push((data.len() as u32 & 0xffff) as u16);
+        insns.push((data.len() as u32 >> 16) as u16);
+    } else if data.len() <= 7 {
+        insns.push(0x0012 | ((data.len() as u16) << 12));
+    } else {
+        insns.push(0x0013);
+        insns.push(data.len() as u16);
+    }
+    insns.push(0x0023);
+    insns.push(byte_array_type);
+    let fill_pc = insns.len();
+    insns.push(0x0026);
+    insns.push(0);
+    insns.push(0);
+    insns.push(0x0069);
+    insns.push(field_idx);
+    arrays.push((fill_pc, data.to_vec()));
+    Ok(())
+}
