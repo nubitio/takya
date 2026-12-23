@@ -26,6 +26,15 @@ public final class TakyaIntegrityManifestCheck {
                 || TakyaIntegrityManifest.isRootClassesDex("assets/classes.dex")) {
             throw new AssertionError("classes*.dex matcher is wrong");
         }
+        java.util.List<String> paths =
+                TakyaIntegrityManifest.apkPathsForDexCheck(
+                        "/data/app/base.apk",
+                        new String[] {"/data/app/split_config.apk", "", null});
+        if (paths.size() != 2
+                || !"/data/app/base.apk".equals(paths.get(0))
+                || !"/data/app/split_config.apk".equals(paths.get(1))) {
+            throw new AssertionError("splitSourceDirs were not included in the DEX hash set: " + paths);
+        }
         System.out.println("OK parsed integrity manifest with " + manifest.dexNames.size() + " dex entries");
     }
 }

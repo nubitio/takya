@@ -48,4 +48,22 @@ If the `.so` is missing for the device ABI, `TakyaNativeBridge` records `nativeA
 | `nativeReadTracerPid` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeReadTracerPid` | Parse `TracerPid` from `/proc/self/status` |
 | `nativeIsBeingTraced` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeIsBeingTraced` | `true` when `TracerPid > 0` |
 | `nativeDetectSuspiciousMaps` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeDetectSuspiciousMaps` | Scan `/proc/self/maps` for `frida-agent`, `frida-gadget`, `libxposed`, `lsposed`, `substrate` |
+| `nativeDetectLibraryTamper` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeDetectLibraryTamper` | Conservative check that `libtakya_runtime_jni` is not mapped `rwx` / non-executable, plus a trampoline probe on a native prologue |
 | `nativeConstantTimeEqualsHex` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeConstantTimeEqualsHex` | Constant-time SHA-256 hex comparison |
+| `nativeDecryptString` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeDecryptString` | Unmask the per-build vault key and decrypt one `TKY1` entry; recovered key bytes are wiped afterwards |
+
+## Native vault (`vaultMode = "native"`)
+
+The protector stores `TakyaStringVault.KEY` XOR-masked and a per-build `NONCE`. The mask is
+`SHA-256(pepper || nonce || "takya-native-vault-mask-v1")`, where the nonce is derived from the
+build key so a fixed seed stays reproducible. Dumping the DEX alone does not yield the raw
+ChaCha20 key. This raises the cost of casual extraction; it is not a hardware-backed secret.
+
+## Library integrity signal
+
+`nativeDetectLibraryTamper` looks at `/proc/self/maps` for `libtakya_runtime_jni` and flags
+writable+executable mappings or a library that is present but not executable. It also inspects
+one probe prologue for classic inline-hook trampolines. If the library is absent from `maps`,
+the check stays clean to avoid false positives on host JVMs and unusual loaders. It does not
+detect a carefully relocated clone, pages kept `r-xp`, or hooks that preserve the original
+prologue, and it is not a substitute for Play Integrity.

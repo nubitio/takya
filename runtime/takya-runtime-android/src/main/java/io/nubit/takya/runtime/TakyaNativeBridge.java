@@ -63,6 +63,22 @@ public final class TakyaNativeBridge {
     }
 
     /**
+     * Conservative check of {@code libtakya_runtime_jni} mappings and a
+     * well-known inline-hook trampoline on a native probe. Missing maps or an
+     * unloaded library are treated as clean to avoid false positives.
+     */
+    public static boolean detectLibraryTamper() {
+        if (!AVAILABLE) {
+            return false;
+        }
+        try {
+            return nativeDetectLibraryTamper();
+        } catch (UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+
+    /**
      * Constant-time hex comparison. Uses JNI when available, otherwise the Java
      * fallback so a missing {@code .so} never skips the comparison.
      */
@@ -109,16 +125,16 @@ public final class TakyaNativeBridge {
     }
 
     /**
-     * Decrypt vault entry {@code id} with the per-build key. Used when
-     * {@code TakyaStringVault.MODE == 1}. Fails closed if the native library
-     * is missing.
+     * Decrypt vault entry {@code id} with masked per-build key material. Used
+     * when {@code TakyaStringVault.MODE == 1}. Fails closed if the native
+     * library is missing.
      */
-    public static String decryptString(byte[] key, byte[] payload, int id) {
+    public static String decryptString(byte[] maskedKey, byte[] nonce, byte[] payload, int id) {
         if (!AVAILABLE) {
             throw new IllegalStateException(
                     "strings.vaultMode=native requires libtakya_runtime_jni.so");
         }
-        return nativeDecryptString(key, payload, id);
+        return nativeDecryptString(maskedKey, nonce, payload, id);
     }
 
     static native int nativeReadTracerPid();
@@ -127,7 +143,9 @@ public final class TakyaNativeBridge {
 
     static native boolean nativeDetectSuspiciousMaps();
 
+    static native boolean nativeDetectLibraryTamper();
+
     static native boolean nativeConstantTimeEqualsHex(String left, String right);
 
-    static native String nativeDecryptString(byte[] key, byte[] payload, int id);
+    static native String nativeDecryptString(byte[] maskedKey, byte[] nonce, byte[] payload, int id);
 }

@@ -64,6 +64,7 @@ public final class TakyaIntegrity {
         boolean debuggerAttached = false;
         boolean nativeTracerDetected = false;
         boolean suspiciousMapsDetected = false;
+        boolean libraryTamperDetected = false;
 
         if (manifest == null) {
             findings.add("missing assets/takya-integrity.json");
@@ -97,11 +98,15 @@ public final class TakyaIntegrity {
             if (manifest.enableJni && nativeAvailable) {
                 nativeTracerDetected = TakyaNativeBridge.isBeingTraced();
                 suspiciousMapsDetected = TakyaNativeBridge.detectSuspiciousMaps();
+                libraryTamperDetected = TakyaNativeBridge.detectLibraryTamper();
                 if (nativeTracerDetected) {
                     findings.add("native TracerPid indicates a tracer is attached");
                 }
                 if (suspiciousMapsDetected) {
                     findings.add("native /proc/self/maps contains a known instrumentation artifact");
+                }
+                if (libraryTamperDetected) {
+                    findings.add("native libtakya_runtime_jni mapping or prologue looks tampered");
                 }
             } else if (manifest.enableJni) {
                 findings.add("libtakya_runtime_jni.so is not packaged for this ABI; native checks skipped");
@@ -109,7 +114,7 @@ public final class TakyaIntegrity {
         }
 
         boolean debugClean = !manifest.checkDebug || (!debuggable && !debuggerAttached
-                && !nativeTracerDetected && !suspiciousMapsDetected);
+                && !nativeTracerDetected && !suspiciousMapsDetected && !libraryTamperDetected);
         boolean valid = signatureMatches && dexMatches && debugClean;
         return new TakyaIntegrityResult(
                 valid,
@@ -176,16 +181,9 @@ public final class TakyaIntegrity {
             findings.add("application sourceDir is unavailable");
             return false;
         }
-        List<String> apkPaths = new ArrayList<String>();
-        apkPaths.add(sourceDir);
-        String[] splits = context.getApplicationInfo().splitSourceDirs;
-        if (splits != null) {
-            for (int i = 0; i < splits.length; i++) {
-                if (splits[i] != null && !splits[i].isEmpty()) {
-                    apkPaths.add(splits[i]);
-                }
-            }
-        }
+        List<String> apkPaths =
+                TakyaIntegrityManifest.apkPathsForDexCheck(
+                        sourceDir, context.getApplicationInfo().splitSourceDirs);
         try {
             boolean matches = true;
             List<String> installedHashes = new ArrayList<String>();
