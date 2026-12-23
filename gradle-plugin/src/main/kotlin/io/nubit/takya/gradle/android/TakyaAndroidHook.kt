@@ -134,6 +134,12 @@ object TakyaAndroidHook {
                     globallyEnabled.get() && (variantEnabled?.orNull ?: defaultEnabled)
                 },
             )
+            task.polymorphicBuild.set(
+                project.provider {
+                    variantConfig?.stringEncryption?.seed?.orNull.isNullOrBlank()
+                        && System.getenv("TAKYA_BUILD_SEED").isNullOrBlank()
+                },
+            )
             configureApkSigning(project, task, variantConfig, sdkDirProvider)
         }
 
@@ -162,6 +168,12 @@ object TakyaAndroidHook {
             task.protectionEnabled.set(
                 project.provider {
                     globallyEnabled.get() && (variantEnabled?.orNull ?: defaultEnabled)
+                },
+            )
+            task.polymorphicBuild.set(
+                project.provider {
+                    variantConfig?.stringEncryption?.seed?.orNull.isNullOrBlank()
+                        && System.getenv("TAKYA_BUILD_SEED").isNullOrBlank()
                 },
             )
             configureBundleSigning(project, task, variantConfig, sdkDirProvider)

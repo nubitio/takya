@@ -58,6 +58,10 @@ pub struct StringEncryptionConfig {
     /// `"dex"` (default, Java decoder) or `"native"` (JNI ChaCha20).
     #[serde(default = "default_vault_mode")]
     pub vault_mode: String,
+    /// Vault shard count. `0` (default) picks an automatic count greater than 1
+    /// when the vault holds enough strings.
+    #[serde(default)]
+    pub vault_shards: u32,
 }
 
 /// Opt-in control-flow flattening.
@@ -151,6 +155,7 @@ impl Default for StringEncryptionConfig {
             min_length: 1,
             seed: None,
             vault_mode: default_vault_mode(),
+            vault_shards: 0,
         }
     }
 }

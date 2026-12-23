@@ -49,6 +49,10 @@ abstract class TakyaProtectBundleTask : DefaultTask() {
     @get:Input
     abstract val protectionEnabled: Property<Boolean>
 
+    /** When true the protector draws a fresh OsRng seed, so outputs must not be reused. */
+    @get:Input
+    abstract val polymorphicBuild: Property<Boolean>
+
     @get:Input
     abstract val signingEnabled: Property<Boolean>
 
@@ -75,6 +79,9 @@ abstract class TakyaProtectBundleTask : DefaultTask() {
     init {
         protectionEnabled.convention(true)
         signingEnabled.convention(false)
+        polymorphicBuild.convention(true)
+        outputs.upToDateWhen { !polymorphicBuild.get() }
+        outputs.cacheIf { !polymorphicBuild.get() }
     }
 
     @TaskAction
