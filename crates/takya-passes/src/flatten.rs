@@ -1,15 +1,17 @@
 //! Conservative, opt-in control-flow flattening.
 //!
 //! Only methods annotated with `@TakyaFlatten` or listed in
-//! `controlFlowFlattening.methods` are rewritten. Methods with `try`/`catch`,
-//! switch/fill-array payloads, or a frame that cannot spare a state register
-//! are left unchanged and reported.
+//! `controlFlowFlattening.methods` are rewritten. Constructors, methods that
+//! contain `fill-array-data`, and frames that cannot spare a state register
+//! are left unchanged and reported. `try`/`catch` ranges and
+//! `packed-switch` / `sparse-switch` payloads are remapped onto the flattened
+//! layout so ART/D8 verification and exception/`switch` semantics stay intact.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use takya_dex::{
-    CodeItem, EncodedMethod, InsnFormat, add_scratch_register, encode_const, opcode_info,
-    walk_instructions,
+    CatchHandler, CodeItem, EncodedMethod, InsnFormat, TryItem, add_scratch_register, encode_const,
+    opcode_info, payload_width, walk_instructions,
 };
 use takya_mapping::descriptor_to_dotted;
 
@@ -19,6 +21,9 @@ use crate::vault::FLATTEN_DESC;
 
 const ACC_STATIC: u32 = 0x0008;
 const ACC_CONSTRUCTOR: u32 = 0x1_0000;
+const PACKED_SWITCH_IDENT: u16 = 0x0100;
+const SPARSE_SWITCH_IDENT: u16 = 0x0200;
+const FILL_ARRAY_DATA_IDENT: u16 = 0x0300;
 
 /// Flatten annotated / listed methods with a packed-switch dispatcher.
 #[derive(Debug, Default)]
@@ -58,9 +63,6 @@ fn flatten_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
         };
         for (direct, methods) in [(true, data.direct_methods), (false, data.virtual_methods)] {
             for (method_i, method) in methods.into_iter().enumerate() {
-                if method.access_flags & ACC_CONSTRUCTOR != 0 {
-                    continue;
-                }
                 let Some(code) = method.code.as_ref() else {
                     continue;
                 };
@@ -69,6 +71,13 @@ fn flatten_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
                     || method_has_flatten(ctx.dex, class_i, method.method_idx)
                     || method_listed(ctx, &original, &method_name);
                 if !selected {
+                    continue;
+                }
+                if method.access_flags & ACC_CONSTRUCTOR != 0
+                    || method_name == "<init>"
+                    || method_name == "<clinit>"
+                {
+                    skip(ctx, &original, &method_name, "constructor preserved");
                     continue;
                 }
                 match flatten_method(
@@ -83,12 +92,7 @@ fn flatten_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
                 )? {
                     FlattenOutcome::Changed => flattened += 1,
                     FlattenOutcome::Skipped(reason) => {
-                        ctx.report.warn(
-                            "control_flow_flatten",
-                            format!("{original}.{method_name}: skipped ({reason})"),
-                            Some(original.clone()),
-                            Some(method_name),
-                        );
+                        skip(ctx, &original, &method_name, &reason);
                     }
                 }
             }
@@ -108,9 +112,18 @@ fn flatten_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
     })
 }
 
+fn skip(ctx: &mut PassContext<'_>, class_name: &str, method_name: &str, reason: &str) {
+    ctx.report.warn(
+        "control_flow_flatten",
+        format!("{class_name}.{method_name}: skipped ({reason})"),
+        Some(class_name.to_string()),
+        Some(method_name.to_string()),
+    );
+}
+
 enum FlattenOutcome {
     Changed,
-    Skipped(&'static str),
+    Skipped(String),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -124,24 +137,24 @@ fn flatten_method(
     class_name: &str,
     method_name: &str,
 ) -> Result<FlattenOutcome> {
-    if !code.tries.is_empty() {
-        return Ok(FlattenOutcome::Skipped("try/catch preserved"));
-    }
     if code.registers_size >= 255 {
-        return Ok(FlattenOutcome::Skipped("registers_size near 255"));
+        return Ok(FlattenOutcome::Skipped("registers_size near 255".into()));
     }
     let decoded = walk_instructions(&code.insns)?;
-    if decoded
-        .iter()
-        .any(|insn| matches!(insn.opcode, 0x26 | 0x2b | 0x2c))
-    {
-        return Ok(FlattenOutcome::Skipped("switch or fill-array payload"));
+    if decoded.iter().any(|insn| insn.opcode == 0x26) {
+        return Ok(FlattenOutcome::Skipped("fill-array-data payload".into()));
+    }
+    if decoded.iter().any(|insn| {
+        matches!(insn.opcode, 0x2b | 0x2c)
+            && switch_payload(&code.insns, insn.pc, insn.opcode).is_none()
+    }) {
+        return Ok(FlattenOutcome::Skipped("malformed switch payload".into()));
     }
     if decoded.len() < 2 {
-        return Ok(FlattenOutcome::Skipped("method too small"));
+        return Ok(FlattenOutcome::Skipped("method too small".into()));
     }
     if split_blocks(code)?.len() < 2 {
-        return Ok(FlattenOutcome::Skipped("single basic block"));
+        return Ok(FlattenOutcome::Skipped("single basic block".into()));
     }
 
     let parameters = parameter_shorty(ctx, class_i, direct, method_i)
@@ -159,23 +172,52 @@ fn flatten_method(
         .code
         .as_mut()
         .ok_or_else(|| PassError::Message("missing code".into()))?;
-    let (state, prologue) = add_scratch_register(code, &parameters)?.ok_or_else(|| {
-        PassError::Message(format!(
-            "{class_name}.{method_name}: no scratch register for flatten dispatcher"
-        ))
-    })?;
+    let original_registers = code.registers_size;
+    let Some((state, prologue)) = add_scratch_register(code, &parameters)? else {
+        return Ok(FlattenOutcome::Skipped("no scratch register".into()));
+    };
     let _ = is_static;
 
     let blocks = split_blocks(code)?;
-    let rewritten = emit_flattened(code, &blocks, state, &prologue)?;
-    code.insns = rewritten;
-    walk_instructions(&code.insns)?;
-    Ok(FlattenOutcome::Changed)
+    match emit_flattened(code, &blocks, state, &prologue) {
+        Ok(rewritten) => {
+            code.insns = rewritten.insns;
+            code.tries = rewritten.tries;
+            code.handlers = rewritten.handlers;
+            // Flattening relocates every instruction; stale debug PCs would
+            // desynchronise the ART/D8 verifier.
+            code.debug_info = None;
+            if !code.tries.is_empty() && code.insns.len() % 2 == 1 {
+                code.insns.push(0x0000);
+            }
+            walk_instructions(&code.insns)?;
+            Ok(FlattenOutcome::Changed)
+        }
+        Err(err) => {
+            // Leave the original method untouched when remapping cannot be
+            // proven safe (offset overflow, unmapped handler, …).
+            code.registers_size = original_registers;
+            let _ = (class_name, method_name);
+            Ok(FlattenOutcome::Skipped(err.to_string()))
+        }
+    }
 }
 
 struct Block {
     start: u32,
     insns: Vec<(u32, Vec<u16>, u8)>,
+}
+
+struct FlattenedCode {
+    insns: Vec<u16>,
+    tries: Vec<TryItem>,
+    handlers: Vec<CatchHandler>,
+}
+
+struct InsnSpan {
+    old_pc: u32,
+    new_start: u32,
+    new_end: u32,
 }
 
 fn split_blocks(code: &CodeItem) -> Result<Vec<Block>> {
@@ -186,6 +228,19 @@ fn split_blocks(code: &CodeItem) -> Result<Vec<Block>> {
         if let Some(target) = branch_target(&code.insns, insn.pc, insn.opcode, insn.width) {
             leaders.insert(target);
         }
+        if is_switch(insn.opcode) {
+            if let Some(payload) = switch_payload(&code.insns, insn.pc, insn.opcode) {
+                for target in payload.targets {
+                    if target >= 0 {
+                        leaders.insert(target as u32);
+                    }
+                }
+            }
+            let next = insn.pc + u32::from(insn.width);
+            if (next as usize) < code.insns.len() {
+                leaders.insert(next);
+            }
+        }
         if is_terminator(insn.opcode) {
             let next = insn.pc + u32::from(insn.width);
             if (next as usize) < code.insns.len() {
@@ -195,6 +250,21 @@ fn split_blocks(code: &CodeItem) -> Result<Vec<Block>> {
         // keep move-result with the preceding invoke
         if matches!(insn.opcode, 0x0a..=0x0c) {
             leaders.remove(&insn.pc);
+        }
+    }
+    for try_item in &code.tries {
+        leaders.insert(try_item.start_addr);
+        let stop = try_item.start_addr + u32::from(try_item.insn_count);
+        if (stop as usize) < code.insns.len() {
+            leaders.insert(stop);
+        }
+    }
+    for handler in &code.handlers {
+        for (_, addr) in &handler.typed {
+            leaders.insert(*addr);
+        }
+        if let Some(addr) = handler.catch_all {
+            leaders.insert(addr);
         }
     }
     let mut blocks = Vec::new();
@@ -228,7 +298,7 @@ fn emit_flattened(
     blocks: &[Block],
     state: u16,
     prologue: &[u16],
-) -> Result<Vec<u16>> {
+) -> Result<FlattenedCode> {
     let mut pc_to_block = BTreeMap::new();
     for (i, block) in blocks.iter().enumerate() {
         pc_to_block.insert(block.start, i as i32);
@@ -237,7 +307,6 @@ fn emit_flattened(
     out.extend_from_slice(prologue);
     out.extend(encode_const(state, 0)?);
     let dispatcher_pc = out.len();
-    // packed-switch vState, +offset (patched later)
     if state > 255 {
         return Err(PassError::Message(
             "flatten state register exceeds 8 bits".into(),
@@ -246,26 +315,25 @@ fn emit_flattened(
     out.push(0x002b | (state << 8));
     out.push(0);
     out.push(0);
-    // default: return-void (should be unreachable)
-    let default_pc = out.len();
     out.push(0x000e);
 
     let mut block_pcs = Vec::new();
+    let mut spans = Vec::new();
+    let mut switches = Vec::new();
     for block in blocks {
         block_pcs.push(out.len() as i32);
         emit_block(
             &mut out,
             code,
             block,
-            blocks,
             &pc_to_block,
             state,
             dispatcher_pc,
+            &mut spans,
+            &mut switches,
         )?;
     }
 
-    // payload must be 4-byte aligned (even code units? packed-switch payload is  ident at even? )
-    // Dalvik payloads are aligned to 4 bytes = 2 code units.
     if out.len() % 2 == 1 {
         out.push(0x0000);
     }
@@ -273,30 +341,55 @@ fn emit_flattened(
     let rel = payload_pc as i32 - dispatcher_pc as i32;
     out[dispatcher_pc + 1] = (rel as u32 & 0xffff) as u16;
     out[dispatcher_pc + 2] = ((rel as u32) >> 16) as u16;
-    out.push(0x0100);
+    out.push(PACKED_SWITCH_IDENT);
     out.push(blocks.len() as u16);
-    out.push(0); // first_key = 0
+    out.push(0);
     out.push(0);
     for pc in &block_pcs {
         let target_rel = *pc - dispatcher_pc as i32;
         out.push((target_rel as u32 & 0xffff) as u16);
         out.push(((target_rel as u32) >> 16) as u16);
     }
-    let _ = default_pc;
-    Ok(out)
+
+    for site in &switches {
+        if out.len() % 2 == 1 {
+            out.push(0x0000);
+        }
+        let new_payload = out.len();
+        let rel = new_payload as i32 - site.new_pc as i32;
+        write_i32(&mut out, site.new_pc + 1, rel);
+        emit_relocated_switch_payload(&mut out, code, site, &pc_to_block, &block_pcs)?;
+    }
+
+    let tries = remap_tries(code, &spans)?;
+    let handlers = remap_handlers(code, &spans)?;
+    Ok(FlattenedCode {
+        insns: out,
+        tries,
+        handlers,
+    })
 }
 
+struct SwitchSite {
+    old_pc: u32,
+    new_pc: usize,
+    opcode: u8,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn emit_block(
     out: &mut Vec<u16>,
     code: &CodeItem,
     block: &Block,
-    blocks: &[Block],
     pc_to_block: &BTreeMap<u32, i32>,
     state: u16,
     dispatcher_pc: usize,
+    spans: &mut Vec<InsnSpan>,
+    switches: &mut Vec<SwitchSite>,
 ) -> Result<()> {
     let last = block.insns.len().saturating_sub(1);
     for (i, (pc, units, opcode)) in block.insns.iter().enumerate() {
+        let new_start = out.len() as u32;
         if i == last && is_goto(*opcode) {
             let target = branch_target(&code.insns, *pc, *opcode, units.len() as u8)
                 .ok_or_else(|| PassError::Message("flatten: goto without target".into()))?;
@@ -304,6 +397,11 @@ fn emit_block(
                 PassError::Message(format!("flatten: goto target {target} is not a leader"))
             })?;
             emit_dispatch(out, state, next_state, dispatcher_pc)?;
+            spans.push(InsnSpan {
+                old_pc: *pc,
+                new_start,
+                new_end: out.len() as u32,
+            });
             continue;
         }
         if i == last && is_if(*opcode) {
@@ -314,10 +412,8 @@ fn emit_block(
             })?;
             let fallthrough_pc = *pc + units.len() as u32;
             let fallthrough = *pc_to_block.get(&fallthrough_pc).unwrap_or(&taken);
-            // keep the if, but retarget to local stubs
             let if_pc = out.len();
             out.extend_from_slice(units);
-            // Not-taken path must skip the taken stub.
             let skip_pc = out.len();
             out.push(0x0029);
             out.push(0);
@@ -332,6 +428,31 @@ fn emit_block(
             }
             out[if_pc + 1] = taken_rel as u16;
             out[skip_pc + 1] = fall_rel as u16;
+            spans.push(InsnSpan {
+                old_pc: *pc,
+                new_start,
+                new_end: out.len() as u32,
+            });
+            continue;
+        }
+        if is_switch(*opcode) {
+            out.extend_from_slice(units);
+            switches.push(SwitchSite {
+                old_pc: *pc,
+                new_pc: new_start as usize,
+                opcode: *opcode,
+            });
+            if i == last {
+                let next_pc = *pc + units.len() as u32;
+                if let Some(next_state) = pc_to_block.get(&next_pc) {
+                    emit_dispatch(out, state, *next_state, dispatcher_pc)?;
+                }
+            }
+            spans.push(InsnSpan {
+                old_pc: *pc,
+                new_start,
+                new_end: out.len() as u32,
+            });
             continue;
         }
         out.extend_from_slice(units);
@@ -341,8 +462,59 @@ fn emit_block(
                 emit_dispatch(out, state, *next_state, dispatcher_pc)?;
             }
         }
+        spans.push(InsnSpan {
+            old_pc: *pc,
+            new_start,
+            new_end: out.len() as u32,
+        });
     }
-    let _ = blocks;
+    Ok(())
+}
+
+fn emit_relocated_switch_payload(
+    out: &mut Vec<u16>,
+    code: &CodeItem,
+    site: &SwitchSite,
+    pc_to_block: &BTreeMap<u32, i32>,
+    block_pcs: &[i32],
+) -> Result<()> {
+    let payload = switch_payload(&code.insns, site.old_pc, site.opcode)
+        .ok_or_else(|| PassError::Message("flatten: switch payload missing during remap".into()))?;
+    let old_payload = payload.payload_pc;
+    let width = payload_width(&code.insns, old_payload)?
+        .ok_or_else(|| PassError::Message("flatten: switch payload width missing".into()))?;
+    let mut units = code.insns[old_payload..old_payload + width].to_vec();
+    let ident = units[0];
+    let size = units[1] as usize;
+    let targets_at = match ident {
+        PACKED_SWITCH_IDENT => 4,
+        SPARSE_SWITCH_IDENT => 2 + size * 2,
+        _ => {
+            return Err(PassError::Message(
+                "flatten: unexpected switch payload ident".into(),
+            ));
+        }
+    };
+    for (i, old_target) in payload.targets.iter().enumerate() {
+        if *old_target < 0 {
+            return Err(PassError::Message(
+                "flatten: switch target is negative".into(),
+            ));
+        }
+        let block = *pc_to_block.get(&(*old_target as u32)).ok_or_else(|| {
+            PassError::Message(format!(
+                "flatten: switch target {old_target} is not a leader"
+            ))
+        })?;
+        // Point the case at the flattened block. The dispatcher is not used
+        // here so a switch remains a single relative jump, matching Dalvik.
+        let new_target = *block_pcs
+            .get(block as usize)
+            .ok_or_else(|| PassError::Message("flatten: switch target block is missing".into()))?;
+        let new_rel = new_target - site.new_pc as i32;
+        write_i32_vec(&mut units, targets_at + i * 2, new_rel);
+    }
+    out.extend(units);
     Ok(())
 }
 
@@ -363,6 +535,95 @@ fn emit_dispatch(out: &mut Vec<u16>, state: u16, next: i32, dispatcher_pc: usize
     Ok(())
 }
 
+fn remap_tries(code: &CodeItem, spans: &[InsnSpan]) -> Result<Vec<TryItem>> {
+    let mut tries = Vec::new();
+    for try_item in &code.tries {
+        let old_start = try_item.start_addr;
+        let old_stop = old_start + u32::from(try_item.insn_count);
+        let overlapping: Vec<&InsnSpan> = spans
+            .iter()
+            .filter(|span| span.old_pc >= old_start && span.old_pc < old_stop)
+            .collect();
+        if overlapping.is_empty() {
+            return Err(PassError::Message(
+                "flatten: try range covers no remapped instruction".into(),
+            ));
+        }
+        // Flattening inserts dispatcher stubs between original blocks, so a
+        // contiguous try becomes one try_item per overlapping remapped span
+        // group that stayed contiguous in the new layout.
+        let mut group_start = overlapping[0].new_start;
+        let mut group_end = overlapping[0].new_end;
+        for span in overlapping.iter().skip(1) {
+            if span.new_start == group_end {
+                group_end = span.new_end;
+            } else {
+                tries.push(try_item_from_range(
+                    group_start,
+                    group_end,
+                    try_item.handler_idx,
+                )?);
+                group_start = span.new_start;
+                group_end = span.new_end;
+            }
+        }
+        tries.push(try_item_from_range(
+            group_start,
+            group_end,
+            try_item.handler_idx,
+        )?);
+    }
+    tries.sort_by_key(|item| item.start_addr);
+    Ok(tries)
+}
+
+fn try_item_from_range(start: u32, stop: u32, handler_idx: u16) -> Result<TryItem> {
+    if stop <= start {
+        return Err(PassError::Message(
+            "flatten: try range inverted after rewrite".into(),
+        ));
+    }
+    let count = stop - start;
+    if count > u32::from(u16::MAX) {
+        return Err(PassError::Message(
+            "flatten: try insn_count overflow".into(),
+        ));
+    }
+    Ok(TryItem {
+        start_addr: start,
+        insn_count: count as u16,
+        handler_idx,
+    })
+}
+
+fn remap_handlers(code: &CodeItem, spans: &[InsnSpan]) -> Result<Vec<CatchHandler>> {
+    let mut handlers = Vec::with_capacity(code.handlers.len());
+    for handler in &code.handlers {
+        let mut typed = Vec::with_capacity(handler.typed.len());
+        for (ty, addr) in &handler.typed {
+            typed.push((*ty, map_old_pc(spans, *addr)?));
+        }
+        let catch_all = match handler.catch_all {
+            Some(addr) => Some(map_old_pc(spans, addr)?),
+            None => None,
+        };
+        handlers.push(CatchHandler { typed, catch_all });
+    }
+    Ok(handlers)
+}
+
+fn map_old_pc(spans: &[InsnSpan], old_pc: u32) -> Result<u32> {
+    spans
+        .iter()
+        .find(|span| span.old_pc == old_pc)
+        .map(|span| span.new_start)
+        .ok_or_else(|| {
+            PassError::Message(format!(
+                "flatten: handler or try address {old_pc} was not remapped"
+            ))
+        })
+}
+
 fn is_goto(opcode: u8) -> bool {
     matches!(opcode, 0x28..=0x2a)
 }
@@ -371,8 +632,12 @@ fn is_if(opcode: u8) -> bool {
     matches!(opcode, 0x32..=0x3d)
 }
 
+fn is_switch(opcode: u8) -> bool {
+    matches!(opcode, 0x2b | 0x2c)
+}
+
 fn is_terminator(opcode: u8) -> bool {
-    is_goto(opcode) || is_if(opcode) || matches!(opcode, 0x0e..=0x11 | 0x27)
+    is_goto(opcode) || is_if(opcode) || is_switch(opcode) || matches!(opcode, 0x0e..=0x11 | 0x27)
 }
 
 fn branch_target(insns: &[u16], pc: u32, opcode: u8, width: u8) -> Option<u32> {
@@ -382,7 +647,7 @@ fn branch_target(insns: &[u16], pc: u32, opcode: u8, width: u8) -> Option<u32> {
             let off = (insns[pc as usize] >> 8) as i8 as i32;
             pc as i32 + off
         }
-        InsnFormat::F20t | InsnFormat::F21t => {
+        InsnFormat::F20t | InsnFormat::F21t | InsnFormat::F22t => {
             let off = insns[pc as usize + 1] as i16 as i32;
             pc as i32 + off
         }
@@ -399,6 +664,75 @@ fn branch_target(insns: &[u16], pc: u32, opcode: u8, width: u8) -> Option<u32> {
     } else {
         Some(target as u32)
     }
+}
+
+struct SwitchPayload {
+    payload_pc: usize,
+    targets: Vec<i32>,
+}
+
+fn switch_payload(insns: &[u16], pc: u32, opcode: u8) -> Option<SwitchPayload> {
+    if !is_switch(opcode) {
+        return None;
+    }
+    let pc = pc as usize;
+    if pc + 2 >= insns.len() {
+        return None;
+    }
+    let rel = read_i32(insns, pc + 1);
+    let payload_pc = pc as i32 + rel;
+    if payload_pc < 0 {
+        return None;
+    }
+    let payload_pc = payload_pc as usize;
+    if payload_pc >= insns.len() {
+        return None;
+    }
+    let ident = insns[payload_pc];
+    if opcode == 0x2b && ident != PACKED_SWITCH_IDENT {
+        return None;
+    }
+    if opcode == 0x2c && ident != SPARSE_SWITCH_IDENT {
+        return None;
+    }
+    if ident == FILL_ARRAY_DATA_IDENT {
+        return None;
+    }
+    let size = *insns.get(payload_pc + 1)? as usize;
+    let targets_at = match ident {
+        PACKED_SWITCH_IDENT => payload_pc + 4,
+        SPARSE_SWITCH_IDENT => payload_pc + 2 + size * 2,
+        _ => return None,
+    };
+    let mut targets = Vec::with_capacity(size);
+    for i in 0..size {
+        let at = targets_at + i * 2;
+        if at + 1 >= insns.len() {
+            return None;
+        }
+        let target_rel = read_i32(insns, at);
+        targets.push(pc as i32 + target_rel);
+    }
+    Some(SwitchPayload {
+        payload_pc,
+        targets,
+    })
+}
+
+fn read_i32(insns: &[u16], pc: usize) -> i32 {
+    let lo = insns[pc] as u32;
+    let hi = insns[pc + 1] as u32;
+    (lo | (hi << 16)) as i32
+}
+
+fn write_i32(insns: &mut [u16], pc: usize, value: i32) {
+    let v = value as u32;
+    insns[pc] = (v & 0xffff) as u16;
+    insns[pc + 1] = (v >> 16) as u16;
+}
+
+fn write_i32_vec(insns: &mut [u16], pc: usize, value: i32) {
+    write_i32(insns, pc, value);
 }
 
 fn class_has_flatten(dex: &takya_dex::DexFile, class_i: usize) -> bool {
