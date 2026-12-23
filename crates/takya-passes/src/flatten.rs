@@ -10,8 +10,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use takya_dex::{
-    CatchHandler, CodeItem, EncodedMethod, InsnFormat, TryItem, add_scratch_register, encode_const,
-    opcode_info, payload_width, walk_instructions,
+    CatchHandler, CodeItem, EncodedMethod, InsnFormat, TryItem, add_scratch_registers,
+    encode_const, opcode_info, payload_width, walk_instructions,
 };
 use takya_mapping::descriptor_to_dotted;
 
@@ -137,7 +137,7 @@ fn flatten_method(
     class_name: &str,
     method_name: &str,
 ) -> Result<FlattenOutcome> {
-    if code.registers_size >= 255 {
+    if code.registers_size >= 254 {
         return Ok(FlattenOutcome::Skipped("registers_size near 255".into()));
     }
     let decoded = walk_instructions(&code.insns)?;
@@ -173,13 +173,15 @@ fn flatten_method(
         .as_mut()
         .ok_or_else(|| PassError::Message("missing code".into()))?;
     let original_registers = code.registers_size;
-    let Some((state, prologue)) = add_scratch_register(code, &parameters)? else {
+    let Some((state, prologue)) = add_scratch_registers(code, &parameters, 2)? else {
         return Ok(FlattenOutcome::Skipped("no scratch register".into()));
     };
+    let tmp = state + 1;
     let _ = is_static;
 
     let blocks = split_blocks(code)?;
-    match emit_flattened(code, &blocks, state, &prologue) {
+    let plan = FlattenPlan::derive(ctx.vault.master(), class_name, method_name, blocks.len());
+    match emit_flattened(code, &blocks, state, tmp, &prologue, &plan) {
         Ok(rewritten) => {
             code.insns = rewritten.insns;
             code.tries = rewritten.tries;
@@ -293,11 +295,72 @@ fn split_blocks(code: &CodeItem) -> Result<Vec<Block>> {
     Ok(blocks)
 }
 
+struct FlattenPlan {
+    state_ids: Vec<i32>,
+    emit_order: Vec<usize>,
+    xor_key: i32,
+    decoy_ids: Vec<i32>,
+}
+
+impl FlattenPlan {
+    fn derive(master: &[u8; 32], class_name: &str, method_name: &str, blocks: usize) -> Self {
+        let mut used = BTreeSet::new();
+        let mut state_ids = Vec::with_capacity(blocks);
+        for i in 0..blocks {
+            let mut salt = 0u32;
+            loop {
+                let label = format!("flatten-state|{class_name}|{method_name}|{i}|{salt}");
+                let digest = crate::seed::derive_key_bytes(master, label.as_bytes());
+                let id = i32::from_le_bytes(digest[..4].try_into().unwrap());
+                salt = salt.wrapping_add(1);
+                if used.insert(id) {
+                    state_ids.push(id);
+                    break;
+                }
+            }
+        }
+        let mut emit_order: Vec<usize> = (0..blocks).collect();
+        for i in (1..emit_order.len()).rev() {
+            let label = format!("flatten-order|{class_name}|{method_name}|{i}");
+            let digest = crate::seed::derive_key_bytes(master, label.as_bytes());
+            let j = (u32::from_le_bytes(digest[..4].try_into().unwrap()) as usize) % (i + 1);
+            emit_order.swap(i, j);
+        }
+        let xor_digest = crate::seed::derive_key_bytes(
+            master,
+            format!("flatten-xor|{class_name}|{method_name}").as_bytes(),
+        );
+        let xor_key = i32::from_le_bytes(xor_digest[..4].try_into().unwrap());
+        let mut decoy_ids = Vec::new();
+        for d in 0..2 {
+            let mut salt = 0u32;
+            loop {
+                let label = format!("flatten-decoy|{class_name}|{method_name}|{d}|{salt}");
+                let digest = crate::seed::derive_key_bytes(master, label.as_bytes());
+                let id = i32::from_le_bytes(digest[..4].try_into().unwrap());
+                salt = salt.wrapping_add(1);
+                if used.insert(id) {
+                    decoy_ids.push(id);
+                    break;
+                }
+            }
+        }
+        Self {
+            state_ids,
+            emit_order,
+            xor_key,
+            decoy_ids,
+        }
+    }
+}
+
 fn emit_flattened(
     code: &CodeItem,
     blocks: &[Block],
     state: u16,
+    tmp: u16,
     prologue: &[u16],
+    plan: &FlattenPlan,
 ) -> Result<FlattenedCode> {
     let mut pc_to_block = BTreeMap::new();
     for (i, block) in blocks.iter().enumerate() {
@@ -305,33 +368,53 @@ fn emit_flattened(
     }
     let mut out = Vec::new();
     out.extend_from_slice(prologue);
-    out.extend(encode_const(state, 0)?);
+    emit_encoded_state(&mut out, state, tmp, plan.state_ids[0], plan.xor_key)?;
     let dispatcher_pc = out.len();
     if state > 255 {
         return Err(PassError::Message(
             "flatten state register exceeds 8 bits".into(),
         ));
     }
-    out.push(0x002b | (state << 8));
+    // sparse-switch dispatcher: keys are the per-build 32-bit state ids.
+    out.push(0x002c | (state << 8));
     out.push(0);
     out.push(0);
     out.push(0x000e);
 
-    let mut block_pcs = Vec::new();
+    let mut block_pcs = vec![0i32; blocks.len()];
     let mut spans = Vec::new();
     let mut switches = Vec::new();
-    for block in blocks {
-        block_pcs.push(out.len() as i32);
+    for &block_i in &plan.emit_order {
+        block_pcs[block_i] = out.len() as i32;
         emit_block(
             &mut out,
             code,
-            block,
+            &blocks[block_i],
             &pc_to_block,
             state,
+            tmp,
             dispatcher_pc,
+            plan,
             &mut spans,
             &mut switches,
         )?;
+    }
+
+    let mut decoy_pcs = Vec::new();
+    for _ in &plan.decoy_ids {
+        decoy_pcs.push(out.len() as i32);
+        // Unreachable decoy: bounce back to the dispatcher with a nonsense state.
+        emit_encoded_state(&mut out, state, tmp, plan.decoy_ids[0], plan.xor_key)?;
+        let goto_pc = out.len();
+        let rel = dispatcher_pc as i32 - goto_pc as i32;
+        if (-32768..=32767).contains(&rel) {
+            out.push(0x0029);
+            out.push(rel as u16);
+        } else {
+            out.push(0x002a);
+            out.push((rel as u32 & 0xffff) as u16);
+            out.push(((rel as u32) >> 16) as u16);
+        }
     }
 
     if out.len() % 2 == 1 {
@@ -341,11 +424,25 @@ fn emit_flattened(
     let rel = payload_pc as i32 - dispatcher_pc as i32;
     out[dispatcher_pc + 1] = (rel as u32 & 0xffff) as u16;
     out[dispatcher_pc + 2] = ((rel as u32) >> 16) as u16;
-    out.push(PACKED_SWITCH_IDENT);
-    out.push(blocks.len() as u16);
-    out.push(0);
-    out.push(0);
-    for pc in &block_pcs {
+
+    let mut cases: Vec<(i32, i32)> = plan
+        .state_ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (*id, block_pcs[i]))
+        .collect();
+    for (id, pc) in plan.decoy_ids.iter().zip(decoy_pcs.iter()) {
+        cases.push((*id, *pc));
+    }
+    cases.sort_by_key(|(id, _)| *id);
+    out.push(SPARSE_SWITCH_IDENT);
+    out.push(cases.len() as u16);
+    for (id, _) in &cases {
+        let v = *id as u32;
+        out.push((v & 0xffff) as u16);
+        out.push((v >> 16) as u16);
+    }
+    for (_, pc) in &cases {
         let target_rel = *pc - dispatcher_pc as i32;
         out.push((target_rel as u32 & 0xffff) as u16);
         out.push(((target_rel as u32) >> 16) as u16);
@@ -383,7 +480,9 @@ fn emit_block(
     block: &Block,
     pc_to_block: &BTreeMap<u32, i32>,
     state: u16,
+    tmp: u16,
     dispatcher_pc: usize,
+    plan: &FlattenPlan,
     spans: &mut Vec<InsnSpan>,
     switches: &mut Vec<SwitchSite>,
 ) -> Result<()> {
@@ -396,7 +495,7 @@ fn emit_block(
             let next_state = *pc_to_block.get(&target).ok_or_else(|| {
                 PassError::Message(format!("flatten: goto target {target} is not a leader"))
             })?;
-            emit_dispatch(out, state, next_state, dispatcher_pc)?;
+            emit_dispatch(out, state, tmp, plan, next_state, dispatcher_pc)?;
             spans.push(InsnSpan {
                 old_pc: *pc,
                 new_start,
@@ -418,9 +517,9 @@ fn emit_block(
             out.push(0x0029);
             out.push(0);
             let taken_stub = out.len();
-            emit_dispatch(out, state, taken, dispatcher_pc)?;
+            emit_dispatch(out, state, tmp, plan, taken, dispatcher_pc)?;
             let fall_stub = out.len();
-            emit_dispatch(out, state, fallthrough, dispatcher_pc)?;
+            emit_dispatch(out, state, tmp, plan, fallthrough, dispatcher_pc)?;
             let taken_rel = taken_stub as i32 - if_pc as i32;
             let fall_rel = fall_stub as i32 - skip_pc as i32;
             if !(-32768..=32767).contains(&taken_rel) || !(-32768..=32767).contains(&fall_rel) {
@@ -445,7 +544,7 @@ fn emit_block(
             if i == last {
                 let next_pc = *pc + units.len() as u32;
                 if let Some(next_state) = pc_to_block.get(&next_pc) {
-                    emit_dispatch(out, state, *next_state, dispatcher_pc)?;
+                    emit_dispatch(out, state, tmp, plan, *next_state, dispatcher_pc)?;
                 }
             }
             spans.push(InsnSpan {
@@ -459,7 +558,7 @@ fn emit_block(
         if i == last && !is_terminator(*opcode) {
             let next_pc = *pc + units.len() as u32;
             if let Some(next_state) = pc_to_block.get(&next_pc) {
-                emit_dispatch(out, state, *next_state, dispatcher_pc)?;
+                emit_dispatch(out, state, tmp, plan, *next_state, dispatcher_pc)?;
             }
         }
         spans.push(InsnSpan {
@@ -518,8 +617,39 @@ fn emit_relocated_switch_payload(
     Ok(())
 }
 
-fn emit_dispatch(out: &mut Vec<u16>, state: u16, next: i32, dispatcher_pc: usize) -> Result<()> {
-    out.extend(encode_const(state, next)?);
+fn emit_encoded_state(
+    out: &mut Vec<u16>,
+    state: u16,
+    tmp: u16,
+    plain: i32,
+    xor_key: i32,
+) -> Result<()> {
+    out.extend(encode_const(tmp, xor_key)?);
+    out.extend(encode_const(state, plain ^ xor_key)?);
+    // xor-int vAA, vBB, vCC
+    if state > 255 || tmp > 255 {
+        return Err(PassError::Message(
+            "flatten xor registers exceed 8 bits".into(),
+        ));
+    }
+    out.push(0x0097 | (state << 8));
+    out.push(state | (tmp << 8));
+    Ok(())
+}
+
+fn emit_dispatch(
+    out: &mut Vec<u16>,
+    state: u16,
+    tmp: u16,
+    plan: &FlattenPlan,
+    next_block: i32,
+    dispatcher_pc: usize,
+) -> Result<()> {
+    let next = *plan
+        .state_ids
+        .get(next_block as usize)
+        .ok_or_else(|| PassError::Message("flatten: next block is missing a state id".into()))?;
+    emit_encoded_state(out, state, tmp, next, plan.xor_key)?;
     let goto_pc = out.len();
     let rel = dispatcher_pc as i32 - goto_pc as i32;
     if (-128..=127).contains(&rel) {
