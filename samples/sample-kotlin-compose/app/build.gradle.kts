@@ -73,6 +73,12 @@ takya {
                 minLength.set(4)
                 seed.set("74616b79612d73616d706c65")
             }
+            staticStringEncryption {
+                enabled.set(true)
+            }
+            controlFlowFlattening {
+                enabled.set(true)
+            }
             resourceObfuscation {
                 enabled.set(true)
                 whitelist.add("mipmap/ic_launcher*")

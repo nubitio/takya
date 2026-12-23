@@ -18,6 +18,11 @@ markers=(
     "surrogate=8:55357"
     "switch=picked-second"
     "lambda=lambda-literal(in)"
+    "flatten-catch=caught-div0"
+    "flatten-catch-ok=ok-42"
+    "flatten-packed=packed-two"
+    "flatten-sparse=sparse-forty-two"
+    "static=static-final-secret-takya"
     "identifier=true"
     "recomposed-0-times"
 )
