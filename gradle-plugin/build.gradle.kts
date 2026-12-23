@@ -57,7 +57,7 @@ val functionalTest by tasks.registering(Test::class) {
         .orElse(
             layout.projectDirectory.file("../target/debug/takya").asFile.absolutePath,
         )
-    systemProperty("takya.cli.binary", cliBinary.get())
+    systemProperty("takya.cli.binary", file(cliBinary.get()).absolutePath)
     systemProperty(
         "takya.fixture.dex",
         layout.projectDirectory.file("src/functionalTest/resources/fixtures/classes.dex").asFile.absolutePath,

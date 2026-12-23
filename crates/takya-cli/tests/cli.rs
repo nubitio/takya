@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use takya_dex::build_stage1_dex;
+use takya_res::{build_fixture_aab, build_fixture_apk};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -287,6 +288,113 @@ fn inspect_and_protect_apk_still_rewrites_root_dex() {
     assert!(protect.status.success(), "{protect:?}");
     assert_eq!(zip_entry(&output, "AndroidManifest.xml"), b"apk-manifest");
     assert_ne!(zip_entry(&output, "classes.dex"), dex);
+}
+
+#[test]
+fn protect_obfuscates_apk_and_aab_resources_and_honors_dry_run() {
+    let apk = temp_path("res-in.apk");
+    let apk_out = temp_path("res-out.apk");
+    let apk_dry = temp_path("res-dry.apk");
+    let report = temp_path("res-apk-report.json");
+    fs::write(&apk, build_fixture_apk(false).unwrap()).unwrap();
+
+    let config = temp_path("res-config.json");
+    fs::write(
+        &config,
+        r#"{
+          "schema": "takya-config/v1",
+          "stringEncryption": { "enabled": false },
+          "resourceObfuscation": {
+            "enabled": true,
+            "whitelist": ["mipmap/ic_launcher*", "string/app_name"],
+            "dryRun": true
+          }
+        }"#,
+    )
+    .unwrap();
+    let dry = run(&[
+        "protect",
+        "--input",
+        apk.to_str().unwrap(),
+        "--output",
+        apk_dry.to_str().unwrap(),
+        "--config",
+        config.to_str().unwrap(),
+        "--report",
+        report.to_str().unwrap(),
+    ]);
+    assert!(dry.status.success(), "{dry:?}");
+    assert_eq!(fs::read(&apk).unwrap(), fs::read(&apk_dry).unwrap());
+    let dry_report: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(dry_report["resources"]["dry_run"], true);
+    assert!(
+        dry_report["resources"]["entries_obfuscated"]
+            .as_u64()
+            .unwrap()
+            >= 1
+    );
+
+    fs::write(
+        &config,
+        r#"{
+          "schema": "takya-config/v1",
+          "stringEncryption": { "enabled": false },
+          "resourceObfuscation": {
+            "enabled": true,
+            "whitelist": ["mipmap/ic_launcher*", "string/app_name"],
+            "dryRun": false
+          }
+        }"#,
+    )
+    .unwrap();
+    let protect = run(&[
+        "protect",
+        "--input",
+        apk.to_str().unwrap(),
+        "--output",
+        apk_out.to_str().unwrap(),
+        "--config",
+        config.to_str().unwrap(),
+        "--seed",
+        "74616b79612d726573",
+        "--report",
+        report.to_str().unwrap(),
+    ]);
+    assert!(protect.status.success(), "{protect:?}");
+    let apk_bytes = fs::read(&apk_out).unwrap();
+    let zip = zip::ZipArchive::new(std::io::Cursor::new(apk_bytes)).unwrap();
+    let names: Vec<_> = zip.file_names().map(|n| n.to_string()).collect();
+    assert!(names.iter().any(|n| n == "res/mipmap/ic_launcher.png"));
+    assert!(!names.iter().any(|n| n == "res/drawable/secret_badge.xml"));
+
+    let aab = temp_path("res-in.aab");
+    let aab_out = temp_path("res-out.aab");
+    fs::write(&aab, build_fixture_aab(false).unwrap()).unwrap();
+    let protect_aab = run(&[
+        "protect",
+        "--input",
+        aab.to_str().unwrap(),
+        "--output",
+        aab_out.to_str().unwrap(),
+        "--config",
+        config.to_str().unwrap(),
+        "--seed",
+        "74616b79612d726573",
+    ]);
+    assert!(protect_aab.status.success(), "{protect_aab:?}");
+    let aab_zip = zip::ZipArchive::new(std::fs::File::open(&aab_out).unwrap()).unwrap();
+    let aab_names: Vec<_> = aab_zip.file_names().map(|n| n.to_string()).collect();
+    assert!(
+        aab_names
+            .iter()
+            .any(|n| n == "base/res/mipmap/ic_launcher.png")
+    );
+    assert!(
+        !aab_names
+            .iter()
+            .any(|n| n == "base/res/drawable/secret_badge.xml")
+    );
 }
 
 #[test]

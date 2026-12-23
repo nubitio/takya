@@ -4,6 +4,7 @@ members = [
     "crates/takya-dex",
     "crates/takya-mapping",
     "crates/takya-passes",
+    "crates/takya-res",
     "crates/takya-cli",
 ]
 
@@ -19,6 +20,7 @@ authors = ["Nubitlabs"]
 takya-dex = { path = "crates/takya-dex" }
 takya-mapping = { path = "crates/takya-mapping" }
 takya-passes = { path = "crates/takya-passes" }
+takya-res = { path = "crates/takya-res" }
 thiserror = "2"
 sha1 = "0.10"
 sha2 = "0.10"
@@ -28,3 +30,4 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 getrandom = "0.2"
 hex = "0.4"
+prost = "0.13"

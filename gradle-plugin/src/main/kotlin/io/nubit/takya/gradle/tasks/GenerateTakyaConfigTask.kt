@@ -40,6 +40,9 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     abstract val resourceWhitelist: ListProperty<String>
 
     @get:Input
+    abstract val resourceDryRun: Property<Boolean>
+
+    @get:Input
     abstract val integrityEnabled: Property<Boolean>
 
     @get:Input
@@ -63,6 +66,7 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 seed = seed.orNull,
                 resourceObfuscationEnabled = resourceObfuscationEnabled.get(),
                 resourceWhitelist = resourceWhitelist.get(),
+                resourceDryRun = resourceDryRun.get(),
                 integrityEnabled = integrityEnabled.get(),
                 expectedCertSha256 = expectedCertSha256.orNull,
             )

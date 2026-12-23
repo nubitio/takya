@@ -49,7 +49,7 @@ pub struct StringEncryptionConfig {
     pub seed: Option<String>,
 }
 
-/// Resource-obfuscation settings reserved for Stage 4.
+/// Resource-obfuscation settings (Stage 4).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ResourceObfuscationConfig {
@@ -57,6 +57,8 @@ pub struct ResourceObfuscationConfig {
     pub enabled: bool,
     #[serde(default)]
     pub whitelist: Vec<String>,
+    #[serde(default)]
+    pub dry_run: bool,
 }
 
 /// Runtime-integrity settings reserved for Stage 5.
@@ -128,6 +130,9 @@ pub struct ProtectOverrides {
     pub min_length: Option<usize>,
     pub seed: Option<String>,
     pub report: Option<PathBuf>,
+    pub obfuscate_resources: bool,
+    pub resource_whitelist: Vec<String>,
+    pub resource_dry_run: bool,
 }
 
 /// Effective protect settings after merging config and CLI flags.
@@ -165,6 +170,16 @@ pub fn resolve_protect(
     if let Some(seed) = overrides.seed {
         base.string_encryption.seed = Some(seed);
     }
+    if overrides.obfuscate_resources {
+        base.resource_obfuscation.enabled = true;
+    }
+    if !overrides.resource_whitelist.is_empty() {
+        base.resource_obfuscation.whitelist = overrides.resource_whitelist;
+    }
+    if overrides.resource_dry_run {
+        base.resource_obfuscation.dry_run = true;
+        base.resource_obfuscation.enabled = true;
+    }
     ResolvedProtect {
         mapping: base.mapping,
         report: base.report,
@@ -190,7 +205,7 @@ mod tests {
                 "minLength": 4,
                 "seed": "74616b7961"
             },
-            "resourceObfuscation": { "enabled": false, "whitelist": ["drawable/ic_launcher*"] },
+            "resourceObfuscation": { "enabled": false, "whitelist": ["drawable/ic_launcher*"], "dryRun": false },
             "integrity": { "enabled": false }
         }"#;
         let config: TakyaConfig = serde_json::from_str(json).unwrap();

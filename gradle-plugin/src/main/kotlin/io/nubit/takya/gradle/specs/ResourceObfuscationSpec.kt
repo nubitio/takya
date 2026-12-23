@@ -12,4 +12,7 @@ abstract class ResourceObfuscationSpec @Inject constructor(objects: ObjectFactor
 
     @get:Input
     val whitelist: ListProperty<String> = objects.listProperty(String::class.java).convention(emptyList())
+
+    @get:Input
+    val dryRun: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
 }

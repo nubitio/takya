@@ -10,8 +10,9 @@ use clap::{Parser, Subcommand};
 use takya_dex::{
     DexError, DexVersion, detect_version, inspect_dex, parse_dex, roundtrip, verify_dex,
 };
-use takya_mapping::{TakyaReport, generate_keep_rules, parse_mapping, write_report};
+use takya_mapping::{ResourceStats, TakyaReport, generate_keep_rules, parse_mapping, write_report};
 use takya_passes::{PassConfig, parse_seed_hex, protect_dex};
+use takya_res::{ResourceOptions, inspect_resources_bytes, protect_resources_file};
 
 use crate::archive::{
     ArchiveKind, archive_kind, list_dex_entries, read_zip_entry, rewrite_archive,
@@ -59,6 +60,15 @@ enum Commands {
         seed: Option<String>,
         #[arg(long)]
         report: Option<PathBuf>,
+        /// Enable Stage 4 resource obfuscation for APK/AAB inputs
+        #[arg(long)]
+        obfuscate_resources: bool,
+        /// Extra resource whitelist glob (`drawable/ic_launcher*`, `raw/*`, …)
+        #[arg(long = "resource-whitelist")]
+        resource_whitelist: Vec<String>,
+        /// Plan resource obfuscation without rewriting names or paths
+        #[arg(long)]
+        resource_dry_run: bool,
     },
     /// Print the ProGuard/R8 `-keep` rules required by the Takya runtime
     KeepRules {
@@ -104,6 +114,9 @@ fn run(cli: Cli) -> CliResult<()> {
             min_length,
             seed,
             report,
+            obfuscate_resources,
+            resource_whitelist,
+            resource_dry_run,
         } => protect_path(
             &input,
             &output,
@@ -115,6 +128,9 @@ fn run(cli: Cli) -> CliResult<()> {
                 min_length,
                 seed,
                 report,
+                obfuscate_resources,
+                resource_whitelist,
+                resource_dry_run,
             },
         ),
         Commands::KeepRules { output } => keep_rules(output.as_deref()),
@@ -144,6 +160,20 @@ fn inspect_archive(path: &Path, kind: ArchiveKind) -> CliResult<()> {
     for name in names {
         let bytes = read_zip_entry(path, &name)?;
         inspect_dex_bytes(name, &bytes)?;
+    }
+    if let Ok(archive) = fs::read(path)
+        && let Ok(entries) = inspect_resources_bytes(&archive)
+    {
+        println!("resources: {}", entries.len());
+        for entry in entries.iter().take(20) {
+            println!(
+                "  resource: {}/{} id=0x{:08x} paths={}",
+                entry.type_name,
+                entry.name,
+                entry.resource_id,
+                entry.paths.join(",")
+            );
+        }
     }
     Ok(())
 }
@@ -189,11 +219,32 @@ fn inspect_dex_bytes(label: String, bytes: &[u8]) -> CliResult<()> {
 }
 
 fn verify_path(path: &Path) -> CliResult<()> {
+    if let Some(kind) = archive_kind(path) {
+        let names = list_dex_entries(path, kind)?;
+        for name in names {
+            let bytes = read_zip_entry(path, &name)?;
+            verify_dex_bytes(&name, &bytes)?;
+        }
+        if let Ok(archive) = fs::read(path) {
+            match inspect_resources_bytes(&archive) {
+                Ok(entries) => println!("resources: {} entries readable", entries.len()),
+                Err(err) => println!("resources: not inspected ({err})"),
+            }
+        }
+        println!("OK {}", path.display());
+        return Ok(());
+    }
     let bytes =
         fs::read(path).map_err(|e| CliError::io(format!("reading {}: {e}", path.display())))?;
-    match verify_dex(&bytes) {
+    verify_dex_bytes(&path.display().to_string(), &bytes)?;
+    println!("OK {}", path.display());
+    Ok(())
+}
+
+fn verify_dex_bytes(label: &str, bytes: &[u8]) -> CliResult<()> {
+    match verify_dex(bytes) {
         Ok(report) => {
-            println!("OK {}", path.display());
+            println!("dex: {label}");
             println!("dex_version: {}", report.version.as_str());
             println!("file_size: {}", report.file_size);
             println!(
@@ -210,7 +261,7 @@ fn verify_path(path: &Path) -> CliResult<()> {
         Err(DexError::Dex041Detected) => Err(CliError::protect(
             "DEX 041 detected; verification of container DEX is not supported in stage 1",
         )),
-        Err(err) => Err(CliError::protect(format!("VERIFY FAILED: {err}"))),
+        Err(err) => Err(CliError::protect(format!("VERIFY FAILED ({label}): {err}"))),
     }
 }
 
@@ -287,57 +338,88 @@ fn protect_path(
     }
     note_future_passes(&resolved, &mut report);
 
-    if !resolved.string_encryption.enabled {
+    let archive = archive_kind(input);
+    if !resolved.string_encryption.enabled && !resolved.resource_obfuscation.enabled {
         copy_unmodified(input, output)?;
-        report
-            .notes
-            .push("stringEncryption.enabled=false; artifact copied without DEX rewriting.".into());
-        eprintln!("note: string encryption disabled; copied input to output unchanged");
-    } else if let Some(kind) = archive_kind(input) {
-        protect_archive(
-            input,
-            output,
-            kind,
-            mapping.as_ref(),
-            &pass_config,
-            &mut report,
-        )?;
-        match kind {
-            ArchiveKind::Apk => {
-                report.notes.push(
-                    "APK modified: run zipalign and apksigner before installing or distributing."
-                        .into(),
-                );
-                eprintln!(
-                    "warning: modified APK requires zipalign + apksigner before install/distribution"
-                );
-            }
-            ArchiveKind::Aab => {
-                report.notes.push(
-                    "AAB modified: re-sign with jarsigner before uploading to Play Console.".into(),
-                );
-                eprintln!("warning: modified AAB requires jarsigner before upload/distribution");
+        report.notes.push(
+            "stringEncryption.enabled=false and resourceObfuscation.enabled=false; artifact copied."
+                .into(),
+        );
+        eprintln!("note: protection passes disabled; copied input to output unchanged");
+    } else if let Some(kind) = archive {
+        if resolved.string_encryption.enabled {
+            protect_archive(
+                input,
+                output,
+                kind,
+                mapping.as_ref(),
+                &pass_config,
+                &mut report,
+            )?;
+        } else {
+            copy_unmodified(input, output)?;
+            report.notes.push(
+                "stringEncryption.enabled=false; DEX entries copied without rewriting.".into(),
+            );
+        }
+        if resolved.resource_obfuscation.enabled {
+            apply_resource_obfuscation(output, &resolved, &mut report)?;
+        }
+        if resolved.string_encryption.enabled
+            || (resolved.resource_obfuscation.enabled && !resolved.resource_obfuscation.dry_run)
+        {
+            match kind {
+                ArchiveKind::Apk => {
+                    report.notes.push(
+                        "APK modified: run zipalign and apksigner before installing or distributing."
+                            .into(),
+                    );
+                    eprintln!(
+                        "warning: modified APK requires zipalign + apksigner before install/distribution"
+                    );
+                }
+                ArchiveKind::Aab => {
+                    report.notes.push(
+                        "AAB modified: re-sign with jarsigner before uploading to Play Console."
+                            .into(),
+                    );
+                    eprintln!(
+                        "warning: modified AAB requires jarsigner before upload/distribution"
+                    );
+                }
             }
         }
     } else {
-        let bytes = fs::read(input)
-            .map_err(|e| CliError::io(format!("reading {}: {e}", input.display())))?;
-        let protected = protect_dex(
-            &bytes,
-            &input.display().to_string(),
-            mapping.as_ref(),
-            &pass_config,
-            &mut report,
-        )
-        .map_err(|e| CliError::protect(format!("protect failed: {e}")))?;
-        if let Some(parent) = output.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)
-                .map_err(|e| CliError::io(format!("creating {}: {e}", parent.display())))?;
+        if resolved.resource_obfuscation.enabled {
+            report.warn(
+                "resource_obfuscation",
+                "resource obfuscation requires an APK or AAB; skipped for raw DEX input",
+                None,
+                None,
+            );
         }
-        fs::write(output, protected)
-            .map_err(|e| CliError::io(format!("writing {}: {e}", output.display())))?;
+        if !resolved.string_encryption.enabled {
+            copy_unmodified(input, output)?;
+        } else {
+            let bytes = fs::read(input)
+                .map_err(|e| CliError::io(format!("reading {}: {e}", input.display())))?;
+            let protected = protect_dex(
+                &bytes,
+                &input.display().to_string(),
+                mapping.as_ref(),
+                &pass_config,
+                &mut report,
+            )
+            .map_err(|e| CliError::protect(format!("protect failed: {e}")))?;
+            if let Some(parent) = output.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                fs::create_dir_all(parent)
+                    .map_err(|e| CliError::io(format!("creating {}: {e}", parent.display())))?;
+            }
+            fs::write(output, protected)
+                .map_err(|e| CliError::io(format!("writing {}: {e}", output.display())))?;
+        }
     }
     if let Some(path) = resolved.report.as_deref() {
         if let Some(parent) = path.parent()
@@ -349,23 +431,67 @@ fn protect_path(
         write_report(path, &report).map_err(|e| CliError::io(format!("{e}")))?;
     }
     println!(
-        "OK protected {} -> {} (encrypted {}, excluded {})",
+        "OK protected {} -> {} (encrypted {}, excluded {}, resources obfuscated {})",
         input.display(),
         output.display(),
         report.strings_encrypted,
-        report.strings_excluded
+        report.strings_excluded,
+        report.resources.entries_obfuscated
     );
     Ok(())
 }
 
-fn note_future_passes(resolved: &ResolvedProtect, report: &mut TakyaReport) {
-    if resolved.resource_obfuscation.enabled {
-        let message =
-            "resourceObfuscation.enabled=true is recorded for Stage 4 and is not applied yet";
-        report.warn("resource_obfuscation", message, None, None);
-        report.notes.push(message.into());
-        eprintln!("warning: {message}");
+fn apply_resource_obfuscation(
+    artifact: &Path,
+    resolved: &ResolvedProtect,
+    report: &mut TakyaReport,
+) -> CliResult<()> {
+    let seed = if let Some(seed) = resolved.string_encryption.seed.as_deref() {
+        parse_seed_hex(seed).map_err(|e| CliError::config(format!("{e}")))?
+    } else {
+        b"takya-res".to_vec()
+    };
+    let options = ResourceOptions {
+        seed,
+        whitelist: resolved.resource_obfuscation.whitelist.clone(),
+        dry_run: resolved.resource_obfuscation.dry_run,
+    };
+    let tmp = artifact.with_extension("takya-res.tmp");
+    let resource_report = protect_resources_file(artifact, &tmp, &options)
+        .map_err(|e| CliError::protect(format!("resource obfuscation failed: {e}")))?;
+    if !options.dry_run {
+        fs::rename(&tmp, artifact).map_err(|e| {
+            CliError::io(format!(
+                "replacing {} with obfuscated resources: {e}",
+                artifact.display()
+            ))
+        })?;
+    } else if tmp.exists() {
+        let _ = fs::remove_file(&tmp);
     }
+    report.stage = "4-resource-obfuscation".into();
+    report.resources = ResourceStats {
+        format: resource_report.format,
+        dry_run: resource_report.dry_run,
+        analyzed: resource_report.analyzed,
+        entries_obfuscated: resource_report.entries_obfuscated,
+        paths_renamed: resource_report.paths_renamed,
+        excluded: resource_report.excluded,
+        excluded_by_reason: resource_report.excluded_by_reason,
+        warnings: resource_report.warnings.clone(),
+    };
+    for warning in resource_report.warnings {
+        report.warn("resource_obfuscation", warning, None, None);
+    }
+    if options.dry_run {
+        report.notes.push(
+            "resourceObfuscation.dryRun=true; resource names and paths were not rewritten.".into(),
+        );
+    }
+    Ok(())
+}
+
+fn note_future_passes(resolved: &ResolvedProtect, report: &mut TakyaReport) {
     if resolved.integrity.enabled {
         let message = "integrity.enabled=true is recorded for Stage 5 and is not applied yet";
         report.warn("integrity", message, None, None);
