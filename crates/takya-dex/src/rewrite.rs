@@ -636,6 +636,44 @@ pub fn add_scratch_register(
     Ok(Some((scratch, prologue)))
 }
 
+/// Allocate `count` scratch registers in one prologue so parameters move once.
+pub fn add_scratch_registers(
+    code: &mut CodeItem,
+    parameters: &str,
+    count: u16,
+) -> Result<Option<(u16, Vec<u16>)>> {
+    if count == 0 {
+        return Ok(Some((code.registers_size, Vec::new())));
+    }
+    let first = code.registers_size;
+    if first.saturating_add(count - 1) > 255 {
+        return Ok(None);
+    }
+    let width: u16 = parameters
+        .chars()
+        .map(|kind| if matches!(kind, 'J' | 'D') { 2 } else { 1 })
+        .sum();
+    if width != code.ins_size || width > code.registers_size {
+        return Err(DexError::Mutation(format!(
+            "parameters {parameters:?} take {width} registers but ins_size is {}",
+            code.ins_size
+        )));
+    }
+    let mut prologue = Vec::new();
+    let mut register = code.registers_size - code.ins_size;
+    for kind in parameters.chars() {
+        let (opcode, size) = match kind {
+            'L' => (0x08, 1),
+            'J' | 'D' => (0x05, 2),
+            _ => (0x02, 1),
+        };
+        prologue.extend([opcode | (register << 8), register + count]);
+        register += size;
+    }
+    code.registers_size += count;
+    Ok(Some((first, prologue)))
+}
+
 /// Encode a constant integer load into `dest`.
 pub fn encode_const(dest: u16, value: i32) -> Result<Vec<u16>> {
     if dest > 255 {
@@ -666,6 +704,22 @@ pub fn encode_invoke_static(method_idx: u16, arg: u16) -> Result<Vec<u16>> {
     } else {
         Err(DexError::Mutation(format!(
             "invoke argument register v{arg} exceeds 8-bit encoding"
+        )))
+    }
+}
+
+/// Encode `invoke-static` of two register arguments.
+///
+/// Format 35c needs both registers in `v0`–`v15`. Otherwise the arguments must
+/// sit in consecutive registers so `invoke-static/range` can address them.
+pub fn encode_invoke_static_2(method_idx: u16, arg0: u16, arg1: u16) -> Result<Vec<u16>> {
+    if arg0 <= 15 && arg1 <= 15 {
+        Ok(vec![0x2071, method_idx, arg0 | (arg1 << 4)])
+    } else if arg0 <= 255 && arg1 == arg0 + 1 {
+        Ok(vec![0x0277, method_idx, arg0])
+    } else {
+        Err(DexError::Mutation(format!(
+            "invoke-static/2 needs v0-v15 or consecutive registers, got v{arg0}, v{arg1}"
         )))
     }
 }

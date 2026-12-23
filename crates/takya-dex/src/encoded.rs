@@ -797,6 +797,10 @@ pub fn remap_annotations_directory(
             }
         }
     }
+    // DEX requires these lists to stay sorted by id after canonicalization.
+    dir.fields.sort_by_key(|field| field.field_idx);
+    dir.methods.sort_by_key(|method| method.method_idx);
+    dir.parameters.sort_by_key(|param| param.method_idx);
     Ok(())
 }
 
