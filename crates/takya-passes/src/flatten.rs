@@ -178,8 +178,23 @@ fn flatten_method(
     };
     let _ = is_static;
 
+    let returns_void = method_returns_void(ctx, class_i, direct, method_i);
+    let data = ctx.dex.classes[class_i]
+        .class_data
+        .as_mut()
+        .ok_or_else(|| PassError::Message("missing class_data".into()))?;
+    let method = if direct {
+        &mut data.direct_methods[method_i]
+    } else {
+        &mut data.virtual_methods[method_i]
+    };
+    let code = method
+        .code
+        .as_mut()
+        .ok_or_else(|| PassError::Message("missing code".into()))?;
+
     let blocks = split_blocks(code)?;
-    match emit_flattened(code, &blocks, state, &prologue) {
+    match emit_flattened(code, &blocks, state, &prologue, returns_void) {
         Ok(rewritten) => {
             code.insns = rewritten.insns;
             code.tries = rewritten.tries;
@@ -298,6 +313,7 @@ fn emit_flattened(
     blocks: &[Block],
     state: u16,
     prologue: &[u16],
+    returns_void: bool,
 ) -> Result<FlattenedCode> {
     let mut pc_to_block = BTreeMap::new();
     for (i, block) in blocks.iter().enumerate() {
@@ -315,7 +331,16 @@ fn emit_flattened(
     out.push(0x002b | (state << 8));
     out.push(0);
     out.push(0);
-    out.push(0x000e);
+    // Fall-through of the dispatcher switch. It is unreachable (state always
+    // selects a case), but ART still type-checks it: `return-void` is only
+    // legal in a void method. In a value-returning method, loop back to the
+    // dispatcher instead (goto -3), which carries no return-type obligation
+    // and is the same one code unit, so the layout math is unchanged.
+    if returns_void {
+        out.push(0x000e); // return-void
+    } else {
+        out.push(0x28 | ((0xffu16 - 2) << 8)); // goto -3 -> dispatcher packed-switch
+    }
 
     let mut block_pcs = Vec::new();
     let mut spans = Vec::new();
@@ -797,6 +822,35 @@ fn parameter_shorty(
         data.virtual_methods.get(method_i)?
     };
     parameter_shorty_of(ctx.dex, method)
+}
+
+/// `true` when the method's prototype returns `void` (shorty starts with `V`).
+/// Unknown prototypes are treated as non-void: the safe default is a dispatcher
+/// fall-through that carries no return-type obligation.
+fn method_returns_void(
+    ctx: &PassContext<'_>,
+    class_i: usize,
+    direct: bool,
+    method_i: usize,
+) -> bool {
+    let Some(data) = ctx.dex.classes[class_i].class_data.as_ref() else {
+        return false;
+    };
+    let method = if direct {
+        data.direct_methods.get(method_i)
+    } else {
+        data.virtual_methods.get(method_i)
+    };
+    let Some(method) = method else {
+        return false;
+    };
+    ctx.dex
+        .methods
+        .get(method.method_idx as usize)
+        .and_then(|id| ctx.dex.protos.get(id.proto_idx as usize))
+        .and_then(|proto| ctx.dex.string_lossy(proto.shorty_idx))
+        .map(|shorty| shorty.starts_with('V'))
+        .unwrap_or(false)
 }
 
 fn parameter_shorty_of(dex: &takya_dex::DexFile, method: &EncodedMethod) -> Option<String> {
