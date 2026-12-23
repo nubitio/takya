@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.nubit.takya"
-version = "0.1.0"
+version = System.getenv("TAKYA_VERSION")?.removePrefix("v") ?: "0.1.0"
 
 // AGP 8.x runs on JDK 17, so the plugin must load there even when it is built with a newer JDK.
 tasks.withType<JavaCompile>().configureEach {
@@ -33,6 +33,22 @@ publishing {
         maven {
             name = "dist"
             url = uri(layout.buildDirectory.dir("dist-repository"))
+        }
+        // Interim registry while the Gradle Plugin Portal is not set up. Consumers add
+        // this repo in settings.gradle `pluginManagement`; the java-gradle-plugin +
+        // maven-publish combo generates the plugin-marker artifact so the `plugins {}`
+        // DSL resolves io.nubit.takya. GitHub Packages requires a token (read:packages)
+        // even for public packages, so this serves the internal pilots, not public OSS
+        // consumers. See docs/production-guide.md.
+        maven {
+            name = "GitHubPackages"
+            url = uri("https://maven.pkg.github.com/nubitio/takya")
+            credentials {
+                username = System.getenv("GITHUB_ACTOR")
+                    ?: providers.gradleProperty("gpr.user").orNull.orEmpty()
+                password = System.getenv("GITHUB_TOKEN")
+                    ?: providers.gradleProperty("gpr.key").orNull.orEmpty()
+            }
         }
     }
 }

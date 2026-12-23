@@ -98,6 +98,9 @@ jobs:
   android:
     name: runtime AAR and .so
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -123,6 +126,13 @@ jobs:
         env:
           TAKYA_VERSION: ${{ env.VERSION }}
         run: ./gradlew :assembleRelease :publishReleasePublicationToDistRepository
+      - name: Publish the AAR to GitHub Packages (interim registry)
+        working-directory: runtime/takya-runtime-android
+        env:
+          TAKYA_VERSION: ${{ env.VERSION }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :publishReleasePublicationToGitHubPackagesRepository
       - name: Collect artifacts
         run: |
           set -euo pipefail
@@ -143,6 +153,9 @@ jobs:
   gradle-plugin:
     name: gradle plugin
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -153,7 +166,16 @@ jobs:
           java-version: 17
       - name: Build and stage the plugin
         working-directory: gradle-plugin
+        env:
+          TAKYA_VERSION: ${{ env.VERSION }}
         run: ./gradlew publishAllPublicationsToDistRepository
+      - name: Publish the plugin to GitHub Packages (interim registry)
+        working-directory: gradle-plugin
+        env:
+          TAKYA_VERSION: ${{ env.VERSION }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew publishAllPublicationsToGitHubPackagesRepository
       - name: Collect the Maven layout
         run: |
           set -euo pipefail
