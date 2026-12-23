@@ -34,3 +34,13 @@ Muchos ofuscadores prometen protección "inquebrantable" o mezclan heurísticas 
 - **Positivas:** Cero caja negra; el desarrollador sabe exactamente qué chequeos corren, en qué APIs y cómo probarlos en CI. El runtime nativo JNI forma parte del primer MVP y no se aplaza.
 - **Alcance de implementación:** las Etapas 0 y 1 entregan fundaciones y el motor DEX (`takya inspect` ya identifica métodos `native` / JNI). `takya-runtime-jni` se implementa dentro del primer MVP, en la etapa de integridad, no después del MVP.
 - **Limitaciones:** Con **Google Play App Signing**, el certificado final que firma los APKs entregados al usuario es la *App Signing Key* de Google (no la *Upload Key* local). Takya debe aceptar la huella SHA-256 de la *App Signing Key* por configuración, nunca asumir que el keystore local de CI es el definitivo en Play Store.
+
+## Enmienda (2026-12-23): la configuración se fija en el DEX
+
+La política, los chequeos y el certificado esperado se leían de `assets/takya-integrity.json`, así que bastaba con reescribir ese archivo para que una app modificada y re-firmada pasara. Ahora `takya protect` los escribe en `TakyaIntegrityPin.CONFIG`, dentro del DEX, antes de calcular los hashes. Del JSON solo se toman los hashes DEX.
+
+- `takya protect --integrity` falla si la app no incluye `TakyaIntegrityPin`: el CLI y `takya-runtime-android` deben ser de la misma versión.
+- Las comparaciones de hashes se hacen en Java, no en `libtakya_runtime_jni.so`, que es un archivo reemplazable.
+- Con `checkSignature=false` los hashes DEX se pueden regenerar: no hay protección contra *repackaging*.
+
+**Lo que sigue sin cubrir.** El formato del pin es público: quien conozca Takya puede reescribirlo en el DEX (incluso volviendo a ejecutar `takya protect` con su certificado). El cambio obliga a modificar código en vez de un JSON, no impide el ataque. Las librerías nativas no entran en los hashes y se pueden reemplazar, y un atacante puede interceptar `PackageManager`. Para eso hace falta verificación en servidor (Play Integrity).

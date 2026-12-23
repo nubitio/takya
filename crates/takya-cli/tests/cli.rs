@@ -4,6 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use takya_dex::build_stage1_dex;
+use takya_dex::build_stage1_ir;
+use takya_dex::write_dex;
+use takya_passes::{PinConfig, install_pin};
 use takya_res::{build_fixture_aab, build_fixture_apk};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
@@ -414,7 +417,9 @@ fn keep_rules_command_emits_runtime_keeps() {
 
 #[test]
 fn protect_embeds_integrity_manifest_and_detects_tamper() {
-    let dex = build_stage1_dex().unwrap();
+    let mut ir = build_stage1_ir();
+    install_pin(&mut ir, &PinConfig::default()).unwrap();
+    let dex = write_dex(&ir).unwrap();
     let input = temp_path("integrity-in.apk");
     let output = temp_path("integrity-out.apk");
     let report = temp_path("integrity-report.json");

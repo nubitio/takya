@@ -1,11 +1,21 @@
 use std::io::{Cursor, Write};
 
+use takya_dex::write_dex;
+use takya_dex::{build_stage1_dex, build_stage1_ir};
 use takya_integrity::{
     ArchiveKind, IntegrityChecks, IntegrityOptions, IntegrityPolicy, normalize_cert_sha256,
     protect_integrity_bytes, sha256_hex, verify_archive_bytes, verify_split_apks,
 };
+use takya_passes::{PinConfig, install_pin};
 use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
+
+/// A real DEX carrying the runtime pin class, as an app with the Takya runtime does.
+fn app_dex() -> Vec<u8> {
+    let mut dex = build_stage1_ir();
+    install_pin(&mut dex, &PinConfig::default()).unwrap();
+    write_dex(&dex).unwrap()
+}
 
 fn zip_apk(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut cursor = Cursor::new(Vec::new());
@@ -45,8 +55,8 @@ fn options() -> IntegrityOptions {
 fn embeds_manifest_and_detects_dex_tamper() {
     let apk = zip_apk(&[
         ("AndroidManifest.xml", b"manifest"),
-        ("classes.dex", b"dex-one"),
-        ("classes2.dex", b"dex-two"),
+        ("classes.dex", &app_dex()),
+        ("classes2.dex", &build_stage1_dex().unwrap()),
     ]);
     let (protected, report) = protect_integrity_bytes(&apk, ArchiveKind::Apk, &options()).unwrap();
     assert_eq!(report.dex_count, 2);
@@ -57,7 +67,7 @@ fn embeds_manifest_and_detects_dex_tamper() {
     let manifest = zip_entry(&protected, "assets/takya-integrity.json");
     let text = String::from_utf8(manifest).unwrap();
     assert!(text.contains("takya-integrity/v1"));
-    assert!(text.contains(&sha256_hex(b"dex-one")));
+    assert!(text.contains(&sha256_hex(&zip_entry(&protected, "classes.dex"))));
 
     let ok = verify_archive_bytes(&protected, ArchiveKind::Apk, None).unwrap();
     assert!(ok.manifest_present);
@@ -92,8 +102,8 @@ fn embeds_manifest_and_detects_dex_tamper() {
 fn aab_manifest_lives_under_base_assets() {
     let aab = zip_apk(&[
         ("BundleConfig.pb", b"cfg"),
-        ("base/dex/classes.dex", b"base-dex"),
-        ("feature/dex/classes.dex", b"feat-dex"),
+        ("base/dex/classes.dex", &app_dex()),
+        ("feature/dex/classes.dex", &build_stage1_dex().unwrap()),
     ]);
     let (protected, report) = protect_integrity_bytes(&aab, ArchiveKind::Aab, &options()).unwrap();
     assert_eq!(report.manifest_path, "base/assets/takya-integrity.json");
@@ -133,20 +143,57 @@ fn colon_fingerprint_normalizes() {
 #[test]
 fn split_apks_contribute_feature_dex_hashes() {
     let apk = zip_apk(&[
-        ("classes.dex", b"base-dex"),
-        ("classes2.dex", b"feature-dex"),
+        ("classes.dex", &app_dex()),
+        ("classes2.dex", &build_stage1_dex().unwrap()),
     ]);
     let (protected, _) = protect_integrity_bytes(&apk, ArchiveKind::Apk, &options()).unwrap();
     let manifest = zip_entry(&protected, "assets/takya-integrity.json");
     let base = zip_apk(&[
-        ("classes.dex", b"base-dex"),
+        ("classes.dex", &zip_entry(&protected, "classes.dex")),
         ("assets/takya-integrity.json", &manifest),
     ]);
-    let split = zip_apk(&[("classes.dex", b"feature-dex")]);
+    let split = zip_apk(&[("classes.dex", &zip_entry(&protected, "classes2.dex"))]);
     let only_base = verify_archive_bytes(&base, ArchiveKind::Apk, None).unwrap();
     assert!(!only_base.dex_matches);
     let split_ok = verify_split_apks(&base, &[&split], None).unwrap();
     assert!(split_ok.dex_matches, "{:?}", split_ok.findings);
+}
+
+/// Repackaging that only rewrites the asset: swap the code, then make the manifest agree with it
+/// and with the attacker's certificate. The settings pinned in the DEX must still give it away.
+#[test]
+fn a_rewritten_manifest_does_not_pass() {
+    let apk = zip_apk(&[("classes.dex", &app_dex())]);
+    let (protected, report) = protect_integrity_bytes(&apk, ArchiveKind::Apk, &options()).unwrap();
+    let manifest = String::from_utf8(zip_entry(&protected, "assets/takya-integrity.json")).unwrap();
+    let cert = report.expected_cert_sha256.unwrap();
+
+    let forged = manifest
+        .replace(&cert, &"b".repeat(64))
+        .replace("fail_fast", "report_only");
+    let repackaged = zip_apk(&[
+        ("classes.dex", &zip_entry(&protected, "classes.dex")),
+        ("assets/takya-integrity.json", forged.as_bytes()),
+    ]);
+    let result = verify_archive_bytes(&repackaged, ArchiveKind::Apk, None).unwrap();
+    assert!(!result.is_valid());
+    assert!(
+        result.findings.iter().any(|f| f.contains("pinned")),
+        "{:?}",
+        result.findings
+    );
+
+    let ok = verify_archive_bytes(&protected, ArchiveKind::Apk, Some(&cert)).unwrap();
+    assert!(ok.is_valid(), "{:?}", ok.findings);
+    let wrong = verify_archive_bytes(&protected, ArchiveKind::Apk, Some(&"b".repeat(64))).unwrap();
+    assert!(!wrong.is_valid());
+}
+
+#[test]
+fn refuses_an_app_without_the_pin_class() {
+    let apk = zip_apk(&[("classes.dex", &build_stage1_dex().unwrap())]);
+    let err = protect_integrity_bytes(&apk, ArchiveKind::Apk, &options()).unwrap_err();
+    assert!(err.to_string().contains("TakyaIntegrityPin"), "{err}");
 }
 
 fn takya_integrity_test_rewrite(archive: &[u8]) -> Vec<(String, Vec<u8>)> {

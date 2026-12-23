@@ -36,6 +36,7 @@ pub fn generate_keep_rules() -> String {
 -keep class io.nubit.takya.runtime.TakyaIntegrityPolicy { *; }
 -keep class io.nubit.takya.runtime.TakyaIntegrityException { *; }
 -keep class io.nubit.takya.runtime.TakyaIntegrityManifest { *; }
+-keep class io.nubit.takya.runtime.TakyaIntegrityPin { *; }
 -keep class io.nubit.takya.runtime.TakyaNativeBridge { *; }
 -keepclasseswithmembernames class io.nubit.takya.runtime.TakyaNativeBridge {
     native <methods>;

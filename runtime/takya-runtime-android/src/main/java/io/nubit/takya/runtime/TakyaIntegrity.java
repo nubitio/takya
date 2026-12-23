@@ -19,8 +19,9 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Runtime integrity checks driven by the embedded {@code assets/takya-integrity.json}
- * manifest produced by {@code takya-integrity} at build time.
+ * Runtime integrity checks. The policy, the checks and the expected certificate come from
+ * {@link TakyaIntegrityPin}, pinned in the DEX at build time; the embedded
+ * {@code assets/takya-integrity.json} only supplies the DEX hashes.
  *
  * <p>Checks: APK signing certificate, {@code classes*.dex} SHA-256 of the installed
  * base APK ({@code sourceDir}) and feature splits ({@code splitSourceDirs}),
@@ -42,8 +43,9 @@ public final class TakyaIntegrity {
     }
 
     public static TakyaIntegrityResult check(Context context, Callback callback) {
-        TakyaIntegrityResult result = evaluate(context);
-        TakyaIntegrityPolicy policy = loadPolicy(context);
+        TakyaIntegrityConfig config = TakyaIntegrityConfig.parse(TakyaIntegrityPin.CONFIG);
+        TakyaIntegrityResult result = evaluate(context, config);
+        TakyaIntegrityPolicy policy = config == null ? TakyaIntegrityPolicy.REPORT_ONLY : config.policy;
         if (policy == TakyaIntegrityPolicy.CALLBACK && callback != null) {
             callback.onResult(result);
         }
@@ -53,10 +55,8 @@ public final class TakyaIntegrity {
         return result;
     }
 
-    static TakyaIntegrityResult evaluate(Context context) {
+    private static TakyaIntegrityResult evaluate(Context context, TakyaIntegrityConfig config) {
         List<String> findings = new ArrayList<String>();
-        TakyaIntegrityManifest manifest = loadManifest(context, findings);
-
         boolean nativeAvailable = TakyaNativeBridge.isAvailable();
         boolean signatureMatches = true;
         boolean dexMatches = true;
@@ -66,8 +66,8 @@ public final class TakyaIntegrity {
         boolean suspiciousMapsDetected = false;
         boolean libraryTamperDetected = false;
 
-        if (manifest == null) {
-            findings.add("missing assets/takya-integrity.json");
+        if (config == null) {
+            findings.add("integrity settings are not pinned in the DEX (takya protect --integrity)");
             return new TakyaIntegrityResult(
                     false,
                     false,
@@ -80,13 +80,14 @@ public final class TakyaIntegrity {
                     findings);
         }
 
-        if (manifest.checkSignature) {
-            signatureMatches = verifySignature(context, manifest.expectedCertSha256, findings);
+        if (config.checkSignature) {
+            signatureMatches = verifySignature(context, config.expectedCertSha256, findings);
         }
-        if (manifest.checkDex) {
-            dexMatches = verifyDexHashes(context, manifest, findings);
+        if (config.checkDex) {
+            TakyaIntegrityManifest manifest = loadManifest(context, findings);
+            dexMatches = manifest != null && verifyDexHashes(context, manifest, findings);
         }
-        if (manifest.checkDebug) {
+        if (config.checkDebug) {
             debuggable = isDebuggable(context);
             debuggerAttached = Debug.isDebuggerConnected() || Debug.waitingForDebugger();
             if (debuggable) {
@@ -95,7 +96,7 @@ public final class TakyaIntegrity {
             if (debuggerAttached) {
                 findings.add("debugger is attached");
             }
-            if (manifest.enableJni && nativeAvailable) {
+            if (config.enableJni && nativeAvailable) {
                 nativeTracerDetected = TakyaNativeBridge.isBeingTraced();
                 suspiciousMapsDetected = TakyaNativeBridge.detectSuspiciousMaps();
                 libraryTamperDetected = TakyaNativeBridge.detectLibraryTamper();
@@ -108,12 +109,12 @@ public final class TakyaIntegrity {
                 if (libraryTamperDetected) {
                     findings.add("native libtakya_runtime_jni mapping or prologue looks tampered");
                 }
-            } else if (manifest.enableJni) {
+            } else if (config.enableJni) {
                 findings.add("libtakya_runtime_jni.so is not packaged for this ABI; native checks skipped");
             }
         }
 
-        boolean debugClean = !manifest.checkDebug || (!debuggable && !debuggerAttached
+        boolean debugClean = !config.checkDebug || (!debuggable && !debuggerAttached
                 && !nativeTracerDetected && !suspiciousMapsDetected && !libraryTamperDetected);
         boolean valid = signatureMatches && dexMatches && debugClean;
         return new TakyaIntegrityResult(
@@ -130,7 +131,7 @@ public final class TakyaIntegrity {
 
     private static boolean verifySignature(Context context, String expected, List<String> findings) {
         if (expected == null || expected.isEmpty()) {
-            findings.add("expectedCertSha256 is missing from the integrity manifest");
+            findings.add("no certificate is pinned in the DEX");
             return false;
         }
         try {
@@ -139,7 +140,7 @@ public final class TakyaIntegrity {
                 findings.add("unable to read the APK signing certificate");
                 return false;
             }
-            boolean matches = TakyaNativeBridge.constantTimeEqualsHex(actual, expected);
+            boolean matches = TakyaNativeBridge.constantTimeEqualsHexJava(actual, expected);
             if (!matches) {
                 findings.add("APK signing certificate does not match expectedCertSha256");
             }
@@ -218,7 +219,7 @@ public final class TakyaIntegrity {
                 String expected = manifest.dexHashes.get(i);
                 boolean found = false;
                 for (int h = 0; h < installedHashes.size(); h++) {
-                    if (TakyaNativeBridge.constantTimeEqualsHex(installedHashes.get(h), expected)) {
+                    if (TakyaNativeBridge.constantTimeEqualsHexJava(installedHashes.get(h), expected)) {
                         found = true;
                         break;
                     }
@@ -231,7 +232,7 @@ public final class TakyaIntegrity {
             for (int h = 0; h < installedHashes.size(); h++) {
                 boolean listed = false;
                 for (int i = 0; i < manifest.dexHashes.size(); i++) {
-                    if (TakyaNativeBridge.constantTimeEqualsHex(
+                    if (TakyaNativeBridge.constantTimeEqualsHexJava(
                             installedHashes.get(h), manifest.dexHashes.get(i))) {
                         listed = true;
                         break;
@@ -251,12 +252,6 @@ public final class TakyaIntegrity {
 
     private static boolean isDebuggable(Context context) {
         return (context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-    }
-
-    private static TakyaIntegrityPolicy loadPolicy(Context context) {
-        List<String> ignored = new ArrayList<String>();
-        TakyaIntegrityManifest manifest = loadManifest(context, ignored);
-        return manifest == null ? TakyaIntegrityPolicy.REPORT_ONLY : manifest.policy;
     }
 
     private static TakyaIntegrityManifest loadManifest(Context context, List<String> findings) {
