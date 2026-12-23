@@ -74,6 +74,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     fn scans_real_proc_self_maps_on_linux() {
         let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
         assert!(maps.contains('/'), "maps dump should contain pathnames");

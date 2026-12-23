@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     kotlin("jvm") version "2.0.21"
     `java-gradle-plugin`
+    `maven-publish`
 }
 
 group = "io.nubit.takya"
@@ -22,6 +23,17 @@ kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
         freeCompilerArgs.add("-Xjdk-release=17")
+    }
+}
+
+// Maven repository layout inside build/, zipped by the release workflow:
+// ./gradlew publishAllPublicationsToDistRepository
+publishing {
+    repositories {
+        maven {
+            name = "dist"
+            url = uri(layout.buildDirectory.dir("dist-repository"))
+        }
     }
 }
 

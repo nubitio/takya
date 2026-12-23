@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use takya_dex::{
     CodeItem, DexFile, EncodedMethod, add_scratch_register, const_string_dest, encode_const,
-    encode_invoke_static, encode_move_result_object, replace_instructions_with_prologue,
-    walk_instructions,
+    encode_invoke_static, encode_move_result_object, pc_line_table,
+    replace_instructions_with_prologue, walk_instructions,
 };
 use takya_mapping::{descriptor_to_dotted, package_of};
 
@@ -272,11 +272,12 @@ fn rewrite_candidates(
         } else {
             &mut data.virtual_methods[method_i]
         };
+        let is_static = method.access_flags & ACC_STATIC != 0;
         let code = method
             .code
             .as_mut()
             .ok_or_else(|| PassError::Message("missing code during rewrite".into()))?;
-        rewrite_method(code, &parameters, &group, interned, decrypt_idx)?;
+        rewrite_method(code, &parameters, is_static, &group, interned, decrypt_idx)?;
     }
     Ok(())
 }
@@ -284,6 +285,7 @@ fn rewrite_candidates(
 fn rewrite_method(
     code: &mut CodeItem,
     parameters: &str,
+    is_static: bool,
     group: &[&Candidate],
     interned: &HashMap<String, u32>,
     decrypt_idx: u16,
@@ -299,6 +301,11 @@ fn rewrite_method(
     } else {
         (None, Vec::new())
     };
+    if code.debug_info.is_none() {
+        // `this` is not part of the debug_info parameters.
+        let declared = parameters.len() - usize::from(!is_static);
+        code.debug_info = Some(pc_line_table(code, declared)?);
+    }
     code.outs_size = code.outs_size.max(1);
     let mut replacements = BTreeMap::new();
     for cand in group {

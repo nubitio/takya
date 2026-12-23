@@ -43,6 +43,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     fn reads_real_proc_self_status_on_linux() {
         let pid = read_self_tracer_pid();
         assert!(

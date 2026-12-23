@@ -1,3 +1,7 @@
+use std::collections::BTreeSet;
+
+use crate::encoded::EncodedValue;
+use crate::error::Result;
 use crate::ir::{ACC_NATIVE, DexFile};
 use crate::opcodes::{is_const_string, walk_instructions};
 
@@ -89,5 +93,47 @@ pub fn inspect_dex(dex: &DexFile) -> InspectReport {
         has_kotlin_metadata,
         const_string_candidates,
         compose_or_enum_markers,
+    }
+}
+
+/// String values the code can actually hold: `const-string` operands and static field values.
+///
+/// The string pool also contains class, method and field names, so it says nothing about which
+/// names are looked up at runtime (`Resources.getIdentifier`, reflection).
+pub fn string_literals(dex: &DexFile) -> Result<BTreeSet<String>> {
+    let mut indices = BTreeSet::new();
+    for class in &dex.classes {
+        for value in class.static_values.iter().flatten() {
+            collect_encoded_strings(value, &mut indices);
+        }
+        let Some(data) = &class.class_data else {
+            continue;
+        };
+        for method in data.direct_methods.iter().chain(&data.virtual_methods) {
+            let Some(code) = &method.code else { continue };
+            for insn in walk_instructions(&code.insns)? {
+                if is_const_string(insn.opcode) {
+                    indices.extend(insn.index);
+                }
+            }
+        }
+    }
+    Ok(indices
+        .into_iter()
+        .filter_map(|idx| dex.string_lossy(idx))
+        .collect())
+}
+
+fn collect_encoded_strings(value: &EncodedValue, indices: &mut BTreeSet<u32>) {
+    match value {
+        EncodedValue::String(idx) => {
+            indices.insert(*idx);
+        }
+        EncodedValue::Array(values) => {
+            for value in values {
+                collect_encoded_strings(value, indices);
+            }
+        }
+        _ => {}
     }
 }

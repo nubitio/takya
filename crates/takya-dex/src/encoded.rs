@@ -665,6 +665,10 @@ pub fn write_debug_info(out: &mut Vec<u8>, info: &DebugInfo) {
             DebugOp::Special { opcode } => out.push(*opcode),
         }
     }
+    // Readers find the next item by walking to the end marker, so a missing one breaks the file.
+    if info.ops.last() != Some(&DebugOp::EndSequence) {
+        out.push(0x00);
+    }
 }
 
 pub fn remap_debug_info(info: &mut DebugInfo, strings: &[u32], types: &[u32]) -> Result<()> {

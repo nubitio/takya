@@ -1,7 +1,9 @@
 mod archive;
 mod config;
 mod exit;
+mod profile;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -22,10 +24,12 @@ use takya_passes::{PassConfig, parse_seed_hex, protect_dex};
 use takya_res::{ResourceOptions, inspect_resources_bytes, protect_resources_file};
 
 use crate::archive::{
-    ArchiveKind, archive_kind, list_dex_entries, read_zip_entry, rewrite_archive,
+    ArchiveKind, archive_kind, archive_string_literals, list_dex_entries, read_zip_entry,
+    rewrite_archive,
 };
 use crate::config::{ProtectOverrides, ResolvedProtect, load_config, resolve_protect};
 use crate::exit::{CliError, CliResult, SUCCESS};
+use crate::profile::refresh_baseline_profile;
 
 #[derive(Parser, Debug)]
 #[command(name = "takya", version, about = "Takya Android hardening CLI")]
@@ -392,6 +396,9 @@ fn protect_path(
                 &pass_config,
                 &mut report,
             )?;
+            report
+                .notes
+                .extend(refresh_baseline_profile(input, output, kind)?);
         } else {
             copy_unmodified(input, output)?;
             report.notes.push(
@@ -399,7 +406,9 @@ fn protect_path(
             );
         }
         if resolved.resource_obfuscation.enabled {
-            apply_resource_obfuscation(output, &resolved, &mut report)?;
+            // The literals come from the input: in the output they are already encrypted.
+            let literals = archive_string_literals(input, kind)?;
+            apply_resource_obfuscation(output, &resolved, literals, &mut report)?;
         }
         if resolved.integrity.enabled {
             apply_integrity(output, kind, &resolved, &mut report)?;
@@ -498,6 +507,7 @@ fn protect_path(
 fn apply_resource_obfuscation(
     artifact: &Path,
     resolved: &ResolvedProtect,
+    code_literals: BTreeSet<String>,
     report: &mut TakyaReport,
 ) -> CliResult<()> {
     let seed = if let Some(seed) = resolved.string_encryption.seed.as_deref() {
@@ -508,6 +518,7 @@ fn apply_resource_obfuscation(
     let options = ResourceOptions {
         seed,
         whitelist: resolved.resource_obfuscation.whitelist.clone(),
+        code_literals,
         dry_run: resolved.resource_obfuscation.dry_run,
     };
     let tmp = artifact.with_extension("takya-res.tmp");

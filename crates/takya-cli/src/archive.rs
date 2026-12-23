@@ -5,11 +5,12 @@
 //! Untouched entries keep their original compression so later `zipalign` /
 //! signing steps see a conventional archive layout.
 
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
 
-use zip::CompressionMethod;
+use takya_dex::{parse_dex, string_literals};
 use zip::write::SimpleFileOptions;
 
 use crate::exit::{CliError, CliResult};
@@ -71,8 +72,21 @@ pub fn is_archive_dex(kind: ArchiveKind, name: &str) -> bool {
     }
 }
 
-/// List matching DEX entry names in stable order.
+/// List matching DEX entry names in stable order. An archive without DEX is an error.
 pub fn list_dex_entries(path: &Path, kind: ArchiveKind) -> CliResult<Vec<String>> {
+    let names = find_dex_entries(path, kind)?;
+    if names.is_empty() {
+        return Err(CliError::input(format!(
+            "no {} DEX entries found in {}",
+            kind.label(),
+            path.display()
+        )));
+    }
+    Ok(names)
+}
+
+/// Same as [`list_dex_entries`]; an archive without code gives an empty list.
+pub fn find_dex_entries(path: &Path, kind: ArchiveKind) -> CliResult<Vec<String>> {
     let file = fs::File::open(path)
         .map_err(|e| CliError::input(format!("opening {}: {e}", path.display())))?;
     let mut archive = zip::ZipArchive::new(file)
@@ -82,13 +96,6 @@ pub fn list_dex_entries(path: &Path, kind: ArchiveKind) -> CliResult<Vec<String>
         .filter(|name| is_archive_dex(kind, name))
         .collect();
     names.sort();
-    if names.is_empty() {
-        return Err(CliError::input(format!(
-            "no {} DEX entries found in {}",
-            kind.label(),
-            path.display()
-        )));
-    }
     Ok(names)
 }
 
@@ -106,6 +113,45 @@ pub fn read_zip_entry(path: &Path, name: &str) -> CliResult<Vec<u8>> {
         .read_to_end(&mut bytes)
         .map_err(|e| CliError::io(format!("reading ZIP entry {name}: {e}")))?;
     Ok(bytes)
+}
+
+/// String literals of every DEX in the archive.
+pub fn archive_string_literals(path: &Path, kind: ArchiveKind) -> CliResult<BTreeSet<String>> {
+    let mut literals = BTreeSet::new();
+    for name in find_dex_entries(path, kind)? {
+        let bytes = read_zip_entry(path, &name)?;
+        let found = parse_dex(&bytes)
+            .and_then(|dex| string_literals(&dex))
+            .map_err(|e| CliError::input(format!("reading string literals of {name}: {e}")))?;
+        literals.extend(found);
+    }
+    Ok(literals)
+}
+
+/// Replace (`Some`) or drop (`None`) entries of an archive; every other entry is copied as is.
+pub fn replace_entries(path: &Path, changes: &HashMap<String, Option<Vec<u8>>>) -> CliResult<()> {
+    let fail =
+        |e: &dyn std::fmt::Display| CliError::io(format!("updating {}: {e}", path.display()));
+    let file = fs::File::open(path).map_err(|e| fail(&e))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| fail(&e))?;
+    let tmp = path.with_extension("takya-zip.tmp");
+    let mut writer = zip::ZipWriter::new(fs::File::create(&tmp).map_err(|e| fail(&e))?);
+    for i in 0..archive.len() {
+        let entry = archive.by_index_raw(i).map_err(|e| fail(&e))?;
+        match changes.get(entry.name()) {
+            None => writer.raw_copy_file(entry).map_err(|e| fail(&e))?,
+            Some(None) => {}
+            Some(Some(data)) => {
+                let options = SimpleFileOptions::default().compression_method(entry.compression());
+                writer
+                    .start_file(entry.name(), options)
+                    .map_err(|e| fail(&e))?;
+                writer.write_all(data).map_err(|e| fail(&e))?;
+            }
+        }
+    }
+    writer.finish().map_err(|e| fail(&e))?;
+    fs::rename(&tmp, path).map_err(|e| fail(&e))
 }
 
 /// Rewrite an APK/AAB, transforming only matching DEX entries.
@@ -150,14 +196,15 @@ where
         entry
             .read_to_end(&mut bytes)
             .map_err(|e| CliError::io(format!("reading ZIP entry {name}: {e}")))?;
-        let (data, method) = if is_archive_dex(kind, &name) {
+        // DEX keeps its compression too: with minSdk 28+ AGP stores it uncompressed so ART can map
+        // it from the APK, and `android:useEmbeddedDex` requires it.
+        let data = if is_archive_dex(kind, &name) {
             saw_dex = true;
-            let rewritten = transform_dex(&name, &bytes)?;
-            (rewritten, CompressionMethod::Deflated)
+            transform_dex(&name, &bytes)?
         } else {
-            (bytes, compression)
+            bytes
         };
-        let options = SimpleFileOptions::default().compression_method(method);
+        let options = SimpleFileOptions::default().compression_method(compression);
         writer
             .start_file(&name, options)
             .map_err(|e| CliError::io(format!("writing ZIP entry {name}: {e}")))?;

@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use crate::checksum::apply_header_hashes;
 use crate::encoded::{
     AnnotationItem, EncodedArray, remap_annotations_directory, remap_debug_info,
@@ -290,11 +292,12 @@ fn sort_class_defs(dex: &mut DexFile) -> Result<()> {
     let mut remaining: Vec<usize> = (0..n).collect();
     let mut placed = vec![false; dex.types.len()];
     let mut ordered = Vec::with_capacity(n);
+    let defined: HashSet<u32> = dex.classes.iter().map(|c| c.class_idx).collect();
     while !remaining.is_empty() {
         let mut progressed = false;
         remaining.retain(|&i| {
             let class = &dex.classes[i];
-            let defined = |idx: u32| dex.classes.iter().any(|c| c.class_idx == idx);
+            let defined = |idx: u32| defined.contains(&idx);
             let super_ok = class.superclass_idx == NO_INDEX
                 || !defined(class.superclass_idx)
                 || placed
@@ -494,8 +497,7 @@ fn emit(dex: &DexFile) -> Result<Vec<u8>> {
         write_encoded_array(&mut layout.buf, site);
     }
 
-    let mut debug_count = 0u32;
-    let mut first_debug = None;
+    let mut debug_offs = HashMap::new();
     let mut pending = Vec::new();
     for (class_i, class) in dex.classes.iter().enumerate() {
         let Some(data) = &class.class_data else {
@@ -507,8 +509,7 @@ fn emit(dex: &DexFile) -> Result<Vec<u8>> {
             true,
             &data.direct_methods,
             &mut pending,
-            &mut debug_count,
-            &mut first_debug,
+            &mut debug_offs,
         );
         collect_pending(
             &mut layout,
@@ -516,8 +517,7 @@ fn emit(dex: &DexFile) -> Result<Vec<u8>> {
             false,
             &data.virtual_methods,
             &mut pending,
-            &mut debug_count,
-            &mut first_debug,
+            &mut debug_offs,
         );
     }
 
@@ -673,8 +673,13 @@ fn emit(dex: &DexFile) -> Result<Vec<u8>> {
             off,
         );
     }
-    if let Some(off) = first_debug {
-        push_map(&mut map_items, MapItemType::DebugInfoItem, debug_count, off);
+    if let Some(off) = debug_offs.values().copied().min() {
+        push_map(
+            &mut map_items,
+            MapItemType::DebugInfoItem,
+            debug_offs.len() as u32,
+            off,
+        );
     }
     if let Some(off) = written_code_off.iter().copied().min() {
         push_map(
@@ -1029,19 +1034,21 @@ fn collect_pending(
     direct: bool,
     methods: &[EncodedMethod],
     pending: &mut Vec<PendingCode>,
-    debug_count: &mut u32,
-    first_debug: &mut Option<u32>,
+    debug_offs: &mut HashMap<Vec<u8>, u32>,
 ) {
     for (method_i, method) in methods.iter().enumerate() {
         let Some(code) = &method.code else {
             continue;
         };
         let debug_off = if let Some(debug) = &code.debug_info {
-            *debug_count += 1;
-            let off = layout.offset();
-            *first_debug = min_opt(*first_debug, off);
-            write_debug_info(&mut layout.buf, debug);
-            off
+            // R8 makes thousands of methods share one debug_info_item; keep them shared.
+            let mut encoded = Vec::new();
+            write_debug_info(&mut encoded, debug);
+            let next = layout.offset();
+            *debug_offs.entry(encoded).or_insert_with_key(|encoded| {
+                layout.buf.extend_from_slice(encoded);
+                next
+            })
         } else {
             0
         };

@@ -13,6 +13,8 @@ name = "takya"
 path = "src/main.rs"
 
 [dependencies]
+crc32fast = "1"
+flate2 = "1"
 takya-dex.workspace = true
 takya-mapping.workspace = true
 takya-passes.workspace = true
