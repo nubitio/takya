@@ -17,6 +17,7 @@ mod mutf8;
 mod opcodes;
 mod parse;
 mod reader;
+mod regs;
 mod rewrite;
 mod verify;
 mod write;
@@ -40,6 +41,7 @@ pub use opcodes::{
 };
 pub use parse::{detect_version, parse_container, parse_dex};
 pub use reader::{DexVersion, Header, NO_INDEX};
+pub use regs::{DefUse, insn_def_use};
 pub use rewrite::{
     add_scratch_register, const_string_dest, encode_const, encode_invoke_static,
     encode_move_result_object, pc_line_table, replace_instructions,

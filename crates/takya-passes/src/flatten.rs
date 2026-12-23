@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use takya_dex::{
     CatchHandler, CodeItem, EncodedMethod, InsnFormat, TryItem, add_scratch_register, encode_const,
-    opcode_info, payload_width, walk_instructions,
+    insn_def_use, opcode_info, payload_width, walk_instructions,
 };
 use takya_mapping::descriptor_to_dotted;
 
@@ -153,8 +153,20 @@ fn flatten_method(
     if decoded.len() < 2 {
         return Ok(FlattenOutcome::Skipped("method too small".into()));
     }
-    if split_blocks(code)?.len() < 2 {
+    let blocks = split_blocks(code)?;
+    if blocks.len() < 2 {
         return Ok(FlattenOutcome::Skipped("single basic block".into()));
+    }
+    // Liveness safety gate. Flattening routes every block through one
+    // dispatcher, so the ART verifier meets register types across all incoming
+    // edges at each block entry. A register read in a block but defined in a
+    // different block becomes `Undefined` on that merge and ART rejects the
+    // method. We only flatten when the sole registers live across a block
+    // boundary are method parameters that are never reassigned (their type is
+    // fixed by the prologue on every path); every other value must be produced
+    // inside the block that reads it.
+    if let Some(reason) = cross_block_liveness_reason(code, &blocks)? {
+        return Ok(FlattenOutcome::Skipped(reason));
     }
 
     let parameters = parameter_shorty(ctx, class_i, direct, method_i)
@@ -306,6 +318,76 @@ fn split_blocks(code: &CodeItem) -> Result<Vec<Block>> {
         blocks.push(block);
     }
     Ok(blocks)
+}
+
+/// Returns `Some(reason)` when flattening `code` would not be provably safe:
+/// some basic block reads a register that is neither defined earlier in that
+/// same block nor a never-reassigned method parameter. Such a register's value
+/// would have to cross a block boundary, which the flattened dispatcher cannot
+/// preserve through the ART verifier's type merge.
+fn cross_block_liveness_reason(code: &CodeItem, blocks: &[Block]) -> Result<Option<String>> {
+    // Parameters occupy the last `ins_size` registers of the original frame.
+    // They are the only registers defined on the dispatcher's first (prologue)
+    // incoming edge, so they are the only values that may legally be live-in.
+    let param_lo = code.registers_size.saturating_sub(code.ins_size);
+    let param_hi = code.registers_size; // exclusive
+    let is_param = |r: u16| r >= param_lo && r < param_hi;
+
+    // A terminal block (ending in `return`/`throw`) never dispatches back, so
+    // its writes never reach the dispatcher merge. A parameter written by a
+    // *non-terminal* block could carry a changed type to the merge, so reading
+    // it across a boundary is then unsafe. Collect those "unstable" parameters.
+    let mut unstable_params: BTreeSet<u16> = BTreeSet::new();
+    for block in blocks {
+        let terminal = block
+            .insns
+            .last()
+            .is_some_and(|(_, _, op)| is_return_or_throw(*op));
+        if terminal {
+            continue;
+        }
+        for (_, units, _) in &block.insns {
+            for r in insn_def_use(units, 0)?.defs {
+                if is_param(r) {
+                    unstable_params.insert(r);
+                }
+            }
+        }
+    }
+
+    for block in blocks {
+        // Registers defined earlier in this block; a later read of one of these
+        // is block-local, not carried across a boundary.
+        let mut defined: BTreeSet<u16> = BTreeSet::new();
+        for (_, units, _) in &block.insns {
+            let du = insn_def_use(units, 0)?;
+            // Uses are read before this instruction's own defs take effect.
+            for r in du.uses {
+                if defined.contains(&r) {
+                    continue;
+                }
+                if !is_param(r) {
+                    return Ok(Some(format!(
+                        "register v{r} is live across a block boundary"
+                    )));
+                }
+                if unstable_params.contains(&r) {
+                    return Ok(Some(format!(
+                        "parameter v{r} is reassigned and read across a block boundary"
+                    )));
+                }
+            }
+            for r in du.defs {
+                defined.insert(r);
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// `return-void` / `return` / `return-wide` / `return-object` / `throw`.
+fn is_return_or_throw(opcode: u8) -> bool {
+    matches!(opcode, 0x0e..=0x11 | 0x27)
 }
 
 fn emit_flattened(
@@ -862,4 +944,59 @@ fn parameter_shorty_of(dex: &takya_dex::DexFile, method: &EncodedMethod) -> Opti
         ""
     };
     Some(format!("{this}{}", shorty.get(1..)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn code(registers_size: u16, ins_size: u16, insns: Vec<u16>) -> CodeItem {
+        CodeItem {
+            registers_size,
+            ins_size,
+            outs_size: 0,
+            debug_info: None,
+            insns,
+            tries: Vec::new(),
+            handlers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn local_live_across_blocks_is_rejected() {
+        // const/4 v0,#5 ; goto +1 ; return-object v0
+        // v0 is defined in the first block and read in the second: unsafe.
+        let c = code(1, 0, vec![0x5012, 0x0128, 0x0011]);
+        let blocks = split_blocks(&c).unwrap();
+        assert!(blocks.len() >= 2, "expected a split");
+        let reason = cross_block_liveness_reason(&c, &blocks).unwrap();
+        assert_eq!(
+            reason.as_deref(),
+            Some("register v0 is live across a block boundary")
+        );
+    }
+
+    #[test]
+    fn never_written_param_live_across_blocks_is_allowed() {
+        // Object f(Object p): goto +1 ; return-object v0, where v0 is the
+        // (never reassigned) parameter. Safe: its type is fixed by the prologue.
+        let c = code(1, 1, vec![0x0128, 0x0011]);
+        let blocks = split_blocks(&c).unwrap();
+        assert!(blocks.len() >= 2, "expected a split");
+        assert!(cross_block_liveness_reason(&c, &blocks).unwrap().is_none());
+    }
+
+    #[test]
+    fn reassigned_param_live_across_blocks_is_rejected() {
+        // A parameter that is written somewhere is no longer type-stable at the
+        // dispatcher merge, so reading it across a boundary is unsafe.
+        // const/4 v0,#1 (writes the param) ; goto +1 ; return-object v0
+        let c = code(1, 1, vec![0x1012, 0x0128, 0x0011]);
+        let blocks = split_blocks(&c).unwrap();
+        assert!(blocks.len() >= 2, "expected a split");
+        assert_eq!(
+            cross_block_liveness_reason(&c, &blocks).unwrap().as_deref(),
+            Some("parameter v0 is reassigned and read across a block boundary")
+        );
+    }
 }
