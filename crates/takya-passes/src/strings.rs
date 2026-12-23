@@ -63,9 +63,15 @@ fn encrypt_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
     let mut excluded = 0u64;
     let mut candidates = Vec::new();
 
+    // The same-class/same-package wrapper set depends only on the DEX, which does
+    // not change during analysis. Compute it once here instead of re-scanning the
+    // whole DEX inside every method (that made the pass O(methods x dex_size): ~48 min
+    // on a 9 MB, 52k-method app).
+    let wrappers = collect_wrapper_methods(ctx)?;
+
     let class_count = ctx.dex.classes.len();
     for class_i in 0..class_count {
-        analyze_class(ctx, class_i, &mut candidates, &mut excluded)?;
+        analyze_class(ctx, class_i, &wrappers, &mut candidates, &mut excluded)?;
     }
 
     ctx.report.strings_analyzed += candidates.len() as u64 + excluded;
@@ -128,6 +134,7 @@ fn encrypt_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
 fn analyze_class(
     ctx: &mut PassContext<'_>,
     class_i: usize,
+    wrappers: &HashSet<u32>,
     candidates: &mut Vec<Candidate>,
     excluded: &mut u64,
 ) -> Result<()> {
@@ -160,6 +167,7 @@ fn analyze_class(
             analyze_method(
                 ctx,
                 class_i,
+                wrappers,
                 direct,
                 method_i,
                 method,
@@ -179,6 +187,7 @@ fn analyze_class(
 fn analyze_method(
     ctx: &mut PassContext<'_>,
     class_i: usize,
+    wrappers: &HashSet<u32>,
     direct: bool,
     method_i: usize,
     method: &EncodedMethod,
@@ -195,7 +204,7 @@ fn analyze_method(
     let method_name = method_name(ctx.dex, method.method_idx);
     let method_keep = method_has_keep(ctx.dex, class_i, method.method_idx);
     let mut sensitive = sensitive_argument_pcs(ctx, code, original_class, &method_name)?;
-    sensitive.extend(wrapper_argument_pcs(ctx, class_i, code)?);
+    sensitive.extend(wrapper_argument_pcs(ctx, class_i, wrappers, code)?);
     let decoded = walk_instructions(&code.insns)?;
     for insn in decoded {
         if insn.opcode != 0x1a && insn.opcode != 0x1b {
@@ -528,9 +537,9 @@ fn sensitive_call(class_desc: &str, name: &str) -> Option<&'static str> {
 fn wrapper_argument_pcs(
     ctx: &mut PassContext<'_>,
     class_i: usize,
+    wrappers: &HashSet<u32>,
     code: &CodeItem,
 ) -> Result<HashSet<u32>> {
-    let wrappers = collect_wrapper_methods(ctx)?;
     if wrappers.is_empty() {
         return Ok(HashSet::new());
     }
