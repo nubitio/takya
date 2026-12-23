@@ -3,8 +3,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use takya_dex::{
-    CodeItem, DexFile, EncodedMethod, const_string_dest, encode_const, encode_invoke_static,
-    encode_move_result_object, replace_instructions, walk_instructions,
+    CodeItem, DexFile, EncodedMethod, add_scratch_register, const_string_dest, encode_const,
+    encode_invoke_static, encode_move_result_object, replace_instructions_with_prologue,
+    walk_instructions,
 };
 use takya_mapping::{descriptor_to_dotted, package_of};
 
@@ -13,6 +14,7 @@ use crate::error::{PassError, Result};
 use crate::pass::{Pass, PassContext, PassReport};
 use crate::vault::{KEEP_DESC, STRINGS_CLASS, VAULT_CLASS, install_vault};
 
+const ACC_STATIC: u32 = 0x0008;
 const ACC_ENUM: u32 = 0x4000;
 const ENUM_SUPER: &str = "Ljava/lang/Enum;";
 
@@ -46,7 +48,6 @@ struct Candidate {
     direct: bool,
     method_i: usize,
     pc: u32,
-    string_idx: u32,
     text: String,
 }
 
@@ -205,6 +206,11 @@ fn analyze_method(
             Some("min_length")
         } else if sensitive.contains(&insn.pc) {
             Some("reflection_or_jni")
+        } else if !is_well_formed_utf16(ctx.dex, string_idx) {
+            // The vault stores UTF-8, which cannot represent an unpaired surrogate.
+            Some("unpaired_surrogate")
+        } else if code.registers_size > 255 && in_try(code, insn.pc) {
+            Some("no_scratch_register")
         } else {
             None
         };
@@ -218,11 +224,17 @@ fn analyze_method(
             direct,
             method_i,
             pc: insn.pc,
-            string_idx,
             text,
         });
     }
     Ok(())
+}
+
+fn is_well_formed_utf16(dex: &DexFile, string_idx: u32) -> bool {
+    dex.strings
+        .get(string_idx as usize)
+        .and_then(|s| s.as_utf16().ok())
+        .is_some_and(|units| String::from_utf16(&units).is_ok())
 }
 
 fn rewrite_candidates(
@@ -239,6 +251,18 @@ fn rewrite_candidates(
             .push(cand);
     }
     for ((class_i, direct, method_i), group) in by_method {
+        let parameters = dex.classes[class_i]
+            .class_data
+            .as_ref()
+            .map(|data| {
+                if direct {
+                    &data.direct_methods[method_i]
+                } else {
+                    &data.virtual_methods[method_i]
+                }
+            })
+            .and_then(|method| parameter_shorty(dex, method))
+            .ok_or_else(|| PassError::Message("method prototype is missing".into()))?;
         let data = dex.classes[class_i]
             .class_data
             .as_mut()
@@ -252,41 +276,62 @@ fn rewrite_candidates(
             .code
             .as_mut()
             .ok_or_else(|| PassError::Message("missing code during rewrite".into()))?;
-        rewrite_method(code, &group, interned, decrypt_idx)?;
+        rewrite_method(code, &parameters, &group, interned, decrypt_idx)?;
     }
     Ok(())
 }
 
 fn rewrite_method(
     code: &mut CodeItem,
+    parameters: &str,
     group: &[&Candidate],
     interned: &HashMap<String, u32>,
     decrypt_idx: u16,
 ) -> Result<()> {
-    if code.registers_size >= 256 {
-        return Err(PassError::Message(
-            "cannot allocate a scratch register: registers_size is already 256".into(),
-        ));
-    }
-    let tmp = code.registers_size;
-    code.registers_size = code.registers_size.saturating_add(1);
-    if code.outs_size < 1 {
-        code.outs_size = 1;
-    }
+    // Outside a `try`, the destination register holds the string id until the decoder returns.
+    // Inside one, a handler may still read the previous value of that register, so the id needs
+    // a register of its own. `analyze_method` already dropped the frames with no room for it.
+    let (scratch, prologue) = if group.iter().any(|cand| in_try(code, cand.pc)) {
+        let (scratch, prologue) = add_scratch_register(code, parameters)?.ok_or_else(|| {
+            PassError::Message("no room for a scratch register inside a try block".into())
+        })?;
+        (Some(scratch), prologue)
+    } else {
+        (None, Vec::new())
+    };
+    code.outs_size = code.outs_size.max(1);
     let mut replacements = BTreeMap::new();
     for cand in group {
         let dest = const_string_dest(&code.insns, cand.pc as usize);
+        let id_register = scratch.unwrap_or(dest);
         let id = *interned
             .get(&cand.text)
             .ok_or_else(|| PassError::Message("missing vault index".into()))?;
-        let mut units = encode_const(tmp, id as i32)?;
-        units.extend(encode_invoke_static(decrypt_idx, tmp)?);
+        let mut units = encode_const(id_register, id as i32)?;
+        units.extend(encode_invoke_static(decrypt_idx, id_register)?);
         units.extend(encode_move_result_object(dest)?);
         replacements.insert(cand.pc, units);
-        let _ = cand.string_idx;
     }
-    replace_instructions(code, &replacements)?;
+    replace_instructions_with_prologue(code, &replacements, &prologue)?;
     Ok(())
+}
+
+fn in_try(code: &CodeItem, pc: u32) -> bool {
+    code.tries
+        .iter()
+        .any(|t| (t.start_addr..t.start_addr + u32::from(t.insn_count)).contains(&pc))
+}
+
+/// Shorty of the arguments, including `this` and without the return type.
+fn parameter_shorty(dex: &DexFile, method: &EncodedMethod) -> Option<String> {
+    let id = dex.methods.get(method.method_idx as usize)?;
+    let shorty = dex.string_lossy(dex.protos.get(id.proto_idx as usize)?.shorty_idx)?;
+    let this = if method.access_flags & ACC_STATIC == 0 {
+        "L"
+    } else {
+        ""
+    };
+    Some(format!("{this}{}", shorty.get(1..)?))
 }
 
 fn resolve_class(ctx: &PassContext<'_>, descriptor: &str) -> String {

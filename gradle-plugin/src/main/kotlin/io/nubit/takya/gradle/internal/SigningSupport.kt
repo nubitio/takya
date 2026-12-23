@@ -1,7 +1,9 @@
 package io.nubit.takya.gradle.internal
 
+import org.gradle.api.GradleException
 import org.gradle.api.logging.Logger
 import org.gradle.process.ExecOperations
+import org.gradle.process.ExecSpec
 import java.io.File
 
 data class SigningRequest(
@@ -16,6 +18,15 @@ data class SigningRequest(
 )
 
 object SigningSupport {
+    private const val STORE_PASS_ENV = "TAKYA_SIGNING_STORE_PASS"
+    private const val KEY_PASS_ENV = "TAKYA_SIGNING_KEY_PASS"
+
+    /** Passwords travel in the environment: command-line arguments are visible to every local user. */
+    private fun ExecSpec.passwords(request: SigningRequest) {
+        request.keystorePassword?.let { environment(STORE_PASS_ENV, it) }
+        request.keyPassword?.let { environment(KEY_PASS_ENV, it) }
+    }
+
     fun resignApk(
         execOperations: ExecOperations,
         apk: File,
@@ -33,18 +44,14 @@ object SigningSupport {
         val apksigner = request.apksigner
         val keystore = request.keystoreFile
         if (zipalign == null || !zipalign.isFile || apksigner == null || !apksigner.isFile) {
-            logger.warn(
-                "Takya: signing enabled but zipalign/apksigner were not found. APK {} remains unsigned.",
-                apk.name,
+            throw GradleException(
+                "Takya: signing enabled but zipalign/apksigner were not found. Refusing to leave APK ${apk.name} unsigned.",
             )
-            return
         }
         if (keystore == null || !keystore.isFile || request.keyAlias.isNullOrBlank()) {
-            logger.warn(
-                "Takya: signing enabled but keystore/alias are missing. APK {} remains unsigned.",
-                apk.name,
+            throw GradleException(
+                "Takya: signing enabled but keystore/alias are missing. Refusing to leave APK ${apk.name} unsigned.",
             )
-            return
         }
         val aligned = File(apk.parentFile, apk.nameWithoutExtension + "-aligned.apk")
         execOperations.exec { spec ->
@@ -68,15 +75,16 @@ object SigningSupport {
                 "--ks-key-alias",
                 request.keyAlias,
             )
-        request.keystorePassword?.let {
-            args += listOf("--ks-pass", "pass:$it")
+        if (request.keystorePassword != null) {
+            args += listOf("--ks-pass", "env:$STORE_PASS_ENV")
         }
-        request.keyPassword?.let {
-            args += listOf("--key-pass", "pass:$it")
+        if (request.keyPassword != null) {
+            args += listOf("--key-pass", "env:$KEY_PASS_ENV")
         }
         args += apk.absolutePath
         execOperations.exec { spec ->
             spec.commandLine(args)
+            spec.passwords(request)
         }
         logger.lifecycle("Takya: re-signed APK {} with apksigner", apk.name)
     }
@@ -97,18 +105,14 @@ object SigningSupport {
         val jarsigner = request.jarsigner
         val keystore = request.keystoreFile
         if (jarsigner == null || !jarsigner.isFile) {
-            logger.warn(
-                "Takya: signing enabled but jarsigner was not found. AAB {} remains unsigned.",
-                bundle.name,
+            throw GradleException(
+                "Takya: signing enabled but jarsigner was not found. Refusing to leave AAB ${bundle.name} unsigned.",
             )
-            return
         }
         if (keystore == null || !keystore.isFile || request.keyAlias.isNullOrBlank()) {
-            logger.warn(
-                "Takya: signing enabled but keystore/alias are missing. AAB {} remains unsigned.",
-                bundle.name,
+            throw GradleException(
+                "Takya: signing enabled but keystore/alias are missing. Refusing to leave AAB ${bundle.name} unsigned.",
             )
-            return
         }
         val args =
             mutableListOf(
@@ -120,16 +124,17 @@ object SigningSupport {
                 "-digestalg",
                 "SHA-256",
             )
-        request.keystorePassword?.let {
-            args += listOf("-storepass", it)
+        if (request.keystorePassword != null) {
+            args += listOf("-storepass:env", STORE_PASS_ENV)
         }
-        request.keyPassword?.let {
-            args += listOf("-keypass", it)
+        if (request.keyPassword != null) {
+            args += listOf("-keypass:env", KEY_PASS_ENV)
         }
         args += bundle.absolutePath
         args += request.keyAlias
         execOperations.exec { spec ->
             spec.commandLine(args)
+            spec.passwords(request)
         }
         logger.lifecycle("Takya: re-signed AAB {} with jarsigner", bundle.name)
     }
