@@ -150,7 +150,7 @@ fn native_vault_mode_sets_mode_field() {
         .iter()
         .find(|c| {
             parsed.type_descriptor(c.class_idx).as_deref()
-                == Some("Lio/nubit/takya/runtime/TakyaStringVault;")
+                == Some(report.polymorphism.vault_class.as_str())
         })
         .unwrap();
     let names: Vec<_> = vault
@@ -165,8 +165,18 @@ fn native_vault_mode_sets_mode_field() {
                 .unwrap()
         })
         .collect();
-    assert!(names.iter().any(|n| n == "MODE"), "{names:?}");
-    assert!(names.iter().any(|n| n == "NONCE"), "{names:?}");
+    assert!(
+        names
+            .iter()
+            .any(|n| n == &report.polymorphism.vault_field_mode),
+        "{names:?}"
+    );
+    assert!(
+        names
+            .iter()
+            .any(|n| n == &report.polymorphism.vault_field_nonce),
+        "{names:?}"
+    );
     let key = vault.static_values.clone().unwrap_or_default();
     let _ = key;
     // Native mode must not persist the raw ChaCha20 key in fill-array-data.
@@ -272,8 +282,8 @@ fn flatten_changes_cfg_and_preserves_result() {
     let insns = &greet.code.as_ref().unwrap().insns;
     let decoded = walk_instructions(insns).unwrap();
     assert!(
-        decoded.iter().any(|i| i.opcode == 0x2b),
-        "flattened method must contain packed-switch dispatcher"
+        decoded.iter().any(|i| i.opcode == 0x2c),
+        "flattened method must contain sparse-switch dispatcher"
     );
 }
 
@@ -329,6 +339,51 @@ fn interpret_int_method(dex: &takya_dex::DexFile, name: &str) -> Result<i32, Str
                 regs[dest] = code.insns[pc + 1] as i16 as i32;
                 pc_index += 1;
             }
+            0x14 => {
+                let dest = (code.insns[pc] >> 8) as usize;
+                let lo = code.insns[pc + 1] as u32;
+                let hi = code.insns[pc + 2] as u32;
+                regs[dest] = (lo | (hi << 16)) as i32;
+                pc_index += 1;
+            }
+            0x97 => {
+                let dest = (code.insns[pc] >> 8) as usize;
+                let left = (code.insns[pc + 1] & 0xff) as usize;
+                let right = (code.insns[pc + 1] >> 8) as usize;
+                regs[dest] = regs[left] ^ regs[right];
+                pc_index += 1;
+            }
+            0x2c => {
+                let reg = (code.insns[pc] >> 8) as usize;
+                let rel = (code.insns[pc + 1] as u32 | ((code.insns[pc + 2] as u32) << 16)) as i32;
+                let payload = (insn.pc as i32 + rel) as usize;
+                let size = code.insns[payload + 1] as usize;
+                let key = regs[reg];
+                let mut matched = None;
+                for i in 0..size {
+                    let k = (code.insns[payload + 2 + i * 2] as u32
+                        | ((code.insns[payload + 3 + i * 2] as u32) << 16))
+                        as i32;
+                    if k == key {
+                        let t = payload + 2 + size * 2 + i * 2;
+                        matched = Some(
+                            (code.insns[t] as u32 | ((code.insns[t + 1] as u32) << 16)) as i32,
+                        );
+                        break;
+                    }
+                }
+                if let Some(toff) = matched {
+                    let target = insn.pc as i32 + toff;
+                    pc_index = decoded.iter().position(|d| d.pc as i32 == target).unwrap();
+                } else {
+                    pc_index += 1;
+                }
+            }
+            0x2a => {
+                let rel = (code.insns[pc + 1] as u32 | ((code.insns[pc + 2] as u32) << 16)) as i32;
+                let target = insn.pc as i32 + rel;
+                pc_index = decoded.iter().position(|d| d.pc as i32 == target).unwrap();
+            }
             0x38 => {
                 let reg = (code.insns[pc] >> 8) as usize;
                 let off = code.insns[pc + 1] as i16 as i32;
@@ -378,6 +433,9 @@ fn interpret_int_method(dex: &takya_dex::DexFile, name: &str) -> Result<i32, Str
 #[test]
 fn native_and_java_ciphers_agree() {
     let key = derive_key(Some(b"jni-seed")).unwrap();
-    let cipher = takya_passes::encrypt_string(&key, 0, "native-plain");
-    assert_eq!(decrypt_string(&key, 0, &cipher).unwrap(), "native-plain");
+    let cipher = takya_passes::encrypt_string(&key, 0, 0, 11, "native-plain");
+    assert_eq!(
+        decrypt_string(&key, 0, 0, 11, &cipher).unwrap(),
+        "native-plain"
+    );
 }

@@ -5,7 +5,8 @@ use std::process::Command;
 use takya_dex::{parse_dex, verify_dex};
 use takya_mapping::TakyaReport;
 use takya_passes::{
-    PassConfig, decode_payload, derive_key, encode_payload, encrypt_string, protect_dex,
+    PassConfig, PayloadEntry, VaultPayload, decode_payload, derive_key, encode_payload,
+    encrypt_string, protect_dex,
 };
 
 fn repo_root() -> PathBuf {
@@ -197,14 +198,23 @@ fn cross_language_decrypt_matches_java_runtime() {
         "clave-🔐-takya",
         "https://api.takya.example/v1/secret-token",
     ];
-    let ciphertexts: Vec<_> = plains
+    let salts: Vec<u32> = (0..plains.len() as u32).map(|i| 1000 + i).collect();
+    let entries: Vec<_> = plains
         .iter()
         .enumerate()
-        .map(|(i, text)| encrypt_string(&key, i as u32, text))
+        .map(|(i, text)| PayloadEntry {
+            shard: 0,
+            local: i as u32,
+            ciphertext: encrypt_string(&key, 0, i as u32, salts[i], text),
+        })
         .collect();
-    let payload = encode_payload(&ciphertexts);
+    let payload = encode_payload(&VaultPayload {
+        mix: 0xA5A5_5A5A,
+        shard_count: 1,
+        entries,
+    });
     let decoded = decode_payload(&payload).unwrap();
-    assert_eq!(decoded.len(), plains.len());
+    assert_eq!(decoded.entries.len(), plains.len());
 
     let dir = std::env::temp_dir().join(format!("takya-xlang-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -235,9 +245,15 @@ fn cross_language_decrypt_matches_java_runtime() {
     let key_path = dir.join("key.bin");
     let payload_path = dir.join("payload.bin");
     let expected_path = dir.join("expected.txt");
+    let salts_path = dir.join("salts.bin");
     fs::write(&key_path, key).unwrap();
     fs::write(&payload_path, payload).unwrap();
     fs::write(&expected_path, plains.join("\n") + "\n").unwrap();
+    let mut salt_bytes = Vec::new();
+    for salt in &salts {
+        salt_bytes.extend_from_slice(&salt.to_le_bytes());
+    }
+    fs::write(&salts_path, salt_bytes).unwrap();
 
     let output = Command::new("java")
         .arg("-cp")
@@ -246,6 +262,7 @@ fn cross_language_decrypt_matches_java_runtime() {
         .arg(&key_path)
         .arg(&payload_path)
         .arg(&expected_path)
+        .arg(&salts_path)
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);

@@ -26,7 +26,24 @@ pub struct TakyaReport {
     pub methods_flattened: u64,
     #[serde(default)]
     pub static_strings_encrypted: u64,
+    /// Seed-derived runtime names. Private mapping; never embed this in the APK.
+    #[serde(default)]
+    pub polymorphism: PolymorphismStats,
     pub notes: Vec<String>,
+}
+
+/// Per-build synthetic names recorded only in the private report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct PolymorphismStats {
+    pub seed_source: String,
+    pub decoder_class: String,
+    pub decoder_method: String,
+    pub vault_class: String,
+    pub vault_field_key: String,
+    pub vault_field_payload: String,
+    pub vault_field_nonce: String,
+    pub vault_field_mode: String,
+    pub vault_shards: u64,
 }
 
 /// Resource-obfuscation counters written by Stage 4.
@@ -104,6 +121,7 @@ impl TakyaReport {
             integrity: IntegrityStats::default(),
             methods_flattened: 0,
             static_strings_encrypted: 0,
+            polymorphism: PolymorphismStats::default(),
             notes: Vec::new(),
         }
     }

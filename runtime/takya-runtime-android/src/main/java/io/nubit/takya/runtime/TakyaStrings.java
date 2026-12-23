@@ -5,42 +5,45 @@ import java.security.MessageDigest;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
- * Minimal runtime decoder for strings encrypted by Takya stage 2.
+ * Runtime decoder for strings encrypted by Takya.
  *
- * <p>Cipher: IETF ChaCha20 (RFC 8439). For vault index {@code i} the 12-byte nonce is
- * the first 12 bytes of {@code SHA-256(key || "takya-string-v1" || i_le32)}. The
- * payload blob is {@code TKY1 | count:u32le | {len:u32le | ciphertext}*}.
+ * <p>Cipher: IETF ChaCha20 (RFC 8439). Shard keys are
+ * {@code SHA-256(master || "takya-shard-v2" || shard_le32)}. The nonce for
+ * {@code (shard, local, salt)} is the first 12 bytes of
+ * {@code SHA-256(shard_key || "takya-string-v2" || local_le32 || salt_le32)}.
+ * The payload blob is {@code TKY2 | count | mix | shard_count | entries}.
  *
- * <p>Decoded values are cached in an {@link AtomicReferenceArray} so hot loops and
- * Compose recomposition do not re-decrypt on every call.
+ * <p>Call-sites pass a mixed index and a per-site salt. Decoded values are
+ * cached by physical index so hot loops do not re-decrypt.
  */
 public final class TakyaStrings {
-    private static final byte[] NONCE_DOMAIN = "takya-string-v1".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] NONCE_DOMAIN = "takya-string-v2".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] SHARD_DOMAIN = "takya-shard-v2".getBytes(StandardCharsets.US_ASCII);
     private static final Object LOCK = new Object();
     private static volatile AtomicReferenceArray<String> cache;
-    private static volatile byte[][] ciphertexts;
-    private static volatile byte[] key;
+    private static volatile Entry[] entries;
+    private static volatile byte[] master;
+    private static volatile int mix;
 
     private TakyaStrings() {}
 
-    public static String d(int id) {
+    public static String d(int mixedId, int salt) {
+        ensureInit();
+        int physical = mixedId ^ salt ^ mix;
         AtomicReferenceArray<String> local = cache;
-        if (local != null) {
-            String hit = local.get(id);
+        if (physical >= 0 && physical < local.length()) {
+            String hit = local.get(physical);
             if (hit != null) {
                 return hit;
             }
         }
-        ensureInit();
-        local = cache;
-        String hit = local.get(id);
-        if (hit != null) {
-            return hit;
+        String decoded = decrypt(physical, salt);
+        if (physical >= 0 && physical < local.length()) {
+            local.compareAndSet(physical, null, decoded);
+            String stored = local.get(physical);
+            return stored != null ? stored : decoded;
         }
-        String decoded = decrypt(id);
-        local.compareAndSet(id, null, decoded);
-        String stored = local.get(id);
-        return stored != null ? stored : decoded;
+        return decoded;
     }
 
     private static void ensureInit() {
@@ -56,58 +59,73 @@ public final class TakyaStrings {
             if (loadedKey == null || loadedKey.length != 32) {
                 throw new IllegalStateException("Takya vault key is missing");
             }
-            byte[][] entries = parsePayload(payload);
-            key = loadedKey;
-            ciphertexts = entries;
-            cache = new AtomicReferenceArray<String>(entries.length);
+            Parsed parsed = parsePayload(payload);
+            master = loadedKey;
+            mix = parsed.mix;
+            entries = parsed.entries;
+            cache = new AtomicReferenceArray<String>(parsed.entries.length);
         }
     }
 
-    private static String decrypt(int id) {
-        byte[][] entries = ciphertexts;
-        byte[] loadedKey = key;
-        if (entries == null || loadedKey == null || id < 0 || id >= entries.length) {
-            throw new IllegalArgumentException("Takya string id out of range: " + id);
+    private static String decrypt(int physical, int salt) {
+        Entry[] table = entries;
+        byte[] loadedMaster = master;
+        if (table == null || loadedMaster == null || physical < 0 || physical >= table.length) {
+            throw new IllegalArgumentException("Takya string id out of range: " + physical);
         }
         if (TakyaStringVault.MODE == 1) {
             return TakyaNativeBridge.decryptString(
-                    loadedKey, TakyaStringVault.NONCE, TakyaStringVault.PAYLOAD, id);
+                    loadedMaster, TakyaStringVault.NONCE, TakyaStringVault.PAYLOAD, physical, salt);
         }
-        byte[] nonce = nonceForIndex(loadedKey, id);
-        byte[] plain = chacha20Xor(loadedKey, nonce, entries[id]);
+        Entry entry = table[physical];
+        byte[] key = shardKey(loadedMaster, entry.shard);
+        byte[] nonce = nonceForEntry(key, entry.local, salt);
+        byte[] plain = chacha20Xor(key, nonce, entry.ciphertext);
         return new String(plain, StandardCharsets.UTF_8);
     }
 
-    static byte[][] parsePayload(byte[] blob) {
-        if (blob == null || blob.length < 8
-                || blob[0] != 'T' || blob[1] != 'K' || blob[2] != 'Y' || blob[3] != '1') {
+    static Parsed parsePayload(byte[] blob) {
+        if (blob == null || blob.length < 16
+                || blob[0] != 'T' || blob[1] != 'K' || blob[2] != 'Y' || blob[3] != '2') {
             throw new IllegalStateException("Takya payload magic mismatch");
         }
         int count = readU32(blob, 4);
-        byte[][] entries = new byte[count][];
-        int cursor = 8;
+        int mixValue = readU32(blob, 8);
+        int shards = readU32(blob, 12);
+        Entry[] parsed = new Entry[count];
+        int cursor = 16;
         for (int i = 0; i < count; i++) {
-            int len = readU32(blob, cursor);
-            cursor += 4;
-            byte[] entry = new byte[len];
-            System.arraycopy(blob, cursor, entry, 0, len);
+            int shard = readU32(blob, cursor);
+            int local = readU32(blob, cursor + 4);
+            int len = readU32(blob, cursor + 8);
+            cursor += 12;
+            byte[] cipher = new byte[len];
+            System.arraycopy(blob, cursor, cipher, 0, len);
             cursor += len;
-            entries[i] = entry;
+            parsed[i] = new Entry(shard, local, cipher);
         }
-        return entries;
+        return new Parsed(mixValue, shards, parsed);
     }
 
-    static byte[] nonceForIndex(byte[] keyBytes, int index) {
+    static byte[] shardKey(byte[] masterKey, int shard) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update(masterKey);
+            digest.update(SHARD_DOMAIN);
+            digest.update(le32(shard));
+            return digest.digest();
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    static byte[] nonceForEntry(byte[] keyBytes, int local, int salt) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             digest.update(keyBytes);
             digest.update(NONCE_DOMAIN);
-            digest.update(new byte[] {
-                (byte) index,
-                (byte) (index >>> 8),
-                (byte) (index >>> 16),
-                (byte) (index >>> 24)
-            });
+            digest.update(le32(local));
+            digest.update(le32(salt));
             byte[] hash = digest.digest();
             byte[] nonce = new byte[12];
             System.arraycopy(hash, 0, nonce, 0, 12);
@@ -179,6 +197,15 @@ public final class TakyaStrings {
         return (value << bits) | (value >>> (32 - bits));
     }
 
+    private static byte[] le32(int value) {
+        return new byte[] {
+            (byte) value,
+            (byte) (value >>> 8),
+            (byte) (value >>> 16),
+            (byte) (value >>> 24)
+        };
+    }
+
     private static int readU32(byte[] data, int offset) {
         return (data[offset] & 0xff)
                 | ((data[offset + 1] & 0xff) << 8)
@@ -191,5 +218,29 @@ public final class TakyaStrings {
         data[offset + 1] = (byte) (value >>> 8);
         data[offset + 2] = (byte) (value >>> 16);
         data[offset + 3] = (byte) (value >>> 24);
+    }
+
+    static final class Entry {
+        final int shard;
+        final int local;
+        final byte[] ciphertext;
+
+        Entry(int shard, int local, byte[] ciphertext) {
+            this.shard = shard;
+            this.local = local;
+            this.ciphertext = ciphertext;
+        }
+    }
+
+    static final class Parsed {
+        final int mix;
+        final int shardCount;
+        final Entry[] entries;
+
+        Parsed(int mix, int shardCount, Entry[] entries) {
+            this.mix = mix;
+            this.shardCount = shardCount;
+            this.entries = entries;
+        }
     }
 }

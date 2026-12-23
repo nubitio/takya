@@ -7,18 +7,22 @@ mod error;
 mod flatten;
 mod native_vault;
 mod pass;
+mod rename;
+mod seed;
 mod statics;
 mod strings;
 mod strip;
 mod vault;
 
 pub use crypto::{
-    decode_payload, decrypt_string, derive_key, encode_payload, encrypt_string, parse_seed_hex,
+    PayloadEntry, VaultPayload, decode_payload, decrypt_string, derive_key, encode_payload,
+    encrypt_string, parse_seed_hex,
 };
 pub use error::{PassError, Result};
 pub use flatten::ControlFlowFlattenPass;
 pub use native_vault::{mask_native_key, unmask_native_key};
 pub use pass::{Pass, PassConfig, PassContext, PassReport, VaultMode};
+pub use seed::{BuildSeed, RuntimeNames, SeedSource};
 pub use statics::StaticStringPass;
 pub use strings::StringEncryptionPass;
 pub use strip::StripDebugPass;
@@ -29,6 +33,9 @@ pub use vault::{
 
 use takya_dex::{DexFile, parse_container, verify_container, write_container};
 use takya_mapping::{DexStats, MappingFile, TakyaReport};
+
+use crate::rename::rename_runtime;
+use crate::strings::{collect_dex, rewrite_collected};
 
 /// Protect one DEX file. Apps with several must use [`protect_app`], which shares the vault.
 pub fn protect_dex(
@@ -50,9 +57,32 @@ pub fn protect_app(
     config: &PassConfig,
     report: &mut TakyaReport,
 ) -> Result<Vec<Vec<u8>>> {
+    let build = if let Some(master) = config.resolved_master {
+        BuildSeed {
+            master,
+            source: if config.seed_source_osrng {
+                SeedSource::OsRng
+            } else {
+                SeedSource::Explicit
+            },
+        }
+    } else {
+        BuildSeed::resolve(config.seed.as_deref())?
+    };
+    report.polymorphism.seed_source = build.source.as_str().into();
+    let names = RuntimeNames::from_master(&build.master);
+    report.polymorphism.decoder_class = names.decoder_class.clone();
+    report.polymorphism.decoder_method = names.decoder_method.clone();
+    report.polymorphism.vault_class = names.vault_class.clone();
+    report.polymorphism.vault_field_key = names.field_key.clone();
+    report.polymorphism.vault_field_payload = names.field_payload.clone();
+    report.polymorphism.vault_field_nonce = names.field_nonce.clone();
+    report.polymorphism.vault_field_mode = names.field_mode.clone();
+
     let mut vault = StringVault::with_mode(
-        derive_key(config.seed.as_deref())?,
+        build.master,
         config.vault_mode.is_native(),
+        config.vault_shards,
     );
     let mut containers = Vec::with_capacity(files.len());
     // Before any change: rewriting makes every DEX mention the runtime classes.
@@ -79,17 +109,44 @@ pub fn protect_app(
             })?;
         }
     }
-    for ((name, _), logical) in files.iter().zip(&mut containers) {
-        for dex in logical {
-            StringEncryptionPass.run(&mut PassContext {
-                dex,
-                mapping,
-                config,
-                report,
-                vault: &mut vault,
-                dex_name: name.clone(),
-            })?;
+    if config.string_encryption_enabled {
+        let mut collected = Vec::new();
+        for ((name, _), logical) in files.iter().zip(&mut containers) {
+            let mut per_file = Vec::new();
+            for dex in logical {
+                let (_, candidates) = collect_dex(&mut PassContext {
+                    dex,
+                    mapping,
+                    config,
+                    report,
+                    vault: &mut vault,
+                    dex_name: name.clone(),
+                })?;
+                per_file.push(candidates);
+            }
+            collected.push(per_file);
         }
+        vault.finalize_layout();
+        report.polymorphism.vault_shards = u64::from(vault.shard_count());
+        for (((name, _), logical), per_file) in
+            files.iter().zip(&mut containers).zip(collected.iter())
+        {
+            for (dex, candidates) in logical.iter_mut().zip(per_file.iter()) {
+                rewrite_collected(
+                    &mut PassContext {
+                        dex,
+                        mapping,
+                        config,
+                        report,
+                        vault: &mut vault,
+                        dex_name: name.clone(),
+                    },
+                    candidates,
+                )?;
+            }
+        }
+    } else {
+        vault.finalize_layout();
     }
     for ((name, _), logical) in files.iter().zip(&mut containers) {
         for dex in logical {
@@ -123,6 +180,13 @@ pub fn protect_app(
         }
         let (file_i, dex_i) = vault_home.unwrap_or((0, 0));
         vault.install(&mut containers[file_i][dex_i])?;
+    }
+    if config.string_encryption_enabled && !vault.is_empty() {
+        for logical in &mut containers {
+            for dex in logical {
+                rename_runtime(dex, &names)?;
+            }
+        }
     }
     let mut out = Vec::with_capacity(files.len());
     for ((name, _), logical) in files.iter().zip(&containers) {

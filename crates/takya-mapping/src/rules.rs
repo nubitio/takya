@@ -6,11 +6,11 @@ pub fn generate_keep_rules() -> String {
 # cannot rename or strip the post-R8 injection points.
 
 -keep class io.nubit.takya.runtime.TakyaStrings {
-    public static java.lang.String d(int);
+    public static java.lang.String d(int, int);
     *;
 }
 -keepclassmembers class io.nubit.takya.runtime.TakyaStrings {
-    public static java.lang.String d(int);
+    public static java.lang.String d(int, int);
 }
 -keep class io.nubit.takya.runtime.TakyaStringVault { *; }
 -keepclassmembers class io.nubit.takya.runtime.TakyaStringVault {
@@ -52,7 +52,7 @@ mod tests {
     fn keep_rules_preserve_runtime_entry_points() {
         let rules = generate_keep_rules();
         assert!(rules.contains("io.nubit.takya.runtime.TakyaStrings"));
-        assert!(rules.contains("d(int)"));
+        assert!(rules.contains("d(int, int)"));
         assert!(rules.contains("TakyaStringVault"));
         assert!(rules.contains("io.nubit.takya.runtime.TakyaKeep"));
         assert!(rules.contains("PAYLOAD"));

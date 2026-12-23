@@ -36,7 +36,12 @@ pub struct PassConfig {
     pub exclude_packages: Vec<String>,
     pub min_length: usize,
     pub seed: Option<Vec<u8>>,
+    /// When set, protect uses this master instead of resolving `seed` again.
+    pub resolved_master: Option<[u8; 32]>,
+    pub seed_source_osrng: bool,
     pub vault_mode: VaultMode,
+    /// `0` selects the automatic shard count (`> 1` when the vault is large enough).
+    pub vault_shards: u32,
     pub flatten_enabled: bool,
     pub flatten_methods: Vec<String>,
     pub static_string_encryption: bool,
@@ -53,7 +58,10 @@ impl Default for PassConfig {
             exclude_packages: Vec::new(),
             min_length: 1,
             seed: None,
+            resolved_master: None,
+            seed_source_osrng: false,
             vault_mode: VaultMode::Dex,
+            vault_shards: 0,
             flatten_enabled: false,
             flatten_methods: Vec::new(),
             static_string_encryption: false,

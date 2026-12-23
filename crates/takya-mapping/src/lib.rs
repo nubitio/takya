@@ -13,7 +13,7 @@ pub use parser::{
     dotted_to_descriptor, package_of, parse_mapping,
 };
 pub use report::{
-    DexStats, IntegrityDexHash, IntegrityStats, ReportWarning, ResourceStats, TakyaReport,
-    read_report, write_report,
+    DexStats, IntegrityDexHash, IntegrityStats, PolymorphismStats, ReportWarning, ResourceStats,
+    TakyaReport, read_report, write_report,
 };
 pub use rules::generate_keep_rules;
