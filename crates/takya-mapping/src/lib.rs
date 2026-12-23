@@ -12,5 +12,8 @@ pub use parser::{
     ClassMapping, MappingFile, MemberMapping, MethodMapping, descriptor_to_dotted,
     dotted_to_descriptor, package_of, parse_mapping,
 };
-pub use report::{DexStats, ReportWarning, ResourceStats, TakyaReport, read_report, write_report};
+pub use report::{
+    DexStats, IntegrityDexHash, IntegrityStats, ReportWarning, ResourceStats, TakyaReport,
+    read_report, write_report,
+};
 pub use rules::generate_keep_rules;

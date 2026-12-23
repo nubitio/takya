@@ -1,6 +1,6 @@
 # Takya — Herramienta Open Source de Protección y Ofuscación Android en Rust
 
-> **Estado:** Etapa 0 + Etapa 1 + Etapa 2 + Etapa 3 + Etapa 4 (protección de recursos AAB/`resources.pb` y APK/`resources.arsc`).  
+> **Estado:** Etapa 0 + Etapa 1 + Etapa 2 + Etapa 3 + Etapa 4 + Etapa 5 (integridad runtime + `takya-runtime-jni`). MVP cerrado.  
 > **Licencia:** Apache-2.0  
 > **Coordenadas:** `io.nubit.takya`  
 > **Nombre:** **Takya** (*takyay* en quechua: firmeza, solidez, estabilidad) — ver [ADR-001](docs/adr/ADR-001-nombre-y-posicionamiento.md).
@@ -15,7 +15,7 @@ El principio rector es **complementar a R8 sin reinventarlo**: R8 ya resuelve de
 2. **Ofuscación coordinada con R8** (gestión automática de reglas `-keep`, diccionarios deterministas, adaptación de `mapping.txt`, preservación segura de Kotlin `@Metadata`, Jetpack Compose y JNI).
 3. **Cifrado de strings en bytecode DEX** con clave por build, algoritmo ligero (ChaCha20/XOR+KDF), decodificador inyectado mínimo y lista de exclusión automática para reflexión, anotaciones, enums y keys de Compose.
 4. **Protección de recursos** para APK (`resources.arsc` + AXML) y AAB (`resources.pb` en protobuf de AAPT2), con preservación explícita de recursos consultados por `getIdentifier` y metadatos del manifiesto.
-5. **Integridad runtime opcional** (verificación de firma APK/AAB, detección básica de repackaging/debug/hooking) mediante un módulo Kotlin/JNI ligero con modelo de amenazas explícito y honesto. El módulo nativo **`takya-runtime-jni` (Rust NDK) entra desde el primer MVP**.
+5. **Integridad runtime opcional** (verificación de firma APK/AAB, hashes de `classes*.dex`, detección básica de debug/repackaging) mediante `takya-integrity`, `takya-runtime-android` y el módulo nativo **`takya-runtime-jni` (Rust NDK)**, con modelo de amenazas explícito y honesto.
 6. **Plugin Gradle moderno** sobre `AndroidComponentsExtension` y `Artifacts API` (`SingleArtifact.APK` / `SingleArtifact.BUNDLE`), compatible con Configuration Cache, Build Cache y distribución de binarios Rust multiplataforma.
 
 ## 2. Arquitectura del pipeline
@@ -67,22 +67,24 @@ takya/
 │   ├── takya-mapping/          # mapping.txt R8, reglas -keep, takya-report.json
 │   ├── takya-passes/           # Pases de endurecimiento (cifrado de strings)
 │   ├── takya-res/              # Ofuscación de resources.pb (AAB) y resources.arsc (APK)
-│   └── takya-cli/              # takya inspect / verify / roundtrip / protect / keep-rules
+│   ├── takya-integrity/        # Manifiesto de integridad, hashes DEX y verificación
+│   └── takya-cli/              # takya inspect / verify / protect / verify-integrity
 ├── gradle-plugin/              # Plugin Gradle `io.nubit.takya`
 ├── runtime/
-│   └── takya-runtime-android/  # TakyaKeep, TakyaStrings, TakyaStringVault
+│   ├── takya-runtime-android/  # TakyaStrings, TakyaIntegrity, TakyaNativeBridge
+│   └── takya-runtime-jni/      # libtakya_runtime_jni.so (TracerPid, maps, CT compare)
 ├── samples/
-│   └── sample-kotlin-compose/  # App Compose + AGP 8.7 + plugin Takya
+│   ├── sample-kotlin-compose/  # App Compose + AGP 8.7 + plugin Takya
+│   └── sample-jni/             # Sample de métodos native + integridad
 ├── docs/
 │   ├── adr/                    # ADR-001 a ADR-008
 │   ├── validation-stage-1.md
 │   ├── validation-stage-2.md
 │   ├── validation-stage-3.md
-│   └── validation-stage-4.md
-└── .github/workflows/ci.yml    # fmt, clippy, test, gradle-plugin
+│   ├── validation-stage-4.md
+│   └── validation-stage-5.md
+└── .github/workflows/ci.yml    # fmt, clippy, test, JNI host harness, gradle-plugin
 ```
-
-Crates y módulos planificados para etapas posteriores: `takya-archive`, `takya-integrity` y `runtime/takya-runtime-jni`.
 
 ## 4. Uso rápido
 
@@ -98,9 +100,12 @@ cargo run -p takya-cli -- protect \
   --output /tmp/protected.aab \
   --config takya-config.json \
   --report /tmp/takya-report.json
+cargo run -p takya-cli -- verify-integrity /tmp/protected.apk
 ```
 
-`takya protect` acepta `.dex`, `.apk` y `.aab`. En un AAB reescribe `base/dex/classes*.dex` y cualquier `*/dex/classes*.dex`. Un APK modificado debe pasar por `zipalign` y `apksigner`; un AAB, por `jarsigner`.
+`takya protect` acepta `.dex`, `.apk` y `.aab`. En un AAB reescribe `base/dex/classes*.dex` y cualquier `*/dex/classes*.dex`. Con `integrity.enabled=true` embebe `assets/takya-integrity.json` (APK) o `base/assets/takya-integrity.json` (AAB) **después** del cifrado de strings y la ofuscación de recursos. Un APK modificado debe pasar por `zipalign` y `apksigner`; un AAB, por `jarsigner`.
+
+`expectedCertSha256` acepta hex de 64 caracteres o bytes separados por `:`. Con Play App Signing hay que pegar la huella de la **App Signing Key**.
 
 ### Plugin Gradle
 
@@ -126,7 +131,13 @@ takya {
                 dryRun.set(false)
             }
             integrity {
-                enabled.set(false)
+                enabled.set(true)
+                expectedCertSha256.set("7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91")
+                policy.set("report_only") // report_only | callback | fail_fast
+                checkSignature.set(true)
+                checkDex.set(true)
+                checkDebug.set(true)
+                enableJni.set(true)
             }
             signing {
                 enabled.set(false)
@@ -136,7 +147,14 @@ takya {
 }
 ```
 
-El plugin inyecta reglas `-keep` a R8, genera `takya-config.json` y transforma `SingleArtifact.APK` / `SingleArtifact.BUNDLE` invocando el CLI. Es compatible con Configuration Cache. Hasta que existan binarios publicados, hay que apuntar `localBinaryPath` a `cargo build -p takya-cli`.
+El plugin inyecta reglas `-keep` a R8 (incluye `TakyaNativeBridge` y métodos `native`), genera `takya-config.json` y transforma `SingleArtifact.APK` / `SingleArtifact.BUNDLE` invocando el CLI. Es compatible con Configuration Cache. Hasta que existan binarios publicados, hay que apuntar `localBinaryPath` a `cargo build -p takya-cli`.
+
+La app host llama:
+
+```kotlin
+val result = TakyaIntegrity.check(context)
+// result.valid, signatureMatches, dexMatches, debuggable, findings, nativeAvailable, …
+```
 
 Tests del plugin:
 
@@ -152,6 +170,17 @@ Sample:
 cargo build -p takya-cli
 cd samples/sample-kotlin-compose
 ./gradlew :app:assembleRelease :app:bundleRelease --configuration-cache
+```
+
+JNI nativo (host + Android):
+
+```bash
+cargo build -p takya-runtime-jni
+cargo test -p takya-runtime-jni
+# Android ABIs (requiere NDK + cargo-ndk):
+# cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+#   -o samples/sample-jni/app/src/main/jniLibs \
+#   build -p takya-runtime-jni --release
 ```
 
 ## 5. Índice de ADRs
@@ -173,10 +202,10 @@ cd samples/sample-kotlin-compose
 |---|---|---|
 | **Etapa 0 — Fundaciones** | Rust Workspace, ADRs, CI/CD base (`fmt`, `clippy`, `test`). | `cargo test`, `clippy` y `fmt` verdes. |
 | **Etapa 1 — Motor DEX round-trip** | `takya-dex`: parser + IR + writer + recálculo Adler-32/SHA-1 (DEX v035–v040; detección explícita de v041). `takya-cli`: `inspect`, `verify`, `roundtrip`. | Round-trip verificable; `DexVerifier` OK; `dexdump`/`d8` validan fixtures cuando están disponibles. |
-| **Etapa 2 — Cifrado de strings + R8** | `takya-passes` (string encryption), `takya-mapping`, `takya-runtime-android` (stub mínimo). | Strings sensibles desaparecen del DEX; `takya verify` y `dexdump` OK. Tests instrumentados Compose quedan para el sample de etapas posteriores. Ver [validation-stage-2.md](docs/validation-stage-2.md). |
+| **Etapa 2 — Cifrado de strings + R8** | `takya-passes` (string encryption), `takya-mapping`, `takya-runtime-android` (stub mínimo). | Strings sensibles desaparecen del DEX; `takya verify` y `dexdump` OK. Ver [validation-stage-2.md](docs/validation-stage-2.md). |
 | **Etapa 3 — Plugin Gradle AGP 8/9** | `gradle-plugin` con `SingleArtifact.APK` / `BUNDLE`, Configuration Cache y re-firma. | `assembleRelease` y `bundleRelease` en `sample-kotlin-compose` funcionan con Configuration Cache activo. Ver [validation-stage-3.md](docs/validation-stage-3.md). |
 | **Etapa 4 — Protección de recursos** | `takya-res`: ofuscación de `resources.pb` (AAB) y `resources.arsc` (APK) con lista blanca. | `bundletool build-apks` genera APKs válidos; rutas/nombres ofuscados sin romper `getIdentifier` ni Compose. Ver [validation-stage-4.md](docs/validation-stage-4.md). |
-| **Etapa 5 — Integridad runtime y endurecimiento** | `takya-integrity` + `takya-runtime-android` + **`takya-runtime-jni` (Rust NDK, incluido en el primer MVP)**: verificación de firma, hashes DEX y anti-tampering básico (TracerPid / maps). | App detecta APK re-firmado con certificado distinto en test E2E; reporte auditable `takya-report.json`. El módulo JNI nativo forma parte del primer MVP y no se aplaza a post-MVP. |
+| **Etapa 5 — Integridad runtime y endurecimiento** | `takya-integrity` + `takya-runtime-android` + **`takya-runtime-jni`**: verificación de firma, hashes DEX y anti-tampering básico (TracerPid / maps). | Manifiesto embebido coincide con los DEX finales; un DEX alterado o un certificado distinto fallan `takya verify-integrity`. Ver [validation-stage-5.md](docs/validation-stage-5.md). |
 
 ## 7. Licencia
 

@@ -1,0 +1,55 @@
+package io.nubit.takya.runtime;
+
+/**
+ * Host JVM harness that loads {@code libtakya_runtime_jni.so} and invokes the
+ * real JNI methods. Usage:
+ *
+ * <pre>
+ * java -Djava.library.path=target/debug io.nubit.takya.runtime.TakyaNativeBridgeCheck
+ * </pre>
+ */
+public final class TakyaNativeBridgeCheck {
+    public static void main(String[] args) {
+        if (!TakyaNativeBridge.isAvailable()) {
+            throw new AssertionError(
+                    "libtakya_runtime_jni.so did not load; set -Djava.library.path");
+        }
+        int tracerPid = TakyaNativeBridge.readTracerPid();
+        if (tracerPid < 0) {
+            throw new AssertionError("nativeReadTracerPid returned " + tracerPid);
+        }
+        boolean traced = TakyaNativeBridge.isBeingTraced();
+        if (traced != (tracerPid > 0)) {
+            throw new AssertionError(
+                    "nativeIsBeingTraced=" + traced + " disagrees with TracerPid=" + tracerPid);
+        }
+        boolean maps = TakyaNativeBridge.detectSuspiciousMaps();
+        if (maps) {
+            throw new AssertionError("unexpected instrumentation artifacts in /proc/self/maps");
+        }
+        String digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        String mismatch = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdee";
+        if (!TakyaNativeBridge.constantTimeEqualsHex(digest, digest)) {
+            throw new AssertionError("constantTimeEqualsHex failed on identical digests");
+        }
+        if (!TakyaNativeBridge.constantTimeEqualsHex(
+                digest,
+                "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF")) {
+            throw new AssertionError("constantTimeEqualsHex failed on colon-separated digest");
+        }
+        if (TakyaNativeBridge.constantTimeEqualsHex(digest, mismatch)) {
+            throw new AssertionError("constantTimeEqualsHex accepted a mismatched digest");
+        }
+        if (!TakyaNativeBridge.constantTimeEqualsHexJava(digest, digest)) {
+            throw new AssertionError("Java fallback constant-time compare failed");
+        }
+        System.out.println(
+                "OK jni tracerPid="
+                        + tracerPid
+                        + " traced="
+                        + traced
+                        + " suspiciousMaps="
+                        + maps
+                        + " constantTimeEqualsHex=match+mismatch");
+    }
+}

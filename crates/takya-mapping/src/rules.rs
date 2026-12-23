@@ -23,6 +23,19 @@ pub fn generate_keep_rules() -> String {
     @io.nubit.takya.runtime.TakyaKeep *;
 }
 -keep @io.nubit.takya.runtime.TakyaKeep class * { *; }
+
+# Runtime integrity + JNI. Native method names are the JNI ABI; R8 must not
+# strip or rename TakyaNativeBridge or its native methods.
+-keep class io.nubit.takya.runtime.TakyaIntegrity { *; }
+-keep class io.nubit.takya.runtime.TakyaIntegrity$Callback { *; }
+-keep class io.nubit.takya.runtime.TakyaIntegrityResult { *; }
+-keep class io.nubit.takya.runtime.TakyaIntegrityPolicy { *; }
+-keep class io.nubit.takya.runtime.TakyaIntegrityException { *; }
+-keep class io.nubit.takya.runtime.TakyaIntegrityManifest { *; }
+-keep class io.nubit.takya.runtime.TakyaNativeBridge { *; }
+-keepclasseswithmembernames class io.nubit.takya.runtime.TakyaNativeBridge {
+    native <methods>;
+}
 "
     .to_string()
 }
@@ -39,5 +52,10 @@ mod tests {
         assert!(rules.contains("TakyaStringVault"));
         assert!(rules.contains("io.nubit.takya.runtime.TakyaKeep"));
         assert!(rules.contains("PAYLOAD"));
+        assert!(rules.contains("io.nubit.takya.runtime.TakyaIntegrity"));
+        assert!(rules.contains("TakyaIntegrityResult"));
+        assert!(rules.contains("TakyaIntegrityPolicy"));
+        assert!(rules.contains("TakyaNativeBridge"));
+        assert!(rules.contains("native <methods>"));
     }
 }

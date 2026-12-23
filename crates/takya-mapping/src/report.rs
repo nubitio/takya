@@ -20,6 +20,8 @@ pub struct TakyaReport {
     pub dex_after: Vec<DexStats>,
     #[serde(default)]
     pub resources: ResourceStats,
+    #[serde(default)]
+    pub integrity: IntegrityStats,
     pub notes: Vec<String>,
 }
 
@@ -33,6 +35,30 @@ pub struct ResourceStats {
     pub paths_renamed: u64,
     pub excluded: u64,
     pub excluded_by_reason: BTreeMap<String, u64>,
+    pub warnings: Vec<String>,
+}
+
+/// One DEX digest recorded by the Stage 5 integrity pass.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IntegrityDexHash {
+    pub name: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// Runtime-integrity counters written by Stage 5.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IntegrityStats {
+    pub enabled: bool,
+    pub policy: String,
+    pub expected_cert_sha256: Option<String>,
+    pub dex_count: u64,
+    pub dex: Vec<IntegrityDexHash>,
+    pub check_signature: bool,
+    pub check_dex: bool,
+    pub check_debug: bool,
+    pub enable_jni: bool,
+    pub manifest_path: String,
     pub warnings: Vec<String>,
 }
 
@@ -71,6 +97,7 @@ impl TakyaReport {
             dex_before: Vec::new(),
             dex_after: Vec::new(),
             resources: ResourceStats::default(),
+            integrity: IntegrityStats::default(),
             notes: Vec::new(),
         }
     }

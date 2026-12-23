@@ -52,6 +52,11 @@ class TakyaPluginFunctionalTest {
                         }
                         integrity {
                             enabled.set(false)
+                            policy.set("report_only")
+                            checkSignature.set(true)
+                            checkDex.set(true)
+                            checkDebug.set(true)
+                            enableJni.set(true)
                         }
                         signing {
                             enabled.set(false)
@@ -97,6 +102,8 @@ class TakyaPluginFunctionalTest {
 
         val keep = File(root, "build/takya/takya-rules.pro").readText()
         assertTrue(keep.contains("io.nubit.takya.runtime.TakyaStrings"))
+        assertTrue(keep.contains("io.nubit.takya.runtime.TakyaNativeBridge"))
+        assertTrue(keep.contains("native <methods>"))
         assertTrue(keep.contains("-keep"))
 
         val config = File(root, "build/takya/takya-config.json").readText()

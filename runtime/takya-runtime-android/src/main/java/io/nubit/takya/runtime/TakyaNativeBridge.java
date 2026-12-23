@@ -1,0 +1,118 @@
+package io.nubit.takya.runtime;
+
+/**
+ * JNI bridge to {@code libtakya_runtime_jni.so}.
+ *
+ * <p>Loading is best-effort: if the native library is not packaged for the
+ * current ABI, {@link #isAvailable()} stays {@code false} and callers fall back
+ * to the Java implementations. R8 must keep this class and every {@code native}
+ * method; see the generated Takya keep rules.
+ */
+public final class TakyaNativeBridge {
+    private static final boolean AVAILABLE;
+
+    static {
+        boolean loaded = false;
+        try {
+            System.loadLibrary("takya_runtime_jni");
+            loaded = true;
+        } catch (UnsatisfiedLinkError ignored) {
+            loaded = false;
+        }
+        AVAILABLE = loaded;
+    }
+
+    private TakyaNativeBridge() {}
+
+    /** {@code true} when {@code libtakya_runtime_jni.so} loaded for this ABI. */
+    public static boolean isAvailable() {
+        return AVAILABLE;
+    }
+
+    public static int readTracerPid() {
+        if (!AVAILABLE) {
+            return -1;
+        }
+        try {
+            return nativeReadTracerPid();
+        } catch (UnsatisfiedLinkError e) {
+            return -1;
+        }
+    }
+
+    public static boolean isBeingTraced() {
+        if (!AVAILABLE) {
+            return false;
+        }
+        try {
+            return nativeIsBeingTraced();
+        } catch (UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+
+    public static boolean detectSuspiciousMaps() {
+        if (!AVAILABLE) {
+            return false;
+        }
+        try {
+            return nativeDetectSuspiciousMaps();
+        } catch (UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+
+    /**
+     * Constant-time hex comparison. Uses JNI when available, otherwise the Java
+     * fallback so a missing {@code .so} never skips the comparison.
+     */
+    public static boolean constantTimeEqualsHex(String left, String right) {
+        if (AVAILABLE) {
+            try {
+                return nativeConstantTimeEqualsHex(left, right);
+            } catch (UnsatisfiedLinkError ignored) {
+                // Fall through to the Java implementation.
+            }
+        }
+        return constantTimeEqualsHexJava(left, right);
+    }
+
+    static boolean constantTimeEqualsHexJava(String left, String right) {
+        if (left == null || right == null) {
+            return false;
+        }
+        String a = normalizeHex(left);
+        String b = normalizeHex(right);
+        int max = Math.max(a.length(), b.length());
+        int diff = a.length() ^ b.length();
+        for (int i = 0; i < max; i++) {
+            char ca = i < a.length() ? a.charAt(i) : 0;
+            char cb = i < b.length() ? b.charAt(i) : 0;
+            diff |= ca ^ cb;
+        }
+        return diff == 0 && a.length() > 0;
+    }
+
+    private static String normalizeHex(String value) {
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch == ':' || ch == ' ') {
+                continue;
+            }
+            if (ch >= 'A' && ch <= 'F') {
+                ch = (char) (ch + 32);
+            }
+            sb.append(ch);
+        }
+        return sb.toString();
+    }
+
+    static native int nativeReadTracerPid();
+
+    static native boolean nativeIsBeingTraced();
+
+    static native boolean nativeDetectSuspiciousMaps();
+
+    static native boolean nativeConstantTimeEqualsHex(String left, String right);
+}

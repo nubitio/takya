@@ -1,0 +1,160 @@
+//! Embed an integrity manifest after string-encryption and resource passes.
+
+use std::fs;
+use std::path::Path;
+
+use crate::cert::normalize_cert_sha256;
+use crate::error::{IntegrityError, Result};
+use crate::hash::{ArchiveKind, hash_dex_entries};
+use crate::manifest::IntegrityManifest;
+use crate::policy::{IntegrityChecks, IntegrityPolicy};
+use crate::verify::verify_archive_bytes;
+use crate::ziprw::{find_entry, read_zip, write_zip_with_entry};
+
+/// Inputs for the Stage 5 integrity pass.
+#[derive(Debug, Clone)]
+pub struct IntegrityOptions {
+    pub policy: IntegrityPolicy,
+    pub expected_cert_sha256: Option<String>,
+    pub checks: IntegrityChecks,
+}
+
+impl Default for IntegrityOptions {
+    fn default() -> Self {
+        Self {
+            policy: IntegrityPolicy::ReportOnly,
+            expected_cert_sha256: None,
+            checks: IntegrityChecks::default(),
+        }
+    }
+}
+
+/// Auditable counters written into `takya-report.json`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct IntegrityReport {
+    pub enabled: bool,
+    pub policy: String,
+    pub expected_cert_sha256: Option<String>,
+    pub dex_count: u64,
+    pub dex: Vec<crate::hash::DexDigest>,
+    pub checks: IntegrityChecks,
+    pub manifest_path: String,
+    pub warnings: Vec<String>,
+}
+
+/// Hash final DEX files, embed the manifest and re-verify the archive.
+pub fn protect_integrity_bytes(
+    archive: &[u8],
+    kind: ArchiveKind,
+    options: &IntegrityOptions,
+) -> Result<(Vec<u8>, IntegrityReport)> {
+    let expected = match options.expected_cert_sha256.as_deref() {
+        Some(value) if !value.trim().is_empty() => Some(normalize_cert_sha256(value)?),
+        _ => None,
+    };
+    if options.checks.check_signature && expected.is_none() {
+        return Err(IntegrityError::msg(
+            "integrity.checkSignature=true requires expectedCertSha256 (Play App Signing or local keystore SHA-256)",
+        ));
+    }
+
+    let entries = read_zip(archive)?;
+    let named: Vec<(String, Vec<u8>)> = entries
+        .iter()
+        .map(|e| (e.name.clone(), e.data.clone()))
+        .collect();
+    let dex = hash_dex_entries(kind, &named)?;
+    let manifest = IntegrityManifest::new(
+        options.policy,
+        expected.clone(),
+        options.checks.clone(),
+        dex.clone(),
+    );
+    let json = manifest.to_compact_json()?;
+    let manifest_path = kind.manifest_entry().to_string();
+    let rewritten = write_zip_with_entry(&entries, &manifest_path, json.as_bytes())?;
+
+    let verification = verify_archive_bytes(&rewritten, kind, expected.as_deref())?;
+    if !verification.dex_matches {
+        return Err(IntegrityError::msg(
+            "integrity manifest DEX hashes do not match the rewritten archive",
+        ));
+    }
+
+    let mut warnings = honest_warnings(kind, options, expected.as_deref());
+    if find_entry(&entries, &manifest_path).is_some() {
+        warnings.push(format!(
+            "replaced existing {manifest_path} with a freshly hashed manifest"
+        ));
+    }
+
+    let report = IntegrityReport {
+        enabled: true,
+        policy: options.policy.as_str().into(),
+        expected_cert_sha256: expected,
+        dex_count: dex.len() as u64,
+        dex,
+        checks: options.checks.clone(),
+        manifest_path,
+        warnings,
+    };
+    Ok((rewritten, report))
+}
+
+/// File-level wrapper around [`protect_integrity_bytes`].
+pub fn protect_integrity_file(
+    input: &Path,
+    output: &Path,
+    kind: ArchiveKind,
+    options: &IntegrityOptions,
+) -> Result<IntegrityReport> {
+    let bytes = fs::read(input)?;
+    let (rewritten, report) = protect_integrity_bytes(&bytes, kind, options)?;
+    if let Some(parent) = output.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(output, rewritten)?;
+    Ok(report)
+}
+
+fn honest_warnings(
+    kind: ArchiveKind,
+    options: &IntegrityOptions,
+    expected: Option<&str>,
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    warnings.push(
+        "Client-side integrity can be patched on a rooted or instrumented device. Takya does not replace Play Integrity API or server-side checks."
+            .into(),
+    );
+    if options.checks.check_signature {
+        warnings.push(
+            "With Google Play App Signing, expectedCertSha256 must be the App Signing Key certificate, not the upload keystore used in CI."
+                .into(),
+        );
+    } else {
+        warnings
+            .push("checkSignature=false; certificate pinning is disabled for this variant.".into());
+    }
+    if expected.is_none() {
+        warnings.push(
+            "expectedCertSha256 is unset; runtime signature comparison will be skipped.".into(),
+        );
+    }
+    if kind == ArchiveKind::Aab {
+        warnings.push(
+            "Play re-packages AAB splits. Runtime DEX hashing covers the installed base APK (sourceDir classes*.dex), not every Play-generated split."
+                .into(),
+        );
+    }
+    if options.checks.enable_jni {
+        warnings.push(
+            "enableJni=true: native TracerPid/maps checks run only when libtakya_runtime_jni.so is packaged for the device ABI; otherwise the runtime records nativeAvailable=false."
+                .into(),
+        );
+    }
+    warnings
+}

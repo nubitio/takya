@@ -49,6 +49,21 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     @get:Optional
     abstract val expectedCertSha256: Property<String>
 
+    @get:Input
+    abstract val integrityPolicy: Property<String>
+
+    @get:Input
+    abstract val checkSignature: Property<Boolean>
+
+    @get:Input
+    abstract val checkDex: Property<Boolean>
+
+    @get:Input
+    abstract val checkDebug: Property<Boolean>
+
+    @get:Input
+    abstract val enableJni: Property<Boolean>
+
     @get:OutputFile
     abstract val configFile: RegularFileProperty
 
@@ -69,6 +84,11 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 resourceDryRun = resourceDryRun.get(),
                 integrityEnabled = integrityEnabled.get(),
                 expectedCertSha256 = expectedCertSha256.orNull,
+                integrityPolicy = integrityPolicy.get(),
+                checkSignature = checkSignature.get(),
+                checkDex = checkDex.get(),
+                checkDebug = checkDebug.get(),
+                enableJni = enableJni.get(),
             )
         TakyaConfigJson.write(configFile.get().asFile, model)
         logger.lifecycle("Takya: wrote {}", configFile.get().asFile)
