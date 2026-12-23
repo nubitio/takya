@@ -364,7 +364,7 @@ fn protect_obfuscates_apk_and_aab_resources_and_honors_dry_run() {
     assert!(protect.status.success(), "{protect:?}");
     let apk_bytes = fs::read(&apk_out).unwrap();
     let zip = zip::ZipArchive::new(std::io::Cursor::new(apk_bytes)).unwrap();
-    let names: Vec<_> = zip.file_names().map(|n| n.to_string()).collect();
+    let names: Vec<_> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
     assert!(names.iter().any(|n| n == "res/mipmap/ic_launcher.png"));
     assert!(!names.iter().any(|n| n == "res/drawable/secret_badge.xml"));
 
@@ -384,7 +384,7 @@ fn protect_obfuscates_apk_and_aab_resources_and_honors_dry_run() {
     ]);
     assert!(protect_aab.status.success(), "{protect_aab:?}");
     let aab_zip = zip::ZipArchive::new(std::fs::File::open(&aab_out).unwrap()).unwrap();
-    let aab_names: Vec<_> = aab_zip.file_names().map(|n| n.to_string()).collect();
+    let aab_names: Vec<_> = aab_zip.file_names().map(|n| n.unwrap().into_owned()).collect();
     assert!(
         aab_names
             .iter()

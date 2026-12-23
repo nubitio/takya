@@ -138,7 +138,7 @@ fn takya_integrity_test_rewrite(archive: &[u8]) -> Vec<(String, Vec<u8>)> {
         if file.is_dir() {
             continue;
         }
-        let name = file.name().to_string();
+        let name = file.name().unwrap().into_owned();
         let mut data = Vec::new();
         std::io::Read::read_to_end(&mut file, &mut data).unwrap();
         entries.push((name, data));
