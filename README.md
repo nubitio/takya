@@ -7,7 +7,7 @@
 
 ## 1. Resumen ejecutivo
 
-**Takya** es una herramienta open source de protección y endurecimiento de aplicaciones Android (APK y AAB) con un motor principal de alto rendimiento escrito en **Rust** y un **plugin de Gradle** para proyectos Kotlin/Java modernos (AGP 8.x/9.x).
+**Takya** es una herramienta open source de protección y endurecimiento de aplicaciones Android (APK y AAB). El producto es un **motor de alto rendimiento escrito en Rust**, expuesto como binario (`takya`), que se integra como **un paso de CI** sobre el artefacto ya compilado por R8. Para proyectos que lo prefieran, un **plugin de Gradle opcional** (AGP 8.x/9.x) cablea ese mismo binario dentro del build y habilita la selección por anotación. Ver [ADR-009](docs/adr/ADR-009-cli-primero-plugin-opcional.md).
 
 El principio rector es **complementar a R8 sin reinventarlo**: R8 ya resuelve de forma madura el *shrinking*, *tree-shaking*, *inlining*, desugaring, optimización y renombrado base de clases/métodos/campos. Takya se ubica como una etapa auditable de **post-procesamiento y endurecimiento** que cubre las capas que R8 no provee:
 
@@ -16,7 +16,7 @@ El principio rector es **complementar a R8 sin reinventarlo**: R8 ya resuelve de
 3. **Cifrado de strings en bytecode DEX** con clave por build, algoritmo ligero (ChaCha20/XOR+KDF), decodificador inyectado mínimo y lista de exclusión automática para reflexión, anotaciones, enums y keys de Compose.
 4. **Protección de recursos** para APK (`resources.arsc` + AXML) y AAB (`resources.pb` en protobuf de AAPT2), con preservación explícita de recursos consultados por `getIdentifier` y metadatos del manifiesto.
 5. **Integridad runtime opcional** (verificación de firma APK/AAB, hashes de `classes*.dex`, detección básica de debug/repackaging) mediante `takya-integrity`, `takya-runtime-android` y el módulo nativo **`takya-runtime-jni` (Rust NDK)**, con modelo de amenazas explícito y honesto.
-6. **Plugin Gradle moderno** sobre `AndroidComponentsExtension` y `Artifacts API` (`SingleArtifact.APK` / `SingleArtifact.BUNDLE`), compatible con Configuration Cache, Build Cache y distribución de binarios Rust multiplataforma.
+6. **Plugin Gradle opcional** sobre `AndroidComponentsExtension` y `Artifacts API` (`SingleArtifact.APK` / `SingleArtifact.BUNDLE`), compatible con Configuration Cache, Build Cache y distribución de binarios Rust multiplataforma. El mismo binario se usa idénticamente desde cualquier CI sin Gradle (camino recomendado).
 
 ## 2. Arquitectura del pipeline
 
@@ -77,7 +77,7 @@ takya/
 │   ├── sample-kotlin-compose/  # App Compose + AGP 8.7 + plugin Takya
 │   └── sample-jni/             # Sample de métodos native + integridad
 ├── docs/
-│   ├── adr/                    # ADR-001 a ADR-008
+│   ├── adr/                    # ADR-001 a ADR-009
 │   ├── validation-stage-1.md
 │   ├── validation-stage-2.md
 │   ├── validation-stage-3.md
@@ -108,7 +108,9 @@ cargo run -p takya-cli -- verify-integrity /tmp/protected.apk
 
 `expectedCertSha256` acepta hex de 64 caracteres o bytes separados por `:`. Con Play App Signing hay que pegar la huella de la **App Signing Key**.
 
-### Plugin Gradle
+En CI el camino recomendado es un paso tras el build de R8 — `takya keep-rules` (a R8) → `takya protect` → `zipalign` + `apksigner` — sin Gradle. La receta completa está en [docs/production-guide.md](docs/production-guide.md).
+
+### Plugin Gradle (opcional)
 
 ```kotlin
 plugins {
@@ -196,6 +198,7 @@ cargo test -p takya-runtime-jni
 | [ADR-006](docs/adr/ADR-006-integridad-runtime-y-modelo-de-amenazas.md) | Integridad runtime y modelo de amenazas | Defensa en profundidad honesta; `takya-runtime-jni` entra en el primer MVP. |
 | [ADR-007](docs/adr/ADR-007-plugin-gradle-agp-y-puente-rust.md) | Plugin Gradle (AGP 8.x/9.x) y puente con Rust | `AndroidComponentsExtension` + invocación CLI determinista con binarios precompilados por plataforma. |
 | [ADR-008](docs/adr/ADR-008-workspace-rust-testing-y-cicd.md) | Rust Workspace, pruebas automatizadas y CI/CD | Pirámide de tests: unitarios, property-based/fuzzing DEX, validación con `dexdump`/`d8` y tests E2E en Android. |
+| [ADR-009](docs/adr/ADR-009-cli-primero-plugin-opcional.md) | CLI primero, plugin Gradle opcional | El binario `takya` es el camino de integración de primera clase (paso de CI); el plugin queda como opción para el flujo de anotaciones. |
 
 ## 6. Roadmap incremental del MVP
 
