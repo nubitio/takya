@@ -30,6 +30,13 @@ class TakyaConfigJsonTest {
                     checkDex = true,
                     checkDebug = true,
                     enableJni = true,
+                    vaultMode = "dex",
+                    flattenEnabled = false,
+                    flattenMethods = emptyList(),
+                    staticStringEncryptionEnabled = false,
+                    staticStringFields = emptyList(),
+                    stripSourceFile = false,
+                    stripDebugInfo = false,
                 ),
             )
         val expected =
@@ -44,7 +51,8 @@ class TakyaConfigJsonTest {
                 "includePackages": ["io.nubit.sample"],
                 "excludePackages": ["io.nubit.sample.legacy"],
                 "minLength": 4,
-                "seed": "74616b7961"
+                "seed": "74616b7961",
+                "vaultMode": "dex"
               },
               "resourceObfuscation": {
                 "enabled": false,
@@ -59,7 +67,17 @@ class TakyaConfigJsonTest {
                 "checkDex": true,
                 "checkDebug": true,
                 "enableJni": true
-              }
+              },
+              "controlFlowFlattening": {
+                "enabled": false,
+                "methods": []
+              },
+              "staticStringEncryption": {
+                "enabled": false,
+                "fields": []
+              },
+              "stripSourceFile": false,
+              "stripDebugInfo": false
             }
 
             """.trimIndent()

@@ -4,6 +4,30 @@ use takya_mapping::{MappingFile, TakyaReport};
 use crate::error::Result;
 use crate::vault::StringVault;
 
+/// Where string decryption runs at runtime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VaultMode {
+    #[default]
+    Dex,
+    Native,
+}
+
+impl VaultMode {
+    pub fn parse(value: &str) -> Result<Self> {
+        match value {
+            "dex" | "" => Ok(Self::Dex),
+            "native" => Ok(Self::Native),
+            other => Err(crate::error::PassError::Message(format!(
+                "unsupported strings.vaultMode '{other}'; expected dex or native"
+            ))),
+        }
+    }
+
+    pub fn is_native(self) -> bool {
+        matches!(self, Self::Native)
+    }
+}
+
 /// Shared configuration for hardening passes.
 #[derive(Debug, Clone)]
 pub struct PassConfig {
@@ -11,6 +35,13 @@ pub struct PassConfig {
     pub exclude_packages: Vec<String>,
     pub min_length: usize,
     pub seed: Option<Vec<u8>>,
+    pub vault_mode: VaultMode,
+    pub flatten_enabled: bool,
+    pub flatten_methods: Vec<String>,
+    pub static_string_encryption: bool,
+    pub static_string_fields: Vec<String>,
+    pub strip_source_file: bool,
+    pub strip_debug_info: bool,
 }
 
 impl Default for PassConfig {
@@ -20,6 +51,13 @@ impl Default for PassConfig {
             exclude_packages: Vec::new(),
             min_length: 1,
             seed: None,
+            vault_mode: VaultMode::Dex,
+            flatten_enabled: false,
+            flatten_methods: Vec::new(),
+            static_string_encryption: false,
+            static_string_fields: Vec::new(),
+            strip_source_file: false,
+            strip_debug_info: false,
         }
     }
 }

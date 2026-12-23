@@ -4,17 +4,26 @@
 
 mod crypto;
 mod error;
+mod flatten;
 mod pass;
+mod statics;
 mod strings;
+mod strip;
 mod vault;
 
 pub use crypto::{
     decode_payload, decrypt_string, derive_key, encode_payload, encrypt_string, parse_seed_hex,
 };
 pub use error::{PassError, Result};
-pub use pass::{Pass, PassConfig, PassContext, PassReport};
+pub use flatten::ControlFlowFlattenPass;
+pub use pass::{Pass, PassConfig, PassContext, PassReport, VaultMode};
+pub use statics::StaticStringPass;
 pub use strings::StringEncryptionPass;
-pub use vault::{KEEP_DESC, STRINGS_CLASS, StringVault, VAULT_CLASS};
+pub use strip::StripDebugPass;
+pub use vault::{
+    ENCRYPT_DESC, FLATTEN_DESC, KEEP_DESC, NATIVE_BRIDGE_CLASS, STRINGS_CLASS, StringVault,
+    VAULT_CLASS,
+};
 
 use takya_dex::{DexFile, parse_container, verify_container, write_container};
 use takya_mapping::{DexStats, MappingFile, TakyaReport};
@@ -39,7 +48,10 @@ pub fn protect_app(
     config: &PassConfig,
     report: &mut TakyaReport,
 ) -> Result<Vec<Vec<u8>>> {
-    let mut vault = StringVault::new(derive_key(config.seed.as_deref())?);
+    let mut vault = StringVault::with_mode(
+        derive_key(config.seed.as_deref())?,
+        config.vault_mode.is_native(),
+    );
     let mut containers = Vec::with_capacity(files.len());
     // Before any change: rewriting makes every DEX mention the runtime classes.
     let mut vault_home = None;
@@ -55,7 +67,39 @@ pub fn protect_app(
     }
     for ((name, _), logical) in files.iter().zip(&mut containers) {
         for dex in logical {
+            StaticStringPass.run(&mut PassContext {
+                dex,
+                mapping,
+                config,
+                report,
+                vault: &mut vault,
+                dex_name: name.clone(),
+            })?;
+        }
+    }
+    for ((name, _), logical) in files.iter().zip(&mut containers) {
+        for dex in logical {
             StringEncryptionPass.run(&mut PassContext {
+                dex,
+                mapping,
+                config,
+                report,
+                vault: &mut vault,
+                dex_name: name.clone(),
+            })?;
+        }
+    }
+    for ((name, _), logical) in files.iter().zip(&mut containers) {
+        for dex in logical {
+            ControlFlowFlattenPass.run(&mut PassContext {
+                dex,
+                mapping,
+                config,
+                report,
+                vault: &mut vault,
+                dex_name: name.clone(),
+            })?;
+            StripDebugPass.run(&mut PassContext {
                 dex,
                 mapping,
                 config,

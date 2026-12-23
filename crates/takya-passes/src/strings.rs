@@ -186,7 +186,8 @@ fn analyze_method(
     };
     let method_name = method_name(ctx.dex, method.method_idx);
     let method_keep = method_has_keep(ctx.dex, class_i, method.method_idx);
-    let sensitive = sensitive_argument_pcs(ctx, code, original_class, &method_name)?;
+    let mut sensitive = sensitive_argument_pcs(ctx, code, original_class, &method_name)?;
+    sensitive.extend(wrapper_argument_pcs(ctx, class_i, code)?);
     let decoded = walk_instructions(&code.insns)?;
     for insn in decoded {
         if insn.opcode != 0x1a && insn.opcode != 0x1b {
@@ -209,8 +210,15 @@ fn analyze_method(
         } else if !is_well_formed_utf16(ctx.dex, string_idx) {
             // The vault stores UTF-8, which cannot represent an unpaired surrogate.
             Some("unpaired_surrogate")
+        } else if dest_register_too_wide(code, insn.pc) {
+            Some("high_register")
         } else if code.registers_size > 255 && in_try(code, insn.pc) {
             Some("no_scratch_register")
+        } else if code.registers_size >= 255 && in_try(code, insn.pc) {
+            // Scratch would land on v255; 8-bit invoke/const encodings still fit,
+            // but a try handler makes the extra register mandatory. Keep going
+            // when scratch v255 is available; skip only when the frame is full.
+            None
         } else {
             None
         };
@@ -228,6 +236,10 @@ fn analyze_method(
         });
     }
     Ok(())
+}
+
+fn dest_register_too_wide(code: &CodeItem, pc: u32) -> bool {
+    const_string_dest(&code.insns, pc as usize) > 255
 }
 
 fn is_well_formed_utf16(dex: &DexFile, string_idx: u32) -> bool {
@@ -489,12 +501,107 @@ fn sensitive_call(class_desc: &str, name: &str) -> Option<&'static str> {
         ("Ljava/lang/Class;", "forName") => Some("reflection"),
         (
             "Ljava/lang/Class;",
-            "getDeclaredMethod" | "getMethod" | "getDeclaredField" | "getField",
+            "getDeclaredMethod"
+            | "getMethod"
+            | "getDeclaredField"
+            | "getField"
+            | "getConstructor"
+            | "getDeclaredConstructor",
         ) => Some("reflection"),
         ("Landroid/content/res/Resources;", "getIdentifier") => Some("reflection"),
-        ("Ljava/lang/System;", "loadLibrary") => Some("jni"),
+        ("Ljava/lang/System;", "loadLibrary" | "load") => Some("jni"),
+        ("Ljava/lang/Runtime;", "loadLibrary" | "load") => Some("jni"),
         _ => None,
     }
+}
+
+/// One-hop heuristic: if this method calls a same-class/same-package wrapper that
+/// itself performs reflection or JNI lookup, exclude the literals passed into it.
+fn wrapper_argument_pcs(
+    ctx: &mut PassContext<'_>,
+    class_i: usize,
+    code: &CodeItem,
+) -> Result<HashSet<u32>> {
+    let wrappers = collect_wrapper_methods(ctx)?;
+    if wrappers.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let decoded = walk_instructions(&code.insns)?;
+    let mut last_const: HashMap<u16, (u32, u32)> = HashMap::new();
+    let mut excluded = HashSet::new();
+    let self_desc = ctx
+        .dex
+        .type_descriptor(ctx.dex.classes[class_i].class_idx)
+        .unwrap_or_default();
+    let self_pkg = package_of(&descriptor_to_dotted(&self_desc));
+    for insn in &decoded {
+        if insn.opcode == 0x1a || insn.opcode == 0x1b {
+            if let Some(idx) = insn.index {
+                let dest = const_string_dest(&code.insns, insn.pc as usize);
+                last_const.insert(dest, (insn.pc, idx));
+            }
+            continue;
+        }
+        if !is_invoke(insn.opcode) {
+            continue;
+        }
+        let Some(method_idx) = insn.index else {
+            continue;
+        };
+        if !wrappers.contains(&method_idx) {
+            continue;
+        }
+        let (target_class, target_name) = method_class_and_name(ctx.dex, method_idx);
+        let target_pkg = package_of(&descriptor_to_dotted(&target_class));
+        if target_class != self_desc && target_pkg != self_pkg {
+            continue;
+        }
+        ctx.report.warn(
+            "reflection",
+            format!("wrapper {target_class}->{target_name} keeps caller literals in clear text"),
+            Some(descriptor_to_dotted(&self_desc)),
+            Some(target_name),
+        );
+        for reg in invoke_registers(&code.insns, insn.pc as usize, insn.opcode) {
+            if let Some((pc, _)) = last_const.get(&reg) {
+                excluded.insert(*pc);
+            }
+        }
+    }
+    Ok(excluded)
+}
+
+fn collect_wrapper_methods(ctx: &PassContext<'_>) -> Result<HashSet<u32>> {
+    let mut wrappers = HashSet::new();
+    for class in &ctx.dex.classes {
+        let Some(data) = &class.class_data else {
+            continue;
+        };
+        for method in data
+            .direct_methods
+            .iter()
+            .chain(data.virtual_methods.iter())
+        {
+            let Some(code) = &method.code else {
+                continue;
+            };
+            let decoded = walk_instructions(&code.insns)?;
+            for insn in decoded {
+                if !is_invoke(insn.opcode) {
+                    continue;
+                }
+                let Some(method_idx) = insn.index else {
+                    continue;
+                };
+                let (target_class, target_name) = method_class_and_name(ctx.dex, method_idx);
+                if sensitive_call(&target_class, &target_name).is_some() {
+                    wrappers.insert(method.method_idx);
+                    break;
+                }
+            }
+        }
+    }
+    Ok(wrappers)
 }
 
 fn invoke_registers(insns: &[u16], pc: usize, opcode: u8) -> Vec<u16> {

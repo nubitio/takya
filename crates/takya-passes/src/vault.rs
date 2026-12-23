@@ -10,6 +10,9 @@ use crate::error::{PassError, Result};
 pub const VAULT_CLASS: &str = "Lio/nubit/takya/runtime/TakyaStringVault;";
 pub const STRINGS_CLASS: &str = "Lio/nubit/takya/runtime/TakyaStrings;";
 pub const KEEP_DESC: &str = "Lio/nubit/takya/runtime/TakyaKeep;";
+pub const FLATTEN_DESC: &str = "Lio/nubit/takya/runtime/TakyaFlatten;";
+pub const ENCRYPT_DESC: &str = "Lio/nubit/takya/runtime/TakyaEncrypt;";
+pub const NATIVE_BRIDGE_CLASS: &str = "Lio/nubit/takya/runtime/TakyaNativeBridge;";
 
 const ACC_PUBLIC: u32 = 0x0001;
 const ACC_PRIVATE: u32 = 0x0002;
@@ -26,14 +29,20 @@ pub struct StringVault {
     key: [u8; 32],
     ids: HashMap<String, u32>,
     ciphertexts: Vec<Vec<u8>>,
+    native_mode: bool,
 }
 
 impl StringVault {
     pub fn new(key: [u8; 32]) -> Self {
+        Self::with_mode(key, false)
+    }
+
+    pub fn with_mode(key: [u8; 32], native_mode: bool) -> Self {
         Self {
             key,
             ids: HashMap::new(),
             ciphertexts: Vec::new(),
+            native_mode,
         }
     }
 
@@ -54,12 +63,22 @@ impl StringVault {
 
     /// Write the key and the strings into the vault class of `dex`.
     pub fn install(&self, dex: &mut DexFile) -> Result<()> {
-        install_vault(dex, &self.key, &encode_payload(&self.ciphertexts))
+        install_vault(
+            dex,
+            &self.key,
+            &encode_payload(&self.ciphertexts),
+            self.native_mode,
+        )
     }
 }
 
 /// Install vault bytecode that materializes `KEY` and `PAYLOAD` in `<clinit>`.
-fn install_vault(dex: &mut DexFile, key: &[u8; 32], payload: &[u8]) -> Result<()> {
+fn install_vault(
+    dex: &mut DexFile,
+    key: &[u8; 32],
+    payload: &[u8],
+    native_mode: bool,
+) -> Result<()> {
     let class_idx = dex.intern_type(VAULT_CLASS);
     let object_idx = dex.intern_type("Ljava/lang/Object;");
     let init_idx = dex.intern_method(VAULT_CLASS, "<init>", "V", &[]);
@@ -67,6 +86,7 @@ fn install_vault(dex: &mut DexFile, key: &[u8; 32], payload: &[u8]) -> Result<()
     let object_init = dex.intern_method("Ljava/lang/Object;", "<init>", "V", &[]);
     let key_field = dex.intern_field(VAULT_CLASS, "KEY", "[B");
     let payload_field = dex.intern_field(VAULT_CLASS, "PAYLOAD", "[B");
+    let mode_field = dex.intern_field(VAULT_CLASS, "MODE", "I");
     let byte_array_type = dex.intern_type("[B") as u16;
 
     if init_idx > 0xffff || clinit_idx > 0xffff || object_init > 0xffff {
@@ -74,7 +94,7 @@ fn install_vault(dex: &mut DexFile, key: &[u8; 32], payload: &[u8]) -> Result<()
             "method_ids overflow while injecting TakyaStringVault".into(),
         ));
     }
-    if key_field > 0xffff || payload_field > 0xffff {
+    if key_field > 0xffff || payload_field > 0xffff || mode_field > 0xffff {
         return Err(PassError::Message(
             "field_ids overflow while injecting TakyaStringVault".into(),
         ));
@@ -93,6 +113,8 @@ fn install_vault(dex: &mut DexFile, key: &[u8; 32], payload: &[u8]) -> Result<()
         byte_array_type,
         key_field as u16,
         payload_field as u16,
+        mode_field as u16,
+        native_mode,
         key,
         payload,
     )?;
@@ -105,6 +127,10 @@ fn install_vault(dex: &mut DexFile, key: &[u8; 32], payload: &[u8]) -> Result<()
             },
             EncodedField {
                 field_idx: payload_field,
+                access_flags: ACC_PUBLIC | ACC_STATIC,
+            },
+            EncodedField {
+                field_idx: mode_field,
                 access_flags: ACC_PUBLIC | ACC_STATIC,
             },
         ],
@@ -150,11 +176,18 @@ fn build_vault_clinit(
     byte_array_type: u16,
     key_field: u16,
     payload_field: u16,
+    mode_field: u16,
+    native_mode: bool,
     key: &[u8],
     payload: &[u8],
 ) -> Result<CodeItem> {
     let mut prefix = Vec::new();
     let mut arrays = Vec::new();
+    // const/4 v0, #0|#1 ; sput v0, MODE
+    let mode_nibble = if native_mode { 1u16 } else { 0u16 };
+    prefix.push(0x0012 | (mode_nibble << 12));
+    prefix.push(0x0067); // sput v0
+    prefix.push(mode_field);
     emit_array_prefix(&mut prefix, byte_array_type, key_field, key, &mut arrays)?;
     emit_array_prefix(
         &mut prefix,

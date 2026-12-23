@@ -67,7 +67,18 @@ object TakyaAndroidHook {
                 task.minLength.set(strings?.minLength ?: project.provider { 1 })
                 if (strings != null) {
                     task.seed.set(strings.seed)
+                    task.vaultMode.set(strings.vaultMode)
+                } else {
+                    task.vaultMode.convention("dex")
                 }
+                val flatten = variantConfig?.controlFlowFlattening
+                task.flattenEnabled.set(flatten?.enabled ?: project.provider { false })
+                task.flattenMethods.set(flatten?.methods ?: project.provider { emptyList() })
+                val staticStrings = variantConfig?.staticStringEncryption
+                task.staticStringEncryptionEnabled.set(staticStrings?.enabled ?: project.provider { false })
+                task.staticStringFields.set(staticStrings?.fields ?: project.provider { emptyList() })
+                task.stripSourceFile.set(variantConfig?.stripSourceFile ?: project.provider { false })
+                task.stripDebugInfo.set(variantConfig?.stripDebugInfo ?: project.provider { false })
                 val resources = variantConfig?.resourceObfuscation
                 task.resourceObfuscationEnabled.set(resources?.enabled ?: project.provider { false })
                 task.resourceWhitelist.set(resources?.whitelist ?: project.provider { emptyList() })

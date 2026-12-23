@@ -87,5 +87,7 @@ class BinaryResolverTest {
         assertTrue(rules.contains("TakyaStringVault"))
         assertTrue(rules.contains("io.nubit.takya.runtime.TakyaKeep"))
         assertTrue(rules.contains("PAYLOAD"))
+        assertTrue(rules.contains("TakyaFlatten"))
+        assertTrue(rules.contains("TakyaEncrypt"))
     }
 }

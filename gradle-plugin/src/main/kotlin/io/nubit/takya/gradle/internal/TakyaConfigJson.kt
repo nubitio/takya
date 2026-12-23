@@ -21,6 +21,13 @@ data class TakyaConfigModel(
     val checkDex: Boolean,
     val checkDebug: Boolean,
     val enableJni: Boolean,
+    val vaultMode: String,
+    val flattenEnabled: Boolean,
+    val flattenMethods: List<String>,
+    val staticStringEncryptionEnabled: Boolean,
+    val staticStringFields: List<String>,
+    val stripSourceFile: Boolean,
+    val stripDebugInfo: Boolean,
 )
 
 /**
@@ -42,7 +49,8 @@ object TakyaConfigJson {
         sb.append("    \"includePackages\": ").append(stringArray(model.includePackages)).append(",\n")
         sb.append("    \"excludePackages\": ").append(stringArray(model.excludePackages)).append(",\n")
         sb.append("    \"minLength\": ").append(model.minLength).append(",\n")
-        sb.append("    \"seed\": ").append(nullable(model.seed)).append("\n")
+        sb.append("    \"seed\": ").append(nullable(model.seed)).append(",\n")
+        sb.append("    \"vaultMode\": ").append(quote(model.vaultMode)).append("\n")
         sb.append("  },\n")
         sb.append("  \"resourceObfuscation\": {\n")
         sb.append("    \"enabled\": ").append(model.resourceObfuscationEnabled).append(",\n")
@@ -57,7 +65,17 @@ object TakyaConfigJson {
         sb.append("    \"checkDex\": ").append(model.checkDex).append(",\n")
         sb.append("    \"checkDebug\": ").append(model.checkDebug).append(",\n")
         sb.append("    \"enableJni\": ").append(model.enableJni).append("\n")
-        sb.append("  }\n")
+        sb.append("  },\n")
+        sb.append("  \"controlFlowFlattening\": {\n")
+        sb.append("    \"enabled\": ").append(model.flattenEnabled).append(",\n")
+        sb.append("    \"methods\": ").append(stringArray(model.flattenMethods)).append("\n")
+        sb.append("  },\n")
+        sb.append("  \"staticStringEncryption\": {\n")
+        sb.append("    \"enabled\": ").append(model.staticStringEncryptionEnabled).append(",\n")
+        sb.append("    \"fields\": ").append(stringArray(model.staticStringFields)).append("\n")
+        sb.append("  },\n")
+        sb.append("  \"stripSourceFile\": ").append(model.stripSourceFile).append(",\n")
+        sb.append("  \"stripDebugInfo\": ").append(model.stripDebugInfo).append("\n")
         sb.append("}\n")
         return sb.toString()
     }

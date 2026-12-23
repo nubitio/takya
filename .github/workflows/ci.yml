@@ -46,6 +46,7 @@ jobs:
             runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaIntegrityManifestCheck.java
           java -Djava.library.path=target/debug -cp /tmp/takya-jni-classes \
             io.nubit.takya.runtime.TakyaNativeBridgeCheck
+          cargo test -p takya-runtime-jni decrypts_roundtrip_utf8 -- --exact
           java -cp /tmp/takya-jni-classes \
             io.nubit.takya.runtime.TakyaIntegrityManifestCheck
 

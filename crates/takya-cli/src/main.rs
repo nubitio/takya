@@ -18,7 +18,7 @@ use takya_mapping::{
     IntegrityDexHash, IntegrityStats, ResourceStats, TakyaReport, generate_keep_rules,
     parse_mapping, write_report,
 };
-use takya_passes::{PassConfig, parse_seed_hex, protect_app, protect_dex};
+use takya_passes::{PassConfig, VaultMode, parse_seed_hex, protect_app, protect_dex};
 use takya_res::{ResourceOptions, inspect_resources_bytes, protect_resources_file};
 
 use crate::archive::{
@@ -358,11 +358,20 @@ fn protect_path(
     } else {
         None
     };
+    let vault_mode = VaultMode::parse(&resolved.string_encryption.vault_mode)
+        .map_err(|e| CliError::config(format!("{e}")))?;
     let pass_config = PassConfig {
         include_packages: resolved.string_encryption.include_packages.clone(),
         exclude_packages: resolved.string_encryption.exclude_packages.clone(),
         min_length: resolved.string_encryption.min_length,
         seed: seed_bytes,
+        vault_mode,
+        flatten_enabled: resolved.control_flow_flattening.enabled,
+        flatten_methods: resolved.control_flow_flattening.methods.clone(),
+        static_string_encryption: resolved.static_string_encryption.enabled,
+        static_string_fields: resolved.static_string_encryption.fields.clone(),
+        strip_source_file: resolved.strip_source_file,
+        strip_debug_info: resolved.strip_debug_info,
     };
     let mut report = TakyaReport::new();
     if let Some(variant) = &resolved.variant {

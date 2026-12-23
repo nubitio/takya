@@ -50,6 +50,9 @@ fn compile_stage2_dex() -> Option<PathBuf> {
         root.join(
             "runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaStrings.java",
         ),
+        root.join(
+            "runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaNativeBridge.java",
+        ),
         root.join("fixtures/java/Stage2Fixture.java"),
     ];
     let mut javac = Command::new("javac");
@@ -214,6 +217,9 @@ fn cross_language_decrypt_matches_java_runtime() {
         ),
         root.join(
             "runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaStrings.java",
+        ),
+        root.join(
+            "runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaNativeBridge.java",
         ),
         root.join("runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaStringsCheck.java"),
     ];

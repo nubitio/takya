@@ -16,8 +16,11 @@ pub fn generate_keep_rules() -> String {
 -keepclassmembers class io.nubit.takya.runtime.TakyaStringVault {
     public static byte[] KEY;
     public static byte[] PAYLOAD;
+    public static int MODE;
 }
 -keep @interface io.nubit.takya.runtime.TakyaKeep
+-keep @interface io.nubit.takya.runtime.TakyaFlatten
+-keep @interface io.nubit.takya.runtime.TakyaEncrypt
 -keepattributes RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations,AnnotationDefault
 -keepclassmembers class * {
     @io.nubit.takya.runtime.TakyaKeep *;

@@ -42,6 +42,13 @@ class TakyaPlugin : Plugin<Project> {
                 task.checkDex.convention(true)
                 task.checkDebug.convention(true)
                 task.enableJni.convention(true)
+                task.vaultMode.convention("dex")
+                task.flattenEnabled.convention(false)
+                task.flattenMethods.convention(emptyList())
+                task.staticStringEncryptionEnabled.convention(false)
+                task.staticStringFields.convention(emptyList())
+                task.stripSourceFile.convention(false)
+                task.stripDebugInfo.convention(false)
                 task.configFile.set(project.layout.buildDirectory.file("takya/takya-config.json"))
             }
         project.tasks.register("takyaProtect", TakyaProtectTask::class.java) { task ->
@@ -116,6 +123,13 @@ class TakyaPlugin : Plugin<Project> {
                     task.checkDex.set(variant.integrity.checkDex)
                     task.checkDebug.set(variant.integrity.checkDebug)
                     task.enableJni.set(variant.integrity.enableJni)
+                    task.vaultMode.set(variant.stringEncryption.vaultMode)
+                    task.flattenEnabled.set(variant.controlFlowFlattening.enabled)
+                    task.flattenMethods.set(variant.controlFlowFlattening.methods)
+                    task.staticStringEncryptionEnabled.set(variant.staticStringEncryption.enabled)
+                    task.staticStringFields.set(variant.staticStringEncryption.fields)
+                    task.stripSourceFile.set(variant.stripSourceFile)
+                    task.stripDebugInfo.set(variant.stripDebugInfo)
                 }
             }
         }
