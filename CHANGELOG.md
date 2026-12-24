@@ -24,6 +24,15 @@ Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
   `fail_fast` a `report_only`); comparaciones de firma y hashes en Java
   (`constantTimeEqualsHexJava`); verificación offline con
   `takya verify-integrity --expected-cert-sha256`; puente JNI opcional.
+- **Android Key Attestation.** Helper cliente `TakyaKeyAttestation` en
+  `takya-runtime-android` (API 24+ EC P-256 en Android Keystore, StrongBox en
+  API 28+ con fallback a TEE, firma opcional `SHA256withECDSA`), crate
+  verificador de backend `takya-attestation` (validación X.509 contra raíces de
+  Google Hardware Attestation, lista de revocación JSON, parser ASN.1 de la
+  extensión `1.3.6.1.4.1.11129.2.1.17` para Keymaster 2/3/4 y KeyMint 1/2/3,
+  motor de políticas `strict`/`report_only`, verificación de firma con clave
+  atestada) y subcomando `takya verify-attestation`; ver
+  [ADR-010](docs/adr/ADR-010-key-attestation.md).
 - **Aplanado de control de flujo (opt-in).** Por anotación `@TakyaFlatten` o por
   lista/patrón en `controlFlowFlattening.methods`. Dispatcher con sparse-switch;
   un gate de liveness garantiza que el resultado pasa el verificador de ART
@@ -36,9 +45,10 @@ Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
   semilla nunca se escribe en el APK; el mapeo sintético vive solo en el reporte
   privado.
 - **CLI `takya`** con los subcomandos `inspect`, `verify`, `roundtrip`,
-  `protect`, `verify-integrity`, `keep-rules` y `benchmark`. Es el camino de
-  integración de primera clase (paso de CI sobre el artefacto ya construido por
-  R8); ver [ADR-009](docs/adr/ADR-009-cli-primero-plugin-opcional.md).
+  `protect`, `verify-integrity`, `verify-attestation`, `keep-rules` y
+  `benchmark`. Es el camino de integración de primera clase (paso de CI sobre
+  el artefacto ya construido por R8); ver
+  [ADR-009](docs/adr/ADR-009-cli-primero-plugin-opcional.md).
 - **Plugin Gradle opcional** (`io.nubit.takya`) para quienes prefieran integrar
   desde el build en lugar de un paso de CI.
 - **Runtime distribuido como AAR** `io.nubit.takya:takya-runtime-android`,
