@@ -3,9 +3,9 @@
 //! These helpers mint a custom root → intermediate → leaf chain. They are not a
 //! substitute for Google-rooted device attestations.
 
+use p256::Sec1Point;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
-use p256::Sec1Point;
 use sha2::{Digest, Sha256};
 
 use crate::der::{

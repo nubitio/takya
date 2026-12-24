@@ -82,22 +82,34 @@ fn p384_public_key(spki_der: &[u8]) -> Result<p384::PublicKey> {
 fn verify_rsa_sha256(spki_der: &[u8], payload: &[u8], signature: &[u8]) -> Result<()> {
     let key = rsa_public_key(spki_der)?;
     let digest = Sha256::digest(payload);
-    key.verify(Pkcs1v15Sign::new::<rsa::sha2::Sha256>(), digest.as_slice(), signature)
-        .map_err(|_| AttestationError::msg("RSA signature verification failed"))
+    key.verify(
+        Pkcs1v15Sign::new::<rsa::sha2::Sha256>(),
+        digest.as_slice(),
+        signature,
+    )
+    .map_err(|_| AttestationError::msg("RSA signature verification failed"))
 }
 
 fn verify_rsa_sha384(spki_der: &[u8], payload: &[u8], signature: &[u8]) -> Result<()> {
     let key = rsa_public_key(spki_der)?;
     let digest = Sha384::digest(payload);
-    key.verify(Pkcs1v15Sign::new::<rsa::sha2::Sha384>(), digest.as_slice(), signature)
-        .map_err(|_| AttestationError::msg("RSA signature verification failed"))
+    key.verify(
+        Pkcs1v15Sign::new::<rsa::sha2::Sha384>(),
+        digest.as_slice(),
+        signature,
+    )
+    .map_err(|_| AttestationError::msg("RSA signature verification failed"))
 }
 
 fn verify_rsa_sha512(spki_der: &[u8], payload: &[u8], signature: &[u8]) -> Result<()> {
     let key = rsa_public_key(spki_der)?;
     let digest = Sha512::digest(payload);
-    key.verify(Pkcs1v15Sign::new::<rsa::sha2::Sha512>(), digest.as_slice(), signature)
-        .map_err(|_| AttestationError::msg("RSA signature verification failed"))
+    key.verify(
+        Pkcs1v15Sign::new::<rsa::sha2::Sha512>(),
+        digest.as_slice(),
+        signature,
+    )
+    .map_err(|_| AttestationError::msg("RSA signature verification failed"))
 }
 
 #[derive(Clone, Copy)]
