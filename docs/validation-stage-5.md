@@ -32,7 +32,7 @@ Resultado en este entorno: los tres comandos terminaron en verde.
 | `takya-runtime-jni` parser `TracerPid` + lectura real de `/proc/self/status` | OK (`TracerPid` ≥ 0) |
 | `/proc/self/maps` real en Linux; detecta `frida-agent`, `frida-gadget`, `libxposed`, `lsposed`, `substrate` | OK |
 | Comparación hex en tiempo constante (match y mismatch) | OK |
-| CLI `takya protect --integrity` embebe `assets/takya-integrity.json` y `verify-integrity` falla al alterar un DEX | OK |
+| CLI `takya protect --integrity` fija `TakyaIntegrityPin.CONFIG`, embebe `assets/takya-integrity.json` y `verify-integrity` falla al alterar un DEX, reescribir el JSON o pasar `--expected-cert-sha256` distinto | OK |
 
 ## JNI real en vivo (Rust `cdylib` ↔ JVM)
 
@@ -44,11 +44,16 @@ javac -d /tmp/takya-jni-classes \
   runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaIntegrityPolicy.java \
   runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaIntegrityManifest.java \
   runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaNativeBridgeCheck.java \
-  runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaIntegrityManifestCheck.java
+  runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaIntegrityManifestCheck.java \
+  runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaIntegrityConfig.java \
+  runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaIntegrityPin.java \
+  runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaIntegrityConfigCheck.java
 java -Djava.library.path=target/debug -cp /tmp/takya-jni-classes \
   io.nubit.takya.runtime.TakyaNativeBridgeCheck
 java -cp /tmp/takya-jni-classes \
   io.nubit.takya.runtime.TakyaIntegrityManifestCheck
+java -cp /tmp/takya-jni-classes \
+  io.nubit.takya.runtime.TakyaIntegrityConfigCheck
 ```
 
 Salida real:

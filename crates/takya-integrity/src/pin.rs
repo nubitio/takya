@@ -1,0 +1,112 @@
+//! Build-side handling of the settings pinned in the DEX.
+
+use takya_dex::{DexFile, parse_container, verify_container, write_container};
+use takya_passes::{PIN_CLASS, PinConfig, install_pin, read_pin};
+
+use crate::cert::decode_sha256_hex;
+use crate::error::{IntegrityError, Result};
+use crate::hash::{ArchiveKind, is_archive_dex};
+use crate::manifest::IntegrityManifest;
+use crate::policy::{IntegrityChecks, IntegrityPolicy};
+use crate::ziprw::ZipEntry;
+
+fn policy_code(policy: IntegrityPolicy) -> u8 {
+    match policy {
+        IntegrityPolicy::ReportOnly => 0,
+        IntegrityPolicy::Callback => 1,
+        IntegrityPolicy::FailFast => 2,
+    }
+}
+
+pub(crate) fn pin_config(
+    policy: IntegrityPolicy,
+    checks: &IntegrityChecks,
+    expected_cert_sha256: Option<&str>,
+) -> Result<PinConfig> {
+    Ok(PinConfig {
+        policy: policy_code(policy),
+        check_signature: checks.check_signature,
+        check_dex: checks.check_dex,
+        check_debug: checks.check_debug,
+        enable_jni: checks.enable_jni,
+        cert_sha256: expected_cert_sha256.map(decode_sha256_hex).transpose()?,
+    })
+}
+
+fn parse_dex(entry: &ZipEntry) -> Result<Vec<DexFile>> {
+    parse_container(&entry.data)
+        .map_err(|e| IntegrityError::msg(format!("cannot parse {}: {e}", entry.name)))
+}
+
+/// Rewrite the DEX that holds the pin class. Must run before the DEX files are hashed.
+pub(crate) fn pin_entries(
+    kind: ArchiveKind,
+    entries: &mut [ZipEntry],
+    config: &PinConfig,
+) -> Result<()> {
+    let mut pinned = false;
+    for entry in entries.iter_mut() {
+        if !is_archive_dex(kind, &entry.name) {
+            continue;
+        }
+        let mut container = parse_dex(entry)?;
+        let mut changed = false;
+        for dex in &mut container {
+            if dex.class_by_descriptor(PIN_CLASS).is_some() {
+                install_pin(dex, config).map_err(|e| IntegrityError::msg(e.to_string()))?;
+                changed = true;
+            }
+        }
+        if changed {
+            let written = write_container(&container)
+                .and_then(|bytes| verify_container(&bytes).map(|_| bytes))
+                .map_err(|e| IntegrityError::msg(format!("rewriting {}: {e}", entry.name)))?;
+            entry.data = written;
+            pinned = true;
+        }
+    }
+    if pinned {
+        Ok(())
+    } else {
+        Err(IntegrityError::msg(
+            "integrity needs io.nubit.takya.runtime.TakyaIntegrityPin in the app: add \
+             takya-runtime-android of the same version as the CLI",
+        ))
+    }
+}
+
+/// The settings pinned in the archive, if any. A DEX that does not parse is skipped, so that the
+/// verifier reports it as tampered instead of stopping here.
+pub(crate) fn pinned_config(kind: ArchiveKind, entries: &[ZipEntry]) -> Option<PinConfig> {
+    entries
+        .iter()
+        .filter(|entry| is_archive_dex(kind, &entry.name))
+        .filter_map(|entry| parse_dex(entry).ok())
+        .find_map(|container| container.iter().find_map(read_pin))
+}
+
+/// Findings for an archive whose manifest or expected certificate disagree with the pin.
+pub(crate) fn pin_findings(
+    pin: Option<&PinConfig>,
+    manifest: &IntegrityManifest,
+    expected_cert_sha256: Option<&str>,
+) -> Result<Vec<String>> {
+    let Some(pin) = pin else {
+        return Ok(vec!["integrity settings are not pinned in the DEX".into()]);
+    };
+    let mut findings = Vec::new();
+    let declared = pin_config(
+        manifest.policy,
+        &manifest.checks,
+        manifest.expected_cert_sha256.as_deref(),
+    )?;
+    if *pin != declared {
+        findings.push("integrity manifest does not match the settings pinned in the DEX".into());
+    }
+    if let Some(expected) = expected_cert_sha256
+        && pin.cert_sha256 != Some(decode_sha256_hex(expected)?)
+    {
+        findings.push("the certificate pinned in the DEX is not the expected one".into());
+    }
+    Ok(findings)
+}

@@ -3,8 +3,8 @@ package io.nubit.takya.runtime;
 /**
  * Runtime reaction when {@link TakyaIntegrity} records a failed check.
  *
- * <p>The policy is copied from the embedded {@code takya-integrity.json} manifest
- * generated at build time.
+ * <p>The policy is copied from {@link TakyaIntegrityPin}, pinned in the DEX at
+ * build time. A missing or rewritten JSON manifest does not change it.
  */
 public enum TakyaIntegrityPolicy {
     /** Record findings and return. Default for production telemetry. */

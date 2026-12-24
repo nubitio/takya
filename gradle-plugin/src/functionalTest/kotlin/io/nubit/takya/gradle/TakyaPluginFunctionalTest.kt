@@ -103,6 +103,7 @@ class TakyaPluginFunctionalTest {
         val keep = File(root, "build/takya/takya-rules.pro").readText()
         assertTrue(keep.contains("io.nubit.takya.runtime.TakyaStrings"))
         assertTrue(keep.contains("io.nubit.takya.runtime.TakyaNativeBridge"))
+        assertTrue(keep.contains("io.nubit.takya.runtime.TakyaIntegrityPin"))
         assertTrue(keep.contains("native <methods>"))
         assertTrue(keep.contains("-keep"))
 

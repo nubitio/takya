@@ -702,6 +702,9 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "takya-dex",
+ "takya-mapping",
+ "takya-passes",
  "thiserror 2.0.21",
  "zip",
 ]

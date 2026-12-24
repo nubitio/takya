@@ -8,8 +8,10 @@ use std::path::Path;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
-use takya_dex::build_stage1_dex;
+use takya_dex::build_stage1_ir;
+use takya_dex::write_dex;
 use takya_mapping::TakyaReport;
+use takya_passes::{PinConfig, install_pin};
 use takya_res::{ZipEntry, build_fixture_aab, build_fixture_apk, read_zip, write_zip};
 
 use crate::exit::{CliError, CliResult};
@@ -135,7 +137,10 @@ pub fn write_benchmark_fixtures(dir: &Path) -> CliResult<(std::path::PathBuf, st
         .map_err(|e| CliError::io(format!("creating {}: {e}", dir.display())))?;
     let apk = dir.join("fixture.apk");
     let aab = dir.join("fixture.aab");
-    let dex = build_stage1_dex().map_err(|e| CliError::protect(format!("fixture dex: {e}")))?;
+    let mut ir = build_stage1_ir();
+    install_pin(&mut ir, &PinConfig::default())
+        .map_err(|e| CliError::protect(format!("fixture dex: {e}")))?;
+    let dex = write_dex(&ir).map_err(|e| CliError::protect(format!("fixture dex: {e}")))?;
     let apk_bytes = inject_dex(
         &build_fixture_apk(false).map_err(|e| CliError::protect(format!("fixture apk: {e}")))?,
         "classes.dex",

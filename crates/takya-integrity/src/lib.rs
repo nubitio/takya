@@ -11,6 +11,7 @@ mod cert;
 mod error;
 mod hash;
 mod manifest;
+mod pin;
 mod policy;
 mod protect;
 mod verify;

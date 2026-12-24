@@ -7,6 +7,7 @@ use crate::cert::normalize_cert_sha256;
 use crate::error::{IntegrityError, Result};
 use crate::hash::{ArchiveKind, hash_dex_entries};
 use crate::manifest::IntegrityManifest;
+use crate::pin::{pin_config, pin_entries};
 use crate::policy::{IntegrityChecks, IntegrityPolicy};
 use crate::verify::verify_archive_bytes;
 use crate::ziprw::{find_entry, read_zip, write_zip_with_entry};
@@ -59,7 +60,9 @@ pub fn protect_integrity_bytes(
         ));
     }
 
-    let entries = read_zip(archive)?;
+    let mut entries = read_zip(archive)?;
+    let pin = pin_config(options.policy, &options.checks, expected.as_deref())?;
+    pin_entries(kind, &mut entries, &pin)?;
     let named: Vec<(String, Vec<u8>)> = entries
         .iter()
         .map(|e| (e.name.clone(), e.data.clone()))
@@ -137,7 +140,7 @@ fn honest_warnings(
         );
     } else {
         warnings
-            .push("checkSignature=false; certificate pinning is disabled for this variant.".into());
+            .push("checkSignature=false; certificate pinning is disabled, so a repackaged app can regenerate the DEX hashes and pass.".into());
     }
     if expected.is_none() {
         warnings.push(

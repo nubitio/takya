@@ -4,4 +4,5 @@
 -keep class io.nubit.takya.sample.StringCases { *; }
 -keep class io.nubit.takya.sample.FlattenCases { *; }
 -keep class io.nubit.takya.runtime.TakyaIntegrity { *; }
+-keep class io.nubit.takya.runtime.TakyaIntegrityPin { *; }
 -keep class io.nubit.takya.runtime.TakyaNativeBridge { *; }
