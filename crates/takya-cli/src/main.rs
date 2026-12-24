@@ -1,4 +1,5 @@
 mod archive;
+mod attest;
 mod config;
 mod exit;
 mod metrics;
@@ -58,6 +59,8 @@ enum Commands {
         #[arg(long = "expected-cert-sha256")]
         expected_cert_sha256: Option<String>,
     },
+    /// Verify an Android Key Attestation certificate chain
+    VerifyAttestation(Box<VerifyAttestationCli>),
     /// Print the ProGuard/R8 `-keep` rules required by the Takya runtime
     KeepRules {
         #[arg(short, long)]
@@ -126,6 +129,49 @@ struct ProtectArgs {
     metrics: Option<PathBuf>,
 }
 
+#[derive(Args, Debug)]
+struct VerifyAttestationCli {
+    /// PEM bundle or JSON array of Base64 DER certificates (leaf first)
+    #[arg(long)]
+    chain: PathBuf,
+    /// Expected attestation challenge (UTF-8, or hex when even-length hex / --challenge-hex)
+    #[arg(long)]
+    challenge: Option<String>,
+    /// Interpret --challenge as hexadecimal bytes
+    #[arg(long = "challenge-hex")]
+    challenge_hex: bool,
+    /// Expected Android package name (repeatable)
+    #[arg(long = "expected-package")]
+    expected_package: Vec<String>,
+    /// Expected APK signing certificate SHA-256 (hex, repeatable)
+    #[arg(long = "expected-cert-sha256")]
+    expected_cert_sha256: Vec<String>,
+    /// Minimum attestation security level: strongbox, tee, software
+    #[arg(long = "min-security-level", default_value = "tee")]
+    min_security_level: String,
+    /// Google attestation status JSON (`https://android.googleapis.com/attestation/status`)
+    #[arg(long = "revocation-list")]
+    revocation_list: Option<PathBuf>,
+    /// Allow an unlocked bootloader
+    #[arg(long = "allow-unlocked")]
+    allow_unlocked: bool,
+    /// Allowed verified boot state (repeatable): verified, self_signed, unverified, failed
+    #[arg(long = "allow-boot-state")]
+    allow_boot_state: Vec<String>,
+    /// Unix timestamp used for certificate validity checks
+    #[arg(long = "at-timestamp")]
+    at_timestamp: Option<u64>,
+    /// Record findings without failing the process
+    #[arg(long = "report-only")]
+    report_only: bool,
+    /// Print the structured attestation report as JSON
+    #[arg(long)]
+    json: bool,
+    /// Custom trust anchor PEM (repeatable). Defaults to the Google Hardware Attestation roots.
+    #[arg(long = "trust-anchor")]
+    trust_anchor: Vec<PathBuf>,
+}
+
 fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -181,6 +227,23 @@ fn run(cli: Cli) -> CliResult<()> {
             path,
             expected_cert_sha256,
         } => verify_integrity_path(&path, expected_cert_sha256.as_deref()),
+        Commands::VerifyAttestation(args) => {
+            crate::attest::verify_attestation_path(&crate::attest::VerifyAttestationArgs {
+                chain: args.chain.clone(),
+                challenge: args.challenge.clone(),
+                challenge_hex: args.challenge_hex,
+                expected_package: args.expected_package.clone(),
+                expected_cert_sha256: args.expected_cert_sha256.clone(),
+                min_security_level: args.min_security_level.clone(),
+                revocation_list: args.revocation_list.clone(),
+                allow_unlocked: args.allow_unlocked,
+                allow_boot_state: args.allow_boot_state.clone(),
+                at_timestamp: args.at_timestamp,
+                report_only: args.report_only,
+                json: args.json,
+                trust_anchor: args.trust_anchor.clone(),
+            })
+        }
         Commands::KeepRules { output } => keep_rules(output.as_deref()),
         Commands::Benchmark { output_dir } => run_benchmark(&output_dir),
     }

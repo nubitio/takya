@@ -1,0 +1,31 @@
+[package]
+name = "takya-attestation"
+description = "Android Key Attestation chain, extension and policy verification for Takya"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+sha2.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64 = "0.22"
+x509-parser = { version = "0.17", default-features = false }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+rsa = { version = "0.10", default-features = false, features = ["encoding", "pkcs1v15", "std"] }
+getrandom.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

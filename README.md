@@ -68,7 +68,8 @@ takya/
 │   ├── takya-passes/           # Pases de endurecimiento (cifrado de strings)
 │   ├── takya-res/              # Ofuscación de resources.pb (AAB) y resources.arsc (APK)
 │   ├── takya-integrity/        # Manifiesto de integridad, hashes DEX y verificación
-│   └── takya-cli/              # takya inspect / verify / protect / verify-integrity
+│   ├── takya-attestation/      # Verificación de Android Key Attestation (cadena, política, revocación)
+│   └── takya-cli/              # takya inspect / verify / protect / verify-integrity / verify-attestation
 ├── gradle-plugin/              # Plugin Gradle `io.nubit.takya`
 ├── runtime/
 │   ├── takya-runtime-android/  # TakyaStrings, TakyaIntegrity, TakyaNativeBridge
@@ -77,7 +78,7 @@ takya/
 │   ├── sample-kotlin-compose/  # App Compose + AGP 8.7 + plugin Takya
 │   └── sample-jni/             # Sample de métodos native + integridad
 ├── docs/
-│   ├── adr/                    # ADR-001 a ADR-009
+│   ├── adr/                    # ADR-001 a ADR-010
 │   ├── validation-stage-1.md
 │   ├── validation-stage-2.md
 │   ├── validation-stage-3.md
@@ -104,6 +105,7 @@ cargo run -p takya-cli -- protect \
 # reproducible: --seed <hex>  or  TAKYA_BUILD_SEED=<hex>
 # default: fresh OsRng entropy per invocation
 cargo run -p takya-cli -- verify-integrity /tmp/protected.apk
+cargo run -p takya-cli -- verify-attestation --chain chain.pem --challenge "$NONCE"
 ```
 
 `takya protect` acepta `.dex`, `.apk` y `.aab`. En un AAB reescribe `base/dex/classes*.dex` y cualquier `*/dex/classes*.dex`. Con `integrity.enabled=true` fija política, chequeos y certificado en `TakyaIntegrityPin.CONFIG` y embebe `assets/takya-integrity.json` (APK) o `base/assets/takya-integrity.json` (AAB) **después** del cifrado de strings y la ofuscación de recursos. El JSON solo aporta los hashes DEX. Un APK modificado debe pasar por `zipalign` y `apksigner`; un AAB, por `jarsigner`.
@@ -201,6 +203,7 @@ cargo test -p takya-runtime-jni
 | [ADR-007](docs/adr/ADR-007-plugin-gradle-agp-y-puente-rust.md) | Plugin Gradle (AGP 8.x/9.x) y puente con Rust | `AndroidComponentsExtension` + invocación CLI determinista con binarios precompilados por plataforma. |
 | [ADR-008](docs/adr/ADR-008-workspace-rust-testing-y-cicd.md) | Rust Workspace, pruebas automatizadas y CI/CD | Pirámide de tests: unitarios, property-based/fuzzing DEX, validación con `dexdump`/`d8` y tests E2E en Android. |
 | [ADR-009](docs/adr/ADR-009-cli-primero-plugin-opcional.md) | CLI primero, plugin Gradle opcional | El binario `takya` es el camino de integración de primera clase (paso de CI); el plugin queda como opción para el flujo de anotaciones. |
+| [ADR-010](docs/adr/ADR-010-key-attestation.md) | Android Key Attestation | Complementa la integridad local: raíz de confianza en TEE/StrongBox y verificación en backend. |
 
 ## 6. Roadmap incremental del MVP
 

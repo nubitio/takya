@@ -6,6 +6,7 @@ members = [
     "crates/takya-passes",
     "crates/takya-res",
     "crates/takya-integrity",
+    "crates/takya-attestation",
     "crates/takya-cli",
     "runtime/takya-runtime-jni",
 ]
@@ -24,6 +25,7 @@ takya-mapping = { path = "crates/takya-mapping" }
 takya-passes = { path = "crates/takya-passes" }
 takya-res = { path = "crates/takya-res" }
 takya-integrity = { path = "crates/takya-integrity" }
+takya-attestation = { path = "crates/takya-attestation" }
 thiserror = "2"
 sha1 = "0.10"
 sha2 = "0.10"

@@ -48,5 +48,11 @@ object KeepRules {
             native <methods>;
         }
 
+        # Key Attestation client helper. Verification stays on the backend.
+        -keep class io.nubit.takya.runtime.TakyaKeyAttestation { *; }
+        -keep class io.nubit.takya.runtime.TakyaAttestationOptions { *; }
+        -keep class io.nubit.takya.runtime.TakyaAttestationResult { *; }
+        -keep class io.nubit.takya.runtime.TakyaAttestationResult${'$'}Status { *; }
+
         """.trimIndent() + "\n"
 }

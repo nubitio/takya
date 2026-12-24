@@ -50,7 +50,11 @@ jobs:
             runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaIntegrityManifestCheck.java \
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaIntegrityConfig.java \
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaIntegrityPin.java \
-            runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaIntegrityConfigCheck.java
+            runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaIntegrityConfigCheck.java \
+            runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaAttestationOptions.java \
+            runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaAttestationResult.java \
+            runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaAttestationEncoding.java \
+            runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaKeyAttestationCheck.java
           java -Djava.library.path=target/debug -cp /tmp/takya-jni-classes \
             io.nubit.takya.runtime.TakyaNativeBridgeCheck
           cargo test -p takya-runtime-jni decrypts_roundtrip_utf8 -- --exact
@@ -58,6 +62,8 @@ jobs:
             io.nubit.takya.runtime.TakyaIntegrityManifestCheck
           java -cp /tmp/takya-jni-classes \
             io.nubit.takya.runtime.TakyaIntegrityConfigCheck
+          java -cp /tmp/takya-jni-classes \
+            io.nubit.takya.runtime.TakyaKeyAttestationCheck
           if nm -D target/debug/libtakya_runtime_jni.so | grep -E 'Java_io_nubit_takya_'; then
             echo "JNI Java_* symbols must not be exported from .dynsym"
             exit 1

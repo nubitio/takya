@@ -91,5 +91,6 @@ class BinaryResolverTest {
         assertTrue(rules.contains("TakyaFlatten"))
         assertTrue(rules.contains("TakyaEncrypt"))
         assertTrue(rules.contains("TakyaIntegrityPin"))
+        assertTrue(rules.contains("TakyaKeyAttestation"))
     }
 }
