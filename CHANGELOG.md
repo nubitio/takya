@@ -1,0 +1,74 @@
+# Changelog
+
+Todos los cambios notables de Takya se documentan aquí. El formato sigue
+[Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
+[Versionado Semántico](https://semver.org/lang/es/).
+
+## [1.0.0] - 2026-12-24
+
+Primera versión estable. Takya endurece APK/AAB de Android **después de R8 (Full
+Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
+
+### Añadido
+
+- **Cifrado de strings (Stage 2).** Los literales `const-string` elegibles se
+  mueven a una bóveda cifrada (ChaCha20) y se resuelven en runtime vía el AAR
+  `takya-runtime-android`. Modos de bóveda `dex` y `native` (JNI).
+- **Ofuscación de recursos (Stage 4).** Renombrado de entradas y rutas de
+  recursos, con lista blanca configurable y modo `dry-run`.
+- **Integridad (Stage 5).** Política, checks y SHA-256 del certificado esperado
+  fijados en el DEX (`TakyaIntegrityPin.CONFIG`) antes del hashing, en lugar de
+  confiar en `assets/takya-integrity.json` (que solo aporta hashes DEX);
+  verificación de firma, de DEX y de depuración; políticas `report_only`,
+  `callback` y `fail_fast` (la ausencia del manifiesto ya no degrada
+  `fail_fast` a `report_only`); comparaciones de firma y hashes en Java
+  (`constantTimeEqualsHexJava`); verificación offline con
+  `takya verify-integrity --expected-cert-sha256`; puente JNI opcional.
+- **Android Key Attestation.** Helper cliente `TakyaKeyAttestation` en
+  `takya-runtime-android` (API 24+ EC P-256 en Android Keystore, StrongBox en
+  API 28+ con fallback a TEE, firma opcional `SHA256withECDSA`), crate
+  verificador de backend `takya-attestation` (validación X.509 contra raíces de
+  Google Hardware Attestation, lista de revocación JSON, parser ASN.1 de la
+  extensión `1.3.6.1.4.1.11129.2.1.17` para Keymaster 2/3/4 y KeyMint 1/2/3,
+  motor de políticas `strict`/`report_only`, verificación de firma con clave
+  atestada) y subcomando `takya verify-attestation`; ver
+  [ADR-010](docs/adr/ADR-010-key-attestation.md).
+- **Aplanado de control de flujo (opt-in).** Por anotación `@TakyaFlatten` o por
+  lista/patrón en `controlFlowFlattening.methods`. Dispatcher con sparse-switch;
+  un gate de liveness garantiza que el resultado pasa el verificador de ART
+  (corrección por encima de cobertura).
+- **Polimorfismo por build (Kerckhoffs).** Semilla maestra `OsRng` por defecto
+  (builds que divergen entre sí); builds reproducibles con `--seed <hex>`,
+  `stringEncryption.seed` o `TAKYA_BUILD_SEED`. Nombres de decoder/bóveda
+  derivados de la semilla, particionado de la bóveda en shards, y registro JNI
+  desde `JNI_OnLoad` (sin símbolos `Java_io_nubit_takya_*` en `.dynsym`). La
+  semilla nunca se escribe en el APK; el mapeo sintético vive solo en el reporte
+  privado.
+- **CLI `takya`** con los subcomandos `inspect`, `verify`, `roundtrip`,
+  `protect`, `verify-integrity`, `verify-attestation`, `keep-rules` y
+  `benchmark`. Es el camino de integración de primera clase (paso de CI sobre
+  el artefacto ya construido por R8); ver
+  [ADR-009](docs/adr/ADR-009-cli-primero-plugin-opcional.md).
+- **Plugin Gradle opcional** (`io.nubit.takya`) para quienes prefieran integrar
+  desde el build en lugar de un paso de CI.
+- **Runtime distribuido como AAR** `io.nubit.takya:takya-runtime-android`,
+  publicado al registro interino de GitHub Packages (mismas coordenadas que
+  tendrá en Maven Central). POM completo (url, licencia, developers, scm).
+
+### Rendimiento
+
+- `takya protect` escala a apps reales: pipeline completo (cifrado de strings +
+  recursos + integridad) en ~2–3 s sobre un `classes.dex` de 9 MB con ~52 000
+  métodos.
+
+### Notas
+
+- El cifrado de strings y la integridad requieren el AAR `takya-runtime-android`
+  en la app (en ambos caminos, CLI y plugin). La ofuscación de recursos no lo
+  necesita.
+- Con `--integrity`, la CLI y el AAR `takya-runtime-android` deben corresponder
+  a la misma versión (requiere `TakyaIntegrityPin` en el DEX).
+- `stringEncryption.enabled` es `true` por defecto: un config que lo omita sigue
+  cifrando strings.
+
+[1.0.0]: https://github.com/nubitio/takya/releases/tag/v1.0.0
