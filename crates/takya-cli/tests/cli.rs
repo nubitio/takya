@@ -4,6 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use takya_dex::build_stage1_dex;
+use takya_dex::build_stage1_ir;
+use takya_dex::{parse_container, write_dex};
+use takya_integrity::decode_sha256_hex;
+use takya_passes::{PinConfig, install_pin, read_pin};
 use takya_res::{build_fixture_aab, build_fixture_apk};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
@@ -409,12 +413,27 @@ fn keep_rules_command_emits_runtime_keeps() {
     assert!(stdout.contains("TakyaStringVault"));
     assert!(stdout.contains("TakyaKeep"));
     assert!(stdout.contains("TakyaNativeBridge"));
+    assert!(stdout.contains("TakyaIntegrityPin"));
     assert!(stdout.contains("native <methods>"));
+}
+
+fn app_dex() -> Vec<u8> {
+    let mut ir = build_stage1_ir();
+    install_pin(&mut ir, &PinConfig::default()).unwrap();
+    write_dex(&ir).unwrap()
+}
+
+fn pinned_config(apk: &Path) -> PinConfig {
+    parse_container(&zip_entry(apk, "classes.dex"))
+        .unwrap()
+        .iter()
+        .find_map(read_pin)
+        .expect("TakyaIntegrityPin.CONFIG")
 }
 
 #[test]
 fn protect_embeds_integrity_manifest_and_detects_tamper() {
-    let dex = build_stage1_dex().unwrap();
+    let dex = app_dex();
     let input = temp_path("integrity-in.apk");
     let output = temp_path("integrity-out.apk");
     let report = temp_path("integrity-report.json");
@@ -455,6 +474,11 @@ fn protect_embeds_integrity_manifest_and_detects_tamper() {
     assert_eq!(report_json["integrity"]["dex_count"], 1);
     assert_eq!(report_json["stage"], "5-runtime-integrity");
 
+    let pin = pinned_config(&output);
+    assert_eq!(pin.policy, 2);
+    assert!(pin.check_signature && pin.check_dex);
+    assert_eq!(pin.cert_sha256, Some(decode_sha256_hex(cert).unwrap()));
+
     let verify = run(&["verify-integrity", output.to_str().unwrap()]);
     assert!(verify.status.success(), "{verify:?}");
 
@@ -487,4 +511,201 @@ fn protect_embeds_integrity_manifest_and_detects_tamper() {
         stderr.contains("tamper") || stdout.contains("tamper") || stdout.contains("DEX"),
         "stdout={stdout} stderr={stderr}"
     );
+}
+
+#[test]
+fn protect_fails_without_the_pin_class() {
+    let dex = build_stage1_dex().unwrap();
+    let input = temp_path("integrity-nopin-in.apk");
+    let output = temp_path("integrity-nopin-out.apk");
+    write_zip(
+        &input,
+        &[
+            ("classes.dex", &dex, CompressionMethod::Deflated),
+            (
+                "AndroidManifest.xml",
+                b"apk-manifest",
+                CompressionMethod::Stored,
+            ),
+        ],
+    );
+    let protect = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--integrity",
+        "--expected-cert-sha256",
+        "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91",
+    ]);
+    assert!(!protect.status.success(), "{protect:?}");
+    let stderr = String::from_utf8_lossy(&protect.stderr);
+    let stdout = String::from_utf8_lossy(&protect.stdout);
+    assert!(
+        stderr.contains("TakyaIntegrityPin") || stdout.contains("TakyaIntegrityPin"),
+        "stdout={stdout} stderr={stderr}"
+    );
+}
+
+#[test]
+fn verify_integrity_detects_forged_or_missing_manifest_and_wrong_cert() {
+    let dex = app_dex();
+    let input = temp_path("integrity-forge-in.apk");
+    let output = temp_path("integrity-forge-out.apk");
+    write_zip(
+        &input,
+        &[
+            ("classes.dex", &dex, CompressionMethod::Deflated),
+            (
+                "AndroidManifest.xml",
+                b"apk-manifest",
+                CompressionMethod::Stored,
+            ),
+        ],
+    );
+    let cert = "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91";
+    let protect = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--integrity",
+        "--expected-cert-sha256",
+        cert,
+        "--integrity-policy",
+        "fail_fast",
+        "--seed",
+        "74616b79612d70696e2d73656564",
+    ]);
+    assert!(protect.status.success(), "{protect:?}");
+    assert_eq!(pinned_config(&output).policy, 2);
+
+    let manifest = String::from_utf8(zip_entry(&output, "assets/takya-integrity.json")).unwrap();
+    let forged = manifest
+        .replace(cert, &"b".repeat(64))
+        .replace("fail_fast", "report_only");
+    let forged_apk = temp_path("integrity-forged.apk");
+    write_zip(
+        &forged_apk,
+        &[
+            (
+                "classes.dex",
+                &zip_entry(&output, "classes.dex"),
+                CompressionMethod::Deflated,
+            ),
+            (
+                "AndroidManifest.xml",
+                b"apk-manifest",
+                CompressionMethod::Stored,
+            ),
+            (
+                "assets/takya-integrity.json",
+                forged.as_bytes(),
+                CompressionMethod::Deflated,
+            ),
+        ],
+    );
+    let forged_verify = run(&["verify-integrity", forged_apk.to_str().unwrap()]);
+    assert!(!forged_verify.status.success(), "{forged_verify:?}");
+    let forged_out = format!(
+        "{}{}",
+        String::from_utf8_lossy(&forged_verify.stdout),
+        String::from_utf8_lossy(&forged_verify.stderr)
+    );
+    assert!(forged_out.contains("pinned"), "{forged_out}");
+
+    let missing = temp_path("integrity-missing-manifest.apk");
+    write_zip(
+        &missing,
+        &[
+            (
+                "classes.dex",
+                &zip_entry(&output, "classes.dex"),
+                CompressionMethod::Deflated,
+            ),
+            (
+                "AndroidManifest.xml",
+                b"apk-manifest",
+                CompressionMethod::Stored,
+            ),
+        ],
+    );
+    let missing_verify = run(&["verify-integrity", missing.to_str().unwrap()]);
+    assert!(!missing_verify.status.success(), "{missing_verify:?}");
+
+    let wrong_cert = run(&[
+        "verify-integrity",
+        output.to_str().unwrap(),
+        "--expected-cert-sha256",
+        &"b".repeat(64),
+    ]);
+    assert!(!wrong_cert.status.success(), "{wrong_cert:?}");
+    let wrong_out = format!(
+        "{}{}",
+        String::from_utf8_lossy(&wrong_cert.stdout),
+        String::from_utf8_lossy(&wrong_cert.stderr)
+    );
+    assert!(
+        wrong_out.contains("certificate pinned") || wrong_out.contains("does not match"),
+        "{wrong_out}"
+    );
+}
+
+#[test]
+fn integrity_pin_survives_native_vault_and_unseeded_protect() {
+    let dex = app_dex();
+    let input = temp_path("integrity-native-in.apk");
+    let output = temp_path("integrity-native-out.apk");
+    let config = temp_path("integrity-native-config.json");
+    write_zip(
+        &input,
+        &[
+            ("classes.dex", &dex, CompressionMethod::Deflated),
+            (
+                "AndroidManifest.xml",
+                b"apk-manifest",
+                CompressionMethod::Stored,
+            ),
+        ],
+    );
+    fs::write(
+        &config,
+        r#"{
+          "schema": "takya-config/v1",
+          "stringEncryption": {
+            "enabled": true,
+            "includePackages": ["takya.fixtures"],
+            "minLength": 1,
+            "vaultMode": "native"
+          },
+          "resourceObfuscation": { "enabled": false, "whitelist": [] },
+          "integrity": {
+            "enabled": true,
+            "policy": "callback",
+            "expectedCertSha256": "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91",
+            "checkSignature": true,
+            "checkDex": true,
+            "checkDebug": true,
+            "enableJni": true
+          }
+        }"#,
+    )
+    .unwrap();
+    let protect = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--config",
+        config.to_str().unwrap(),
+    ]);
+    assert!(protect.status.success(), "{protect:?}");
+    let pin = pinned_config(&output);
+    assert_eq!(pin.policy, 1);
+    assert!(pin.enable_jni);
+    let verify = run(&["verify-integrity", output.to_str().unwrap()]);
+    assert!(verify.status.success(), "{verify:?}");
 }

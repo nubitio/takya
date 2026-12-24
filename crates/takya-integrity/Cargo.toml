@@ -9,6 +9,8 @@ rust-version.workspace = true
 authors.workspace = true
 
 [dependencies]
+takya-dex = { workspace = true }
+takya-passes = { workspace = true }
 thiserror.workspace = true
 sha2.workspace = true
 hex.workspace = true
@@ -17,6 +19,9 @@ serde_json.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+takya-dex = { workspace = true }
+takya-mapping = { workspace = true }
+takya-passes = { workspace = true }
 zip.workspace = true
 
 [lints.rust]

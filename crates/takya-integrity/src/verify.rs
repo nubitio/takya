@@ -7,6 +7,7 @@ use crate::cert::{constant_time_eq_hex, normalize_cert_sha256};
 use crate::error::{IntegrityError, Result};
 use crate::hash::{ArchiveKind, hash_dex_entries};
 use crate::manifest::IntegrityManifest;
+use crate::pin::{pin_findings, pinned_config};
 use crate::ziprw::{find_entry, read_zip};
 
 /// Outcome of comparing an archive against its embedded manifest.
@@ -83,10 +84,18 @@ pub fn verify_archive_bytes(
 
     let expected_cert = match expected_cert_sha256 {
         Some(value) => Some(normalize_cert_sha256(value)?),
-        None => manifest.expected_cert_sha256.clone(),
+        None => None,
     };
+    let pin = pinned_config(kind, &entries);
+    findings.extend(pin_findings(
+        pin.as_ref(),
+        &manifest,
+        expected_cert.as_deref(),
+    )?);
+    let expected_cert =
+        expected_cert.or_else(|| pin.as_ref().and_then(|p| p.cert_sha256).map(hex::encode));
     let mut signature_matches = None;
-    if manifest.checks.check_signature
+    if pin.as_ref().is_some_and(|p| p.check_signature)
         && let Some(expected) = expected_cert.as_deref()
         && kind == ArchiveKind::Apk
     {
@@ -150,13 +159,17 @@ pub fn verify_split_apks(
     let mut signature_matches = None;
     let expected_cert = match expected_cert_sha256 {
         Some(value) => Some(normalize_cert_sha256(value)?),
-        None => manifest.expected_cert_sha256.clone(),
+        None => None,
     };
+    let mut pin = pinned_config(ArchiveKind::Apk, &entries);
 
     let mut archives = vec![base_apk];
     archives.extend(split_apks.iter().copied());
     for (i, split) in split_apks.iter().enumerate() {
         let split_entries = read_zip(split)?;
+        if pin.is_none() {
+            pin = pinned_config(ArchiveKind::Apk, &split_entries);
+        }
         let named: Vec<(String, Vec<u8>)> = split_entries
             .iter()
             .map(|e| (e.name.clone(), e.data.clone()))
@@ -166,8 +179,9 @@ pub fn verify_split_apks(
         }
         let _ = i;
     }
-    if manifest.checks.check_signature
-        && let Some(expected) = expected_cert.as_deref()
+    let pinned_cert = pin.as_ref().and_then(|p| p.cert_sha256).map(hex::encode);
+    if pin.as_ref().is_some_and(|p| p.check_signature)
+        && let Some(expected) = expected_cert.as_deref().or(pinned_cert.as_deref())
     {
         let mut all_match = true;
         let mut saw_cert = false;
@@ -206,6 +220,11 @@ pub fn verify_split_apks(
     let dex_matches = !findings
         .iter()
         .any(|f| f.contains("DEX") || f.contains("splits contain extra"));
+    findings.extend(pin_findings(
+        pin.as_ref(),
+        &manifest,
+        expected_cert.as_deref(),
+    )?);
     Ok(IntegrityVerification {
         manifest_present: true,
         dex_matches,

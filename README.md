@@ -106,7 +106,7 @@ cargo run -p takya-cli -- protect \
 cargo run -p takya-cli -- verify-integrity /tmp/protected.apk
 ```
 
-`takya protect` acepta `.dex`, `.apk` y `.aab`. En un AAB reescribe `base/dex/classes*.dex` y cualquier `*/dex/classes*.dex`. Con `integrity.enabled=true` embebe `assets/takya-integrity.json` (APK) o `base/assets/takya-integrity.json` (AAB) **después** del cifrado de strings y la ofuscación de recursos. Un APK modificado debe pasar por `zipalign` y `apksigner`; un AAB, por `jarsigner`.
+`takya protect` acepta `.dex`, `.apk` y `.aab`. En un AAB reescribe `base/dex/classes*.dex` y cualquier `*/dex/classes*.dex`. Con `integrity.enabled=true` fija política, chequeos y certificado en `TakyaIntegrityPin.CONFIG` y embebe `assets/takya-integrity.json` (APK) o `base/assets/takya-integrity.json` (AAB) **después** del cifrado de strings y la ofuscación de recursos. El JSON solo aporta los hashes DEX. Un APK modificado debe pasar por `zipalign` y `apksigner`; un AAB, por `jarsigner`.
 
 `expectedCertSha256` acepta hex de 64 caracteres o bytes separados por `:`. Con Play App Signing hay que pegar la huella de la **App Signing Key**.
 
@@ -212,7 +212,7 @@ cargo test -p takya-runtime-jni
 | **Etapa 3 — Plugin Gradle AGP 8/9** | `gradle-plugin` con `SingleArtifact.APK` / `BUNDLE`, Configuration Cache y re-firma. | `assembleRelease` y `bundleRelease` en `sample-kotlin-compose` funcionan con Configuration Cache activo. Ver [validation-stage-3.md](docs/validation-stage-3.md). |
 | **Etapa 4 — Protección de recursos** | `takya-res`: ofuscación de `resources.pb` (AAB) y `resources.arsc` (APK) con lista blanca. | `bundletool build-apks` genera APKs válidos; rutas/nombres ofuscados sin romper `getIdentifier` ni Compose. Ver [validation-stage-4.md](docs/validation-stage-4.md). |
 | **Etapa 6 — Validación en dispositivo, piloto y releases** | Samples y apps reales (Lency, Nubit ERP) corriendo protegidas en ART; soporte de contenedor DEX v041; pipeline de releases firmados (CLI, AAR, plugin). | `scripts/adb-smoke.sh` y el job `device` del CI; `.github/workflows/release.yml`. Ver [RELEASING.md](RELEASING.md). |
-| **Etapa 5 — Integridad runtime y endurecimiento** | `takya-integrity` + `takya-runtime-android` + **`takya-runtime-jni`**: verificación de firma, hashes DEX y anti-tampering básico (TracerPid / maps). | Manifiesto embebido coincide con los DEX finales; un DEX alterado o un certificado distinto fallan `takya verify-integrity`. Ver [validation-stage-5.md](docs/validation-stage-5.md). |
+| **Etapa 5 — Integridad runtime y endurecimiento** | `takya-integrity` + `takya-runtime-android` + **`takya-runtime-jni`**: verificación de firma, hashes DEX y anti-tampering básico (TracerPid / maps). Política y certificado fijados en el DEX. | El pin del DEX coincide con los hashes finales; un DEX alterado, un JSON reescrito o un certificado distinto fallan `takya verify-integrity`. Ver [validation-stage-5.md](docs/validation-stage-5.md). |
 
 ## 7. Licencia
 

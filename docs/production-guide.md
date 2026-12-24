@@ -114,7 +114,7 @@ Takya no sustituye a R8. Deja `minifyEnabled true` (Full Mode). Las reglas `-kee
 
 - `TakyaStrings.d(int, int)`, `TakyaStringVault.KEY` / `PAYLOAD` (R8 ve los nombres canónicos; `takya protect` los sustituye por nombres sintéticos derivados de la semilla)
 - `TakyaKeep`, `TakyaFlatten`, `TakyaEncrypt`
-- `TakyaIntegrity*` y `TakyaNativeBridge` con sus métodos `native`
+- `TakyaIntegrity*`, `TakyaIntegrityPin.CONFIG` y `TakyaNativeBridge` con sus métodos `native`
 
 Pasa `mapping.txt` al CLI (`--mapping`) o deja que el plugin lo entregue (lee `SingleArtifact.OBFUSCATION_MAPPING_FILE`). El mapping permite aplicar `includePackages` y la selección de métodos sobre los nombres originales después del renombrado.
 
@@ -137,6 +137,8 @@ integrity {
 ```
 
 Un APK firmado en local con la upload key **no** coincidirá con esa huella. Para builds internas usa la huella del keystore de ese build; para Play, la App Signing Key.
+
+`takya protect --integrity` escribe la política, los chequeos y el certificado en `TakyaIntegrityPin.CONFIG` dentro del DEX **antes** de hashear. `assets/takya-integrity.json` solo aporta los hashes DEX: reescribir el JSON o quitarlo no cambia `fail_fast` a `report_only`. El CLI y `takya-runtime-android` deben ser de la misma versión; si falta `TakyaIntegrityPin`, protect falla.
 
 En instalaciones con split APKs, `TakyaIntegrity` recorre `sourceDir` y `splitSourceDirs` al verificar hashes DEX y el certificado.
 
