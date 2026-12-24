@@ -54,6 +54,7 @@ fn cli_help_lists_stage1_commands() {
     assert!(stdout.contains("roundtrip"));
     assert!(stdout.contains("protect"));
     assert!(stdout.contains("keep-rules"));
+    assert!(stdout.contains("verify-attestation"));
 }
 
 #[test]
@@ -414,6 +415,7 @@ fn keep_rules_command_emits_runtime_keeps() {
     assert!(stdout.contains("TakyaKeep"));
     assert!(stdout.contains("TakyaNativeBridge"));
     assert!(stdout.contains("TakyaIntegrityPin"));
+    assert!(stdout.contains("TakyaKeyAttestation"));
     assert!(stdout.contains("native <methods>"));
 }
 
@@ -708,4 +710,78 @@ fn integrity_pin_survives_native_vault_and_unseeded_protect() {
     assert!(pin.enable_jni);
     let verify = run(&["verify-integrity", output.to_str().unwrap()]);
     assert!(verify.status.success(), "{verify:?}");
+}
+
+#[test]
+fn cli_verify_attestation_accepts_valid_chain_and_rejects_bad_challenge() {
+    let generated = takya_attestation::fixtures::generate_chain(
+        &takya_attestation::fixtures::FixtureSpec::default(),
+    );
+    let dir = temp_path("attest");
+    fs::create_dir_all(&dir).unwrap();
+    let chain_path = dir.join("chain.pem");
+    let root_path = dir.join("root.pem");
+    let mut pem = String::new();
+    for der in &generated.chain_der {
+        pem.push_str(&takya_attestation::encode_pem_certificate(der));
+    }
+    fs::write(&chain_path, pem).unwrap();
+    fs::write(
+        &root_path,
+        takya_attestation::encode_pem_certificate(&generated.root_der),
+    )
+    .unwrap();
+
+    let ok = run(&[
+        "verify-attestation",
+        "--chain",
+        chain_path.to_str().unwrap(),
+        "--challenge",
+        std::str::from_utf8(&generated.challenge).unwrap(),
+        "--expected-package",
+        &generated.package_name,
+        "--expected-cert-sha256",
+        &generated.cert_sha256_hex,
+        "--trust-anchor",
+        root_path.to_str().unwrap(),
+        "--at-timestamp",
+        "1800000000",
+    ]);
+    assert!(ok.status.success(), "{ok:?}");
+    let stdout = String::from_utf8_lossy(&ok.stdout);
+    assert!(stdout.contains("valid: true"), "{stdout}");
+    assert!(stdout.contains("OK"), "{stdout}");
+
+    let bad = run(&[
+        "verify-attestation",
+        "--chain",
+        chain_path.to_str().unwrap(),
+        "--challenge",
+        "wrong-challenge",
+        "--expected-package",
+        &generated.package_name,
+        "--trust-anchor",
+        root_path.to_str().unwrap(),
+        "--at-timestamp",
+        "1800000000",
+    ]);
+    assert!(!bad.status.success(), "{bad:?}");
+
+    let report_only = run(&[
+        "verify-attestation",
+        "--chain",
+        chain_path.to_str().unwrap(),
+        "--challenge",
+        "wrong-challenge",
+        "--trust-anchor",
+        root_path.to_str().unwrap(),
+        "--at-timestamp",
+        "1800000000",
+        "--report-only",
+        "--json",
+    ]);
+    assert!(report_only.status.success(), "{report_only:?}");
+    let json: serde_json::Value = serde_json::from_slice(&report_only.stdout).expect("json report");
+    assert_eq!(json["valid"], false);
+    assert_eq!(json["mode"], "report_only");
 }

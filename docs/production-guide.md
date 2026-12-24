@@ -115,6 +115,7 @@ Takya no sustituye a R8. Deja `minifyEnabled true` (Full Mode). Las reglas `-kee
 - `TakyaStrings.d(int, int)`, `TakyaStringVault.KEY` / `PAYLOAD` (R8 ve los nombres canónicos; `takya protect` los sustituye por nombres sintéticos derivados de la semilla)
 - `TakyaKeep`, `TakyaFlatten`, `TakyaEncrypt`
 - `TakyaIntegrity*`, `TakyaIntegrityPin.CONFIG` y `TakyaNativeBridge` con sus métodos `native`
+- `TakyaKeyAttestation`, `TakyaAttestationOptions` y `TakyaAttestationResult`
 
 Pasa `mapping.txt` al CLI (`--mapping`) o deja que el plugin lo entregue (lee `SingleArtifact.OBFUSCATION_MAPPING_FILE`). El mapping permite aplicar `includePackages` y la selección de métodos sobre los nombres originales después del renombrado.
 
@@ -187,6 +188,39 @@ Si la app falla al arrancar con `IllegalStateException: Takya vault key is missi
 5. Activar pases opt-in (`vaultMode = "native"`, `@TakyaFlatten`, `@TakyaEncrypt`, `stripSourceFile`) solo en el código que lo necesite. La selección por anotación requiere la opción B; con la opción A, lista los métodos en `controlFlowFlattening.methods` del `takya.json`.
 
 `@TakyaFlatten` reescribe métodos con `try`/`catch` y `packed-switch` / `sparse-switch`. Se omiten constructores, `fill-array-data` y frames cerca de 255 registros; el motivo queda en `warnings` de `takya-report.json`. `vaultMode = "native"` exige `libtakya_runtime_jni.so` y guarda la clave enmascarada.
+
+## 8. Key Attestation (complemento de la integridad local)
+
+La integridad de la Etapa 5 corre en el dispositivo. Key Attestation mueve la raíz de confianza al TEE o StrongBox y **se verifica en el backend**. Detalle del modelo: [ADR-010](adr/ADR-010-key-attestation.md).
+
+1. El backend emite un nonce de un solo uso y lo entrega a la app.
+2. La app genera la cadena (API 24+):
+
+```java
+TakyaAttestationOptions options = new TakyaAttestationOptions(
+        "session-attest", nonceFromBackend, true, true, requestPayload);
+TakyaAttestationResult attested = TakyaKeyAttestation.attest(options);
+// attested.status: OK | UNSUPPORTED_API | HARDWARE_UNAVAILABLE | ERROR
+// enviar attested.certificateChainPem() o certificateChainBase64() y attested.signature
+```
+
+Por defecto se intenta StrongBox en API 28+ y se cae a TEE si el elemento seguro no está. `minSdk` del AAR sigue en 21: por debajo de API 24 el helper devuelve `UNSUPPORTED_API`.
+
+3. El backend refresca `https://android.googleapis.com/attestation/status` según `Cache-Control` y verifica:
+
+```bash
+takya verify-attestation \
+  --chain chain.pem \
+  --challenge "$NONCE" \
+  --expected-package com.example.app \
+  --expected-cert-sha256 "$PLAY_APP_SIGNING_SHA256" \
+  --min-security-level tee \
+  --revocation-list attestation-status.json
+```
+
+`--chain` acepta un bundle PEM o un JSON de certificados DER en Base64 (hoja primero). `--challenge-hex` fuerza hex; si no, un valor hex de longitud par se interpreta como bytes. `--report-only` imprime hallazgos sin salir con error. `--allow-unlocked` y `--allow-boot-state` relajan la política por defecto (`deviceLocked` y `Verified`). La verificación usa las raíces RSA/ECDSA de Google embebidas en `takya-attestation`; `--trust-anchor` permite anclas propias en tests o entornos empresariales.
+
+No verifiques la cadena solo en el teléfono. Un *challenge* reutilizado o una lista de revocación caducada anulan la garantía.
 
 ## 7. Polimorfismo por build (principio de Kerckhoffs)
 

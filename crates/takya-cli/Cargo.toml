@@ -20,16 +20,19 @@ takya-mapping.workspace = true
 takya-passes.workspace = true
 takya-res.workspace = true
 takya-integrity.workspace = true
+takya-attestation.workspace = true
 clap.workspace = true
 zip.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+hex.workspace = true
 
 [dev-dependencies]
 takya-dex.workspace = true
 takya-passes.workspace = true
 takya-res.workspace = true
 takya-integrity.workspace = true
+takya-attestation.workspace = true
 serde_json.workspace = true
 zip.workspace = true
 

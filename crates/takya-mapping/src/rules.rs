@@ -41,6 +41,12 @@ pub fn generate_keep_rules() -> String {
 -keepclasseswithmembernames class io.nubit.takya.runtime.TakyaNativeBridge {
     native <methods>;
 }
+
+# Key Attestation client helper. Verification stays on the backend.
+-keep class io.nubit.takya.runtime.TakyaKeyAttestation { *; }
+-keep class io.nubit.takya.runtime.TakyaAttestationOptions { *; }
+-keep class io.nubit.takya.runtime.TakyaAttestationResult { *; }
+-keep class io.nubit.takya.runtime.TakyaAttestationResult$Status { *; }
 "
     .to_string()
 }
@@ -63,5 +69,8 @@ mod tests {
         assert!(rules.contains("TakyaIntegrityPin"));
         assert!(rules.contains("TakyaNativeBridge"));
         assert!(rules.contains("native <methods>"));
+        assert!(rules.contains("TakyaKeyAttestation"));
+        assert!(rules.contains("TakyaAttestationOptions"));
+        assert!(rules.contains("TakyaAttestationResult"));
     }
 }

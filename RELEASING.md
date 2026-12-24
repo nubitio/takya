@@ -18,7 +18,7 @@ These steps need credentials and cannot be taken back, so they are deliberately 
 workflow. Run them from a reviewed tag once the GitHub release looks right.
 
 - **crates.io** — the Rust crates, in dependency order:
-  `takya-dex`, `takya-mapping`, `takya-passes`, `takya-res`, `takya-integrity`, `takya-cli`.
+  `takya-dex`, `takya-mapping`, `takya-passes`, `takya-res`, `takya-integrity`, `takya-attestation`, `takya-cli`.
   `cargo publish -p <crate>` for each, with `CARGO_REGISTRY_TOKEN` set.
 - **Maven Central** — `takya-runtime-android`. Stage `runtime/takya-runtime-android/build/dist-repository`
   to a Sonatype OSSRH staging repo, verify, then release. The artifacts are already signed-checksummed;
