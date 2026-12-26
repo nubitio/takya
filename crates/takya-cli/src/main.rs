@@ -124,6 +124,15 @@ struct ProtectArgs {
     /// Override integrity.enableJni
     #[arg(long = "enable-jni")]
     enable_jni: Option<bool>,
+    /// Override integrity.checkRoot
+    #[arg(long = "check-root")]
+    check_root: Option<bool>,
+    /// Override integrity.checkHooking
+    #[arg(long = "check-hooking")]
+    check_hooking: Option<bool>,
+    /// Override integrity.checkEmulator
+    #[arg(long = "check-emulator")]
+    check_emulator: Option<bool>,
     /// Write takya-metrics/v1 JSON with stage timings and size deltas
     #[arg(long)]
     metrics: Option<PathBuf>,
@@ -221,6 +230,9 @@ fn run(cli: Cli) -> CliResult<()> {
                 check_dex: args.check_dex,
                 check_debug: args.check_debug,
                 enable_jni: args.enable_jni,
+                check_root: args.check_root,
+                check_hooking: args.check_hooking,
+                check_emulator: args.check_emulator,
             },
         ),
         Commands::VerifyIntegrity {
@@ -664,6 +676,9 @@ fn apply_integrity(
             check_dex: resolved.integrity.check_dex,
             check_debug: resolved.integrity.check_debug,
             enable_jni: resolved.integrity.enable_jni,
+            check_root: resolved.integrity.check_root,
+            check_hooking: resolved.integrity.check_hooking,
+            check_emulator: resolved.integrity.check_emulator,
         },
     };
     let integrity_kind = match kind {
@@ -698,6 +713,9 @@ fn apply_integrity(
         check_dex: integrity_report.checks.check_dex,
         check_debug: integrity_report.checks.check_debug,
         enable_jni: integrity_report.checks.enable_jni,
+        check_root: integrity_report.checks.check_root,
+        check_hooking: integrity_report.checks.check_hooking,
+        check_emulator: integrity_report.checks.check_emulator,
         manifest_path: integrity_report.manifest_path,
         warnings: integrity_report.warnings.clone(),
     };

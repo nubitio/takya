@@ -65,6 +65,15 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     abstract val enableJni: Property<Boolean>
 
     @get:Input
+    abstract val checkRoot: Property<Boolean>
+
+    @get:Input
+    abstract val checkHooking: Property<Boolean>
+
+    @get:Input
+    abstract val checkEmulator: Property<Boolean>
+
+    @get:Input
     abstract val vaultMode: Property<String>
 
     @get:Input
@@ -110,6 +119,9 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 checkDex = checkDex.get(),
                 checkDebug = checkDebug.get(),
                 enableJni = enableJni.get(),
+                checkRoot = checkRoot.get(),
+                checkHooking = checkHooking.get(),
+                checkEmulator = checkEmulator.get(),
                 vaultMode = vaultMode.get(),
                 flattenEnabled = flattenEnabled.get(),
                 flattenMethods = flattenMethods.get(),

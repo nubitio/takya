@@ -159,5 +159,11 @@ fn honest_warnings(
                 .into(),
         );
     }
+    if options.checks.check_root || options.checks.check_hooking || options.checks.check_emulator {
+        warnings.push(
+            "checkRoot/checkHooking/checkEmulator are client-side heuristics. They raise the cost of casual analysis and can false-positive on custom ROMs, corporate emulators, GLib thread names (gmain/gdbus) and userdebug builds. They do not replace Play Integrity."
+                .into(),
+        );
+    }
     warnings
 }

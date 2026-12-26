@@ -82,6 +82,7 @@ fn embeds_manifest_and_detects_dex_tamper() {
     let pin = pinned_from_apk(&protected);
     assert_eq!(pin.policy, 2);
     assert!(pin.check_signature && pin.check_dex && pin.check_debug && pin.enable_jni);
+    assert!(!pin.check_root && !pin.check_hooking && !pin.check_emulator);
     assert_eq!(
         pin.cert_sha256.map(hex::encode).as_deref(),
         Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
@@ -141,6 +142,49 @@ fn aab_manifest_lives_under_base_assets() {
     assert_eq!(pin.policy, 2);
     let ok = verify_archive_bytes(&protected, ArchiveKind::Aab, None).unwrap();
     assert!(ok.dex_matches, "{:?}", ok.findings);
+}
+
+#[test]
+fn pins_opt_in_environment_checks_in_the_dex() {
+    let apk = zip_apk(&[
+        ("AndroidManifest.xml", b"manifest"),
+        ("classes.dex", &app_dex()),
+    ]);
+    let mut opts = options();
+    opts.checks.check_root = true;
+    opts.checks.check_hooking = true;
+    opts.checks.check_emulator = true;
+    let (protected, report) = protect_integrity_bytes(&apk, ArchiveKind::Apk, &opts).unwrap();
+    assert!(
+        report.checks.check_root && report.checks.check_hooking && report.checks.check_emulator
+    );
+    let pin = pinned_from_apk(&protected);
+    assert!(pin.check_root && pin.check_hooking && pin.check_emulator);
+    let manifest = String::from_utf8(zip_entry(&protected, "assets/takya-integrity.json")).unwrap();
+    assert!(manifest.contains("\"checkRoot\":true"));
+    assert!(manifest.contains("\"checkHooking\":true"));
+    assert!(manifest.contains("\"checkEmulator\":true"));
+    let ok = verify_archive_bytes(&protected, ArchiveKind::Apk, None).unwrap();
+    assert!(ok.is_valid(), "{:?}", ok.findings);
+
+    // Rewriting the JSON cannot turn the pinned flags off: verification compares the pin.
+    let forged = manifest
+        .replace("\"checkRoot\":true", "\"checkRoot\":false")
+        .replace("\"checkHooking\":true", "\"checkHooking\":false")
+        .replace("\"checkEmulator\":true", "\"checkEmulator\":false");
+    let tampered = zip_apk(&[
+        ("AndroidManifest.xml", b"manifest"),
+        ("classes.dex", &zip_entry(&protected, "classes.dex")),
+        ("assets/takya-integrity.json", forged.as_bytes()),
+    ]);
+    let bad = verify_archive_bytes(&tampered, ArchiveKind::Apk, None).unwrap();
+    assert!(
+        bad.findings
+            .iter()
+            .any(|f| f.contains("does not match the settings pinned")),
+        "{:?}",
+        bad.findings
+    );
 }
 
 #[test]

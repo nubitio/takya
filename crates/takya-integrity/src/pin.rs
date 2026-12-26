@@ -29,6 +29,9 @@ pub(crate) fn pin_config(
         check_dex: checks.check_dex,
         check_debug: checks.check_debug,
         enable_jni: checks.enable_jni,
+        check_root: checks.check_root,
+        check_hooking: checks.check_hooking,
+        check_emulator: checks.check_emulator,
         cert_sha256: expected_cert_sha256.map(decode_sha256_hex).transpose()?,
     })
 }

@@ -27,6 +27,8 @@ import java.util.zip.ZipFile;
  * base APK ({@code sourceDir}) and feature splits ({@code splitSourceDirs}),
  * {@code FLAG_DEBUGGABLE}, {@link Debug#isDebuggerConnected()}
  * and, when the native library is packaged, {@code TracerPid} / {@code /proc/self/maps}.
+ * Optional {@code checkRoot}, {@code checkHooking} and {@code checkEmulator} flags
+ * (pinned in the DEX, default off) add environment heuristics with Java fallbacks.
  *
  * <p>These controls raise the cost of casual repackaging. They do not replace
  * Play Integrity API or server-side authorization.
@@ -46,12 +48,18 @@ public final class TakyaIntegrity {
         TakyaIntegrityConfig config = TakyaIntegrityConfig.parse(TakyaIntegrityPin.CONFIG);
         TakyaIntegrityResult result = evaluate(context, config);
         TakyaIntegrityPolicy policy = TakyaIntegrityConfig.policyOf(config);
-        if (policy == TakyaIntegrityPolicy.CALLBACK && callback != null) {
-            callback.onResult(result);
+        TakyaIntegritySignals.Sink sink = null;
+        if (callback != null) {
+            final Callback host = callback;
+            sink =
+                    new TakyaIntegritySignals.Sink() {
+                        @Override
+                        public void onResult(TakyaIntegrityResult delivered) {
+                            host.onResult(delivered);
+                        }
+                    };
         }
-        if (policy == TakyaIntegrityPolicy.FAIL_FAST && !result.valid) {
-            throw new TakyaIntegrityException(result);
-        }
+        TakyaIntegritySignals.applyPolicy(policy, result, sink);
         return result;
     }
 
@@ -66,6 +74,12 @@ public final class TakyaIntegrity {
         boolean nativeTracerDetected = false;
         boolean suspiciousMapsDetected = false;
         boolean libraryTamperDetected = false;
+        boolean rootDetected = false;
+        boolean hookingDetected = false;
+        boolean emulatorDetected = false;
+        int rootSignals = 0;
+        int hookingSignals = 0;
+        int emulatorSignals = 0;
 
         if (config == null) {
             findings.add("integrity settings are not pinned in the DEX (takya protect --integrity)");
@@ -115,9 +129,31 @@ public final class TakyaIntegrity {
             }
         }
 
+        if (config.checkRoot) {
+            Signal root = collectRoot(config.enableJni && nativeAvailable);
+            rootSignals = root.bits;
+            rootDetected = root.bits != 0;
+            TakyaIntegritySignals.appendRootFindings(root.bits, root.detail, findings);
+        }
+        if (config.checkHooking) {
+            Signal hook = collectHooking(config.enableJni && nativeAvailable);
+            hookingSignals = hook.bits;
+            hookingDetected = hook.bits != 0;
+            TakyaIntegritySignals.appendHookingFindings(hook.bits, hook.detail, findings);
+        }
+        if (config.checkEmulator) {
+            Signal emu = collectEmulator(config.enableJni && nativeAvailable);
+            emulatorSignals = emu.bits;
+            emulatorDetected = emu.bits != 0;
+            TakyaIntegritySignals.appendEmulatorFindings(emu.bits, emu.detail, findings);
+        }
+
         boolean debugClean = !config.checkDebug || (!debuggable && !debuggerAttached
                 && !nativeTracerDetected && !suspiciousMapsDetected && !libraryTamperDetected);
-        boolean valid = signatureMatches && dexMatches && debugClean;
+        boolean environmentClean = (!config.checkRoot || !rootDetected)
+                && (!config.checkHooking || !hookingDetected)
+                && (!config.checkEmulator || !emulatorDetected);
+        boolean valid = signatureMatches && dexMatches && debugClean && environmentClean;
         return new TakyaIntegrityResult(
                 valid,
                 signatureMatches,
@@ -127,7 +163,248 @@ public final class TakyaIntegrity {
                 nativeTracerDetected,
                 suspiciousMapsDetected,
                 nativeAvailable,
+                rootDetected,
+                hookingDetected,
+                emulatorDetected,
+                rootSignals,
+                hookingSignals,
+                emulatorSignals,
                 findings);
+    }
+
+    private static final class Signal {
+        final int bits;
+        final String detail;
+
+        Signal(int bits, String detail) {
+            this.bits = bits;
+            this.detail = detail == null ? "" : detail;
+        }
+    }
+
+    private static Signal collectRoot(boolean nativeReady) {
+        int bits = 0;
+        StringBuilder detail = new StringBuilder();
+        try {
+            bits |= javaRootBits(detail);
+            if (nativeReady) {
+                int nativeBits = TakyaNativeBridge.detectRoot();
+                bits |= nativeBits;
+                appendDetail(detail, TakyaNativeBridge.detectRootDetail());
+            }
+        } catch (Throwable ignored) {
+            // Heuristics must never crash report_only hosts.
+        }
+        return new Signal(bits, detail.toString());
+    }
+
+    private static Signal collectHooking(boolean nativeReady) {
+        int bits = 0;
+        StringBuilder detail = new StringBuilder();
+        try {
+            bits |= javaHookingBits(detail);
+            if (nativeReady) {
+                bits |= TakyaNativeBridge.detectHooking();
+                appendDetail(detail, TakyaNativeBridge.detectHookingDetail());
+            }
+        } catch (Throwable ignored) {
+            // Heuristics must never crash report_only hosts.
+        }
+        return new Signal(bits, detail.toString());
+    }
+
+    private static Signal collectEmulator(boolean nativeReady) {
+        int bits = 0;
+        StringBuilder detail = new StringBuilder();
+        try {
+            bits |= javaEmulatorBits(detail);
+            if (nativeReady) {
+                bits |= TakyaNativeBridge.detectEmulator();
+                appendDetail(detail, TakyaNativeBridge.detectEmulatorDetail());
+            }
+        } catch (Throwable ignored) {
+            // Heuristics must never crash report_only hosts.
+        }
+        return new Signal(bits, detail.toString());
+    }
+
+    private static int javaRootBits(StringBuilder detail) {
+        int bits = 0;
+        for (int i = 0; i < TakyaIntegritySignals.SU_PATHS.length; i++) {
+            if (fileExists(TakyaIntegritySignals.SU_PATHS[i])) {
+                bits |= TakyaIntegritySignals.ROOT_SU_PATH;
+                appendDetail(detail, "su_path:" + TakyaIntegritySignals.SU_PATHS[i]);
+            }
+        }
+        for (int i = 0; i < TakyaIntegritySignals.MAGISK_KSU_PATHS.length; i++) {
+            if (fileExists(TakyaIntegritySignals.MAGISK_KSU_PATHS[i])) {
+                bits |= TakyaIntegritySignals.ROOT_MAGISK_KSU;
+                appendDetail(detail, "root_path:" + TakyaIntegritySignals.MAGISK_KSU_PATHS[i]);
+            }
+        }
+        String mounts = readFile("/proc/self/mounts");
+        if (mounts != null) {
+            String lower = mounts.toLowerCase();
+            if (lower.contains("magisk") || lower.contains("ksu")) {
+                bits |= TakyaIntegritySignals.ROOT_MOUNTS;
+                appendDetail(detail, "mounts:magisk_or_ksu");
+            } else if (lower.contains("overlay") && lower.contains(" /system")) {
+                bits |= TakyaIntegritySignals.ROOT_MOUNTS;
+                appendDetail(detail, "mounts:overlay_system");
+            }
+        }
+        if (TakyaIntegritySignals.tagsLookRooted(Build.TAGS)) {
+            bits |= TakyaIntegritySignals.ROOT_PROPS;
+            appendDetail(detail, "prop:Build.TAGS=test-keys");
+        }
+        if ("1".equals(systemProperty("ro.debuggable"))) {
+            bits |= TakyaIntegritySignals.ROOT_PROPS;
+            appendDetail(detail, "prop:ro.debuggable=1");
+        }
+        if ("0".equals(systemProperty("ro.secure"))) {
+            bits |= TakyaIntegritySignals.ROOT_PROPS;
+            appendDetail(detail, "prop:ro.secure=0");
+        }
+        String boot = systemProperty("ro.boot.verifiedbootstate");
+        if (boot != null) {
+            String lower = boot.toLowerCase();
+            if ("orange".equals(lower) || "yellow".equals(lower)) {
+                bits |= TakyaIntegritySignals.ROOT_PROPS;
+                appendDetail(detail, "prop:ro.boot.verifiedbootstate=" + lower);
+            }
+        }
+        return bits;
+    }
+
+    private static int javaHookingBits(StringBuilder detail) {
+        int bits = 0;
+        String maps = readFile("/proc/self/maps");
+        String marker = TakyaIntegritySignals.firstMapMarker(maps);
+        if (marker != null) {
+            bits |= TakyaIntegritySignals.HOOK_MAPS;
+            appendDetail(detail, "maps:" + marker);
+        }
+        int tracer = TakyaIntegritySignals.parseTracerPid(readFile("/proc/self/status"));
+        if (tracer > 0) {
+            bits |= TakyaIntegritySignals.HOOK_TRACER;
+            appendDetail(detail, "tracer_pid:" + tracer);
+        }
+        if (Debug.isDebuggerConnected() || Debug.waitingForDebugger()) {
+            bits |= TakyaIntegritySignals.HOOK_TRACER;
+            appendDetail(detail, "debugger_connected");
+        }
+        for (int i = 0; i < TakyaIntegritySignals.HOOK_CLASS_NAMES.length; i++) {
+            try {
+                Class.forName(TakyaIntegritySignals.HOOK_CLASS_NAMES[i]);
+                bits |= TakyaIntegritySignals.HOOK_MAPS;
+                appendDetail(detail, "class:" + TakyaIntegritySignals.HOOK_CLASS_NAMES[i]);
+            } catch (Throwable ignored) {
+                // Class is absent on a clean runtime.
+            }
+        }
+        try {
+            throw new Exception("takya-hook-probe");
+        } catch (Exception probe) {
+            StackTraceElement[] stack = probe.getStackTrace();
+            StringBuilder frames = new StringBuilder();
+            if (stack != null) {
+                for (int i = 0; i < stack.length; i++) {
+                    frames.append(stack[i].getClassName()).append('\n');
+                }
+            }
+            if (TakyaIntegritySignals.stackLooksHooked(frames.toString())) {
+                bits |= TakyaIntegritySignals.HOOK_MAPS;
+                appendDetail(detail, "stack:xposed_or_frida");
+            }
+        }
+        try {
+            ClassLoader loader = TakyaIntegrity.class.getClassLoader();
+            if (loader != null) {
+                String name = loader.getClass().getName();
+                if (TakyaIntegritySignals.stackLooksHooked(name)) {
+                    bits |= TakyaIntegritySignals.HOOK_MAPS;
+                    appendDetail(detail, "classloader:" + name);
+                }
+            }
+        } catch (Throwable ignored) {
+            // Ignore class-loader inspection failures.
+        }
+        return bits;
+    }
+
+    private static int javaEmulatorBits(StringBuilder detail) {
+        int bits = 0;
+        if (TakyaIntegritySignals.fingerprintLooksEmulator(
+                Build.FINGERPRINT, Build.MODEL, Build.HARDWARE)) {
+            bits |= TakyaIntegritySignals.EMU_PROPS;
+            appendDetail(detail, "build:fingerprint_or_model");
+        }
+        if (TakyaIntegritySignals.tokenHit(Build.PRODUCT) || TakyaIntegritySignals.tokenHit(Build.DEVICE)) {
+            bits |= TakyaIntegritySignals.EMU_PROPS;
+            appendDetail(detail, "build:product_or_device");
+        }
+        if ("1".equals(systemProperty("ro.kernel.qemu"))) {
+            bits |= TakyaIntegritySignals.EMU_PROPS;
+            appendDetail(detail, "prop:ro.kernel.qemu=1");
+        }
+        if (fileExists("/dev/qemu_pipe") || fileExists("/dev/goldfish_pipe")) {
+            bits |= TakyaIntegritySignals.EMU_DEVICES;
+            appendDetail(detail, "dev:qemu_or_goldfish_pipe");
+        }
+        return bits;
+    }
+
+    private static void appendDetail(StringBuilder detail, String piece) {
+        if (piece == null || piece.isEmpty()) {
+            return;
+        }
+        if (detail.length() > 0) {
+            detail.append(',');
+        }
+        detail.append(piece);
+    }
+
+    private static boolean fileExists(String path) {
+        try {
+            return new java.io.File(path).exists();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static String readFile(String path) {
+        java.io.FileInputStream in = null;
+        try {
+            in = new java.io.FileInputStream(path);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (Exception ignored) {
+                    // ignore
+                }
+            }
+        }
+    }
+
+    private static String systemProperty(String key) {
+        try {
+            Class<?> clazz = Class.forName("android.os.SystemProperties");
+            java.lang.reflect.Method get = clazz.getMethod("get", String.class);
+            Object value = get.invoke(null, key);
+            return value == null ? null : String.valueOf(value);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static boolean verifySignature(Context context, String expected, List<String> findings) {

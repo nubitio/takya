@@ -15,7 +15,22 @@ public final class TakyaIntegrityConfigCheck {
         require(config.policy == TakyaIntegrityPolicy.FAIL_FAST, "policy");
         require(config.checkSignature && config.checkDex && config.enableJni, "enabled checks");
         require(!config.checkDebug, "disabled check");
+        require(
+                !config.checkRoot && !config.checkHooking && !config.checkEmulator,
+                "legacy pin leaves environment checks off");
         require(config.expectedCertSha256.equals(new String(new char[32]).replace("\0", "ab")), "cert");
+
+        byte[] envBlob = new byte[38];
+        envBlob[0] = 'T';
+        envBlob[1] = 'K';
+        envBlob[2] = 'I';
+        envBlob[3] = '1';
+        envBlob[4] = 0;
+        envBlob[5] = 0x7f;
+        TakyaIntegrityConfig env = TakyaIntegrityConfig.parse(envBlob);
+        require(env != null, "environment pin parses");
+        require(env.checkRoot && env.checkHooking && env.checkEmulator, "environment flags");
+        require(env.checkSignature && env.checkDex && env.checkDebug && env.enableJni, "legacy flags stay on");
         require(TakyaIntegrityConfig.parse(new byte[0]) == null, "stub is not pinned");
         require(TakyaIntegrityConfig.parse(new byte[38]) == null, "zeros are not pinned");
 

@@ -10,6 +10,9 @@ final class TakyaIntegrityConfig {
     final boolean checkDex;
     final boolean checkDebug;
     final boolean enableJni;
+    final boolean checkRoot;
+    final boolean checkHooking;
+    final boolean checkEmulator;
     /** Lowercase hex, empty when no certificate was pinned. */
     final String expectedCertSha256;
 
@@ -19,6 +22,9 @@ final class TakyaIntegrityConfig {
         this.checkDex = (flags & 2) != 0;
         this.checkDebug = (flags & 4) != 0;
         this.enableJni = (flags & 8) != 0;
+        this.checkRoot = (flags & 16) != 0;
+        this.checkHooking = (flags & 32) != 0;
+        this.checkEmulator = (flags & 64) != 0;
         this.expectedCertSha256 = cert;
     }
 

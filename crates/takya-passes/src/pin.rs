@@ -33,6 +33,9 @@ pub struct PinConfig {
     pub check_dex: bool,
     pub check_debug: bool,
     pub enable_jni: bool,
+    pub check_root: bool,
+    pub check_hooking: bool,
+    pub check_emulator: bool,
     pub cert_sha256: Option<[u8; 32]>,
 }
 
@@ -41,7 +44,10 @@ impl PinConfig {
         let flags = u8::from(self.check_signature)
             | u8::from(self.check_dex) << 1
             | u8::from(self.check_debug) << 2
-            | u8::from(self.enable_jni) << 3;
+            | u8::from(self.enable_jni) << 3
+            | u8::from(self.check_root) << 4
+            | u8::from(self.check_hooking) << 5
+            | u8::from(self.check_emulator) << 6;
         let mut out = MAGIC.to_vec();
         out.extend_from_slice(&[self.policy, flags]);
         out.extend_from_slice(&self.cert_sha256.unwrap_or_default());
@@ -60,6 +66,9 @@ impl PinConfig {
             check_dex: flags & 2 != 0,
             check_debug: flags & 4 != 0,
             enable_jni: flags & 8 != 0,
+            check_root: flags & 16 != 0,
+            check_hooking: flags & 32 != 0,
+            check_emulator: flags & 64 != 0,
             cert_sha256: (cert != [0u8; 32]).then_some(cert),
         })
     }
@@ -192,6 +201,9 @@ mod tests {
             check_dex: true,
             check_debug: false,
             enable_jni: true,
+            check_root: false,
+            check_hooking: false,
+            check_emulator: false,
             cert_sha256: Some([0xab; 32]),
         }
     }
@@ -204,6 +216,26 @@ mod tests {
         expected.extend_from_slice(&[0xab; 32]);
         assert_eq!(config().encode(), expected);
         assert_eq!(PinConfig::decode(&expected), Some(config()));
+        // Bits 4–6 stay clear on the historical vector so older pins remain valid.
+        assert_eq!(expected[5] & 0b0111_0000, 0);
+    }
+
+    #[test]
+    fn encoding_pins_opt_in_environment_checks() {
+        let mut pinned = config();
+        pinned.check_root = true;
+        pinned.check_hooking = true;
+        pinned.check_emulator = true;
+        let blob = pinned.encode();
+        assert_eq!(blob[5], 0b0111_1011);
+        assert_eq!(PinConfig::decode(&blob), Some(pinned));
+        // A pre-extension pin (only bits 0–3) decodes the new checks as off.
+        let mut legacy = b"TKI1".to_vec();
+        legacy.extend_from_slice(&[2, 0b1011]);
+        legacy.extend_from_slice(&[0xab; 32]);
+        let decoded = PinConfig::decode(&legacy).unwrap();
+        assert!(!decoded.check_root && !decoded.check_hooking && !decoded.check_emulator);
+        assert!(decoded.check_signature && decoded.check_dex && decoded.enable_jni);
     }
 
     #[test]

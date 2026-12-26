@@ -28,4 +28,13 @@ abstract class IntegritySpec @Inject constructor(objects: ObjectFactory) {
 
     @get:Input
     val enableJni: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
+
+    @get:Input
+    val checkRoot: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    @get:Input
+    val checkHooking: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    @get:Input
+    val checkEmulator: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
 }

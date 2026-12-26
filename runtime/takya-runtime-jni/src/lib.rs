@@ -4,6 +4,7 @@
 //! `Java_io_nubit_takya_*` symbols are not exported from `.dynsym`.
 
 mod ct;
+mod detect;
 mod integrity;
 mod maps;
 mod strings;
@@ -12,6 +13,12 @@ mod vault;
 mod wipe;
 
 pub use ct::constant_time_equals_hex;
+pub use detect::{
+    DetectReport, EMU_DEVICES, EMU_PROPS, EnvProbe, HOOK_MAPS, HOOK_THREADS, HOOK_TRACER,
+    LiveProbe, MockProbe, ROOT_MAGISK_KSU, ROOT_MOUNTS, ROOT_PROPS, ROOT_SU_PATH, detect_emulator,
+    detect_emulator_with, detect_hooking, detect_hooking_with, detect_root, detect_root_with,
+    find_hook_map_marker, mounts_root_signals, thread_name_looks_hooked,
+};
 pub use integrity::{detect_self_library_tamper, maps_library_tampered, prologue_looks_hooked};
 pub use maps::{detect_self_suspicious_maps, find_suspicious_marker, maps_look_suspicious};
 pub use strings::{decrypt_masked_vault_entry, decrypt_vault_entry};
@@ -50,6 +57,36 @@ pub extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *mut std::ffi::c_void) 
             fn_ptr: native_detect_library_tamper as *mut _,
         },
         NativeMethod {
+            name: "nativeDetectRoot".into(),
+            sig: "()I".into(),
+            fn_ptr: native_detect_root as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDetectRootDetail".into(),
+            sig: "()Ljava/lang/String;".into(),
+            fn_ptr: native_detect_root_detail as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDetectHooking".into(),
+            sig: "()I".into(),
+            fn_ptr: native_detect_hooking as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDetectHookingDetail".into(),
+            sig: "()Ljava/lang/String;".into(),
+            fn_ptr: native_detect_hooking_detail as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDetectEmulator".into(),
+            sig: "()I".into(),
+            fn_ptr: native_detect_emulator as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDetectEmulatorDetail".into(),
+            sig: "()Ljava/lang/String;".into(),
+            fn_ptr: native_detect_emulator_detail as *mut _,
+        },
+        NativeMethod {
             name: "nativeConstantTimeEqualsHex".into(),
             sig: "(Ljava/lang/String;Ljava/lang/String;)Z".into(),
             fn_ptr: native_constant_time_equals_hex as *mut _,
@@ -83,6 +120,36 @@ extern "system" fn native_detect_suspicious_maps(_env: JNIEnv, _class: JClass) -
 
 extern "system" fn native_detect_library_tamper(_env: JNIEnv, _class: JClass) -> jboolean {
     jboolean::from(detect_self_library_tamper())
+}
+
+extern "system" fn native_detect_root(_env: JNIEnv, _class: JClass) -> jint {
+    detect_root().bits as jint
+}
+
+extern "system" fn native_detect_root_detail(env: JNIEnv, _class: JClass) -> jstring {
+    new_detail_string(env, &detect_root().detail_line())
+}
+
+extern "system" fn native_detect_hooking(_env: JNIEnv, _class: JClass) -> jint {
+    detect_hooking().bits as jint
+}
+
+extern "system" fn native_detect_hooking_detail(env: JNIEnv, _class: JClass) -> jstring {
+    new_detail_string(env, &detect_hooking().detail_line())
+}
+
+extern "system" fn native_detect_emulator(_env: JNIEnv, _class: JClass) -> jint {
+    detect_emulator().bits as jint
+}
+
+extern "system" fn native_detect_emulator_detail(env: JNIEnv, _class: JClass) -> jstring {
+    new_detail_string(env, &detect_emulator().detail_line())
+}
+
+fn new_detail_string(env: JNIEnv, detail: &str) -> jstring {
+    env.new_string(detail)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
 }
 
 extern "system" fn native_constant_time_equals_hex(

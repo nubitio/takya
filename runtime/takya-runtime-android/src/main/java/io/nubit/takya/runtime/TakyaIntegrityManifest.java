@@ -14,6 +14,9 @@ public final class TakyaIntegrityManifest {
     public final boolean checkDex;
     public final boolean checkDebug;
     public final boolean enableJni;
+    public final boolean checkRoot;
+    public final boolean checkHooking;
+    public final boolean checkEmulator;
     public final List<String> dexNames;
     public final List<String> dexHashes;
 
@@ -24,6 +27,9 @@ public final class TakyaIntegrityManifest {
             boolean checkDex,
             boolean checkDebug,
             boolean enableJni,
+            boolean checkRoot,
+            boolean checkHooking,
+            boolean checkEmulator,
             List<String> dexNames,
             List<String> dexHashes) {
         this.policy = policy;
@@ -32,6 +38,9 @@ public final class TakyaIntegrityManifest {
         this.checkDex = checkDex;
         this.checkDebug = checkDebug;
         this.enableJni = enableJni;
+        this.checkRoot = checkRoot;
+        this.checkHooking = checkHooking;
+        this.checkEmulator = checkEmulator;
         this.dexNames = dexNames;
         this.dexHashes = dexHashes;
     }
@@ -47,11 +56,24 @@ public final class TakyaIntegrityManifest {
         boolean checkDex = boolField(json, "checkDex", true);
         boolean checkDebug = boolField(json, "checkDebug", true);
         boolean enableJni = boolField(json, "enableJni", true);
+        boolean checkRoot = boolField(json, "checkRoot", false);
+        boolean checkHooking = boolField(json, "checkHooking", false);
+        boolean checkEmulator = boolField(json, "checkEmulator", false);
         List<String> names = new ArrayList<String>();
         List<String> hashes = new ArrayList<String>();
         parseDexArray(json, names, hashes);
         return new TakyaIntegrityManifest(
-                policy, cert, checkSignature, checkDex, checkDebug, enableJni, names, hashes);
+                policy,
+                cert,
+                checkSignature,
+                checkDex,
+                checkDebug,
+                enableJni,
+                checkRoot,
+                checkHooking,
+                checkEmulator,
+                names,
+                hashes);
     }
 
     /** AAB manifests list {@code base/dex/classes.dex}; installed APKs use {@code classes.dex}. */

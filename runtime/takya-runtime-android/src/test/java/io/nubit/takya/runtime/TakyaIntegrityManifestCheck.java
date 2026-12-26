@@ -16,6 +16,17 @@ public final class TakyaIntegrityManifestCheck {
         if (!manifest.checkSignature || !manifest.checkDex || !manifest.checkDebug || !manifest.enableJni) {
             throw new AssertionError("checks not parsed");
         }
+        if (manifest.checkRoot || manifest.checkHooking || manifest.checkEmulator) {
+            throw new AssertionError("legacy manifests must leave environment checks off");
+        }
+        TakyaIntegrityManifest enabled =
+                TakyaIntegrityManifest.parse(
+                        json.replace(
+                                "\"enableJni\":true",
+                                "\"enableJni\":true,\"checkRoot\":true,\"checkHooking\":true,\"checkEmulator\":true"));
+        if (!enabled.checkRoot || !enabled.checkHooking || !enabled.checkEmulator) {
+            throw new AssertionError("environment checks not parsed");
+        }
         if (manifest.dexNames.size() != 2) {
             throw new AssertionError("dex count " + manifest.dexNames.size());
         }

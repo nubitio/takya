@@ -479,6 +479,7 @@ fn protect_embeds_integrity_manifest_and_detects_tamper() {
     let pin = pinned_config(&output);
     assert_eq!(pin.policy, 2);
     assert!(pin.check_signature && pin.check_dex);
+    assert!(!pin.check_root && !pin.check_hooking && !pin.check_emulator);
     assert_eq!(pin.cert_sha256, Some(decode_sha256_hex(cert).unwrap()));
 
     let verify = run(&["verify-integrity", output.to_str().unwrap()]);
@@ -708,6 +709,48 @@ fn integrity_pin_survives_native_vault_and_unseeded_protect() {
     let pin = pinned_config(&output);
     assert_eq!(pin.policy, 1);
     assert!(pin.enable_jni);
+    assert!(!pin.check_root && !pin.check_hooking && !pin.check_emulator);
+    let verify = run(&["verify-integrity", output.to_str().unwrap()]);
+    assert!(verify.status.success(), "{verify:?}");
+}
+
+#[test]
+fn protect_pins_opt_in_environment_checks() {
+    let dex = app_dex();
+    let input = temp_path("integrity-env-in.apk");
+    let output = temp_path("integrity-env-out.apk");
+    write_zip(
+        &input,
+        &[
+            ("classes.dex", &dex, CompressionMethod::Deflated),
+            (
+                "AndroidManifest.xml",
+                b"apk-manifest",
+                CompressionMethod::Stored,
+            ),
+        ],
+    );
+    let protect = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--integrity",
+        "--expected-cert-sha256",
+        "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91",
+        "--check-root",
+        "true",
+        "--check-hooking",
+        "true",
+        "--check-emulator",
+        "true",
+    ]);
+    assert!(protect.status.success(), "{protect:?}");
+    let pin = pinned_config(&output);
+    assert!(pin.check_root && pin.check_hooking && pin.check_emulator);
+    let manifest = String::from_utf8(zip_entry(&output, "assets/takya-integrity.json")).unwrap();
+    assert!(manifest.contains("\"checkRoot\":true"));
     let verify = run(&["verify-integrity", output.to_str().unwrap()]);
     assert!(verify.status.success(), "{verify:?}");
 }

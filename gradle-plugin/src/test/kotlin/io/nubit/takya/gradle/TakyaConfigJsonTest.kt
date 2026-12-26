@@ -30,6 +30,9 @@ class TakyaConfigJsonTest {
                     checkDex = true,
                     checkDebug = true,
                     enableJni = true,
+                    checkRoot = false,
+                    checkHooking = false,
+                    checkEmulator = false,
                     vaultMode = "dex",
                     flattenEnabled = false,
                     flattenMethods = emptyList(),
@@ -66,7 +69,10 @@ class TakyaConfigJsonTest {
                 "checkSignature": true,
                 "checkDex": true,
                 "checkDebug": true,
-                "enableJni": true
+                "enableJni": true,
+                "checkRoot": false,
+                "checkHooking": false,
+                "checkEmulator": false
               },
               "controlFlowFlattening": {
                 "enabled": false,

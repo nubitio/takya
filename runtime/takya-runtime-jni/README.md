@@ -9,7 +9,7 @@ cargo build -p takya-runtime-jni
 # produces target/debug/libtakya_runtime_jni.so
 ```
 
-Unit tests cover the `TracerPid` parser, `/proc/self/status`, `/proc/self/maps` and constant-time hex comparison:
+Unit tests cover the `TracerPid` parser, `/proc/self/status`, `/proc/self/maps`, constant-time hex comparison, and the injectable root / hooking / emulator probes:
 
 ```bash
 cargo test -p takya-runtime-jni
@@ -49,6 +49,9 @@ If the `.so` is missing for the device ABI, `TakyaNativeBridge` records `nativeA
 | `nativeIsBeingTraced` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeIsBeingTraced` | `true` when `TracerPid > 0` |
 | `nativeDetectSuspiciousMaps` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeDetectSuspiciousMaps` | Scan `/proc/self/maps` for `frida-agent`, `frida-gadget`, `libxposed`, `lsposed`, `substrate` |
 | `nativeDetectLibraryTamper` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeDetectLibraryTamper` | Conservative check that `libtakya_runtime_jni` is not mapped `rwx` / non-executable, plus a trampoline probe on a native prologue |
+| `nativeDetectRoot` / `nativeDetectRootDetail` | registered via `JNI_OnLoad` | Bitmask + detail of `su`/Magisk/KernelSU paths, mounts and root-related properties |
+| `nativeDetectHooking` / `nativeDetectHookingDetail` | registered via `JNI_OnLoad` | Bitmask + detail of Frida/Zygisk/LSPosed/Xposed/Substrate maps, thread names and `TracerPid` |
+| `nativeDetectEmulator` / `nativeDetectEmulatorDetail` | registered via `JNI_OnLoad` | Bitmask + detail of emulator properties and `/dev/qemu_pipe` / `/dev/goldfish_pipe` |
 | `nativeConstantTimeEqualsHex` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeConstantTimeEqualsHex` | Constant-time SHA-256 hex comparison |
 | `nativeDecryptString` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeDecryptString` | Unmask the per-build vault key and decrypt one `TKY1` entry; recovered key bytes are wiped afterwards |
 

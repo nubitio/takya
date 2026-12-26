@@ -45,3 +45,7 @@ La política, los chequeos y el certificado esperado se leían de `assets/takya-
 - R8 debe conservar `TakyaIntegrityPin.CONFIG` (reglas `-keep` generadas) para que el campo no se inlinee antes de que `takya protect` lo parchee. El renombrado sintético post-R8 de PR #15 no cambia el nombre de esta clase.
 
 **Lo que sigue sin cubrir.** El formato del pin es público: quien conozca Takya puede reescribirlo en el DEX (incluso volviendo a ejecutar `takya protect` con su certificado). El cambio obliga a modificar código en vez de un JSON, no impide el ataque. Las librerías nativas no entran en los hashes y se pueden reemplazar, y un atacante puede interceptar `PackageManager`. Para eso hace falta verificación en servidor (Play Integrity).
+
+## Enmienda (2026-12-26): root, hooking y emulador como chequeos opt-in
+
+Stage 5 admite tres flags adicionales, apagados por defecto para no romper configuraciones existentes: `checkRoot`, `checkHooking` y `checkEmulator`. Se serializan en `takya.json` / el DSL Gradle, se fijan en los bits 4–6 de `TakyaIntegrityPin.CONFIG` y el runtime combina fallbacks Java con detectores nativos registrados por `JNI_OnLoad`. Siguen siendo heurísticas de cliente: un atacante con root o Frida puede ocultarlas, y un dispositivo legítimo (ROM de usuario, GLib, emulador de CI) puede dispararlas. El modelo de amenazas de este ADR no cambia: no sustituyen Play Integrity.
