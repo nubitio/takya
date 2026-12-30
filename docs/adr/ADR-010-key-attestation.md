@@ -28,7 +28,7 @@ Android Key Attestation mueve la raíz de confianza al TEE o a StrongBox. El dis
 3. La app envía al backend la cadena (PEM o Base64 DER) y, si se pidió, la firma ECDSA del payload de la petición hecha con la clave atestada.
 4. El backend ejecuta `takya verify-attestation` (o la API Rust) con `--challenge` igual al nonce emitido. La comparación es en tiempo constante. Un *challenge* distinto, vacío o reutilizado invalida la atestación.
 
-Sin este nonce, un atacante podría reenviar una cadena válida capturada de otro dispositivo o de otra sesión.
+Sin este nonce, un atacante podría reenviar una cadena válida capturada de otro dispositivo o de otra sesión. Por eso el verificador no lo trata como opcional: una política sin `expected_challenge` produce un hallazgo y `takya verify-attestation` exige `--challenge`. Lo mismo vale para el vínculo con la app: una política sin paquete ni certificado esperados falla, salvo que se pida `allow_unbound_app` (`--allow-any-app`).
 
 ## Raíces oficiales y lista de revocación
 
@@ -36,7 +36,7 @@ Las anclas por defecto son los certificados raíz de Google Hardware Attestation
 
 Google publica el estado de revocación en `https://android.googleapis.com/attestation/status` con el formato `{"entries": {"<serial_hex_lower>": {"status": "REVOKED"|"SUSPENDED", "reason": ...}}}`. El serial es el `serialNumber` X.509 en hexadecimal minúsculo, sin ceros a la izquierda. El backend debe refrescar esa lista según el `Cache-Control` de la respuesta (no hace falta una petición por cada verificación) y pasarla al verificador. Un serial `REVOKED` o `SUSPENDED` en cualquier certificado de la cadena invalida la atestación.
 
-Los certificados de fábrica anteriores a 2021 pueden estar caducados y seguir siendo de confianza si no aparecen en la lista de revocación. El verificador omite la caducidad solo para esas raíces RSA de fábrica; las cadenas RKP siguen exigiendo vigencia.
+Los certificados de fábrica anteriores a 2021 pueden estar caducados y seguir siendo de confianza si no aparecen en la lista de revocación. El verificador omite la caducidad solo para esas raíces RSA de fábrica, y solo cuando el certificado es además un ancla de confianza: el *subject* de la hoja lo elige la app (`setCertificateSubject`), así que por sí solo no exime de nada. Las cadenas RKP siguen exigiendo vigencia.
 
 Solo se confía en la **primera** extensión de atestación encontrada al recorrer la cadena desde la raíz hacia la hoja. Una extensión añadida después por software no es evidencia de hardware.
 

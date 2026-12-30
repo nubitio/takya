@@ -90,6 +90,41 @@ fn wrong_challenge_is_rejected() {
 }
 
 #[test]
+fn missing_expected_challenge_is_rejected() {
+    let generated = generate_chain(&FixtureSpec::default());
+    let mut policy = policy_for(&generated);
+    policy.expected_challenge = Vec::new();
+    let report = verify_attestation(&generated.chain_der, &policy);
+    assert!(!report.valid);
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| f.contains("no expected challenge"))
+    );
+}
+
+#[test]
+fn policy_without_app_binding_is_rejected_unless_allowed() {
+    let generated = generate_chain(&FixtureSpec::default());
+    let mut policy = policy_for(&generated);
+    policy.expected_package_names = Vec::new();
+    policy.expected_cert_sha256 = Vec::new();
+    let report = verify_attestation(&generated.chain_der, &policy);
+    assert!(!report.valid);
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| f.contains("not bound to an app"))
+    );
+
+    policy.allow_unbound_app = true;
+    let report = verify_attestation(&generated.chain_der, &policy);
+    assert!(report.valid, "{:?}", report.findings);
+}
+
+#[test]
 fn unlocked_bootloader_is_rejected() {
     let generated = generate_chain(&FixtureSpec {
         device_locked: false,
@@ -196,6 +231,44 @@ fn expired_leaf_is_rejected() {
         ..FixtureSpec::default()
     });
     let report = verify_attestation(&generated.chain_der, &policy_for(&generated));
+    assert!(!report.valid);
+    assert!(report.findings.iter().any(|f| f.contains("expired")));
+}
+
+/// Subject `SERIALNUMBER` of the Google factory roots, which are exempt from expiry.
+const FACTORY_SERIAL: &str = "f92009e853b6b045";
+
+#[test]
+fn expired_leaf_naming_the_factory_root_is_still_rejected() {
+    let generated = generate_chain(&FixtureSpec {
+        expired_leaf: true,
+        leaf_common_name: FACTORY_SERIAL.into(),
+        ..FixtureSpec::default()
+    });
+    let report = verify_attestation(&generated.chain_der, &policy_for(&generated));
+    assert!(!report.valid);
+    assert!(
+        report.findings.iter().any(|f| f.contains("expired")),
+        "{:?}",
+        report.findings
+    );
+}
+
+#[test]
+fn expired_factory_root_is_accepted_only_as_a_trust_anchor() {
+    let generated = generate_chain(&FixtureSpec {
+        expired_root: true,
+        root_common_name: FACTORY_SERIAL.into(),
+        ..FixtureSpec::default()
+    });
+    let report = verify_attestation(&generated.chain_der, &policy_for(&generated));
+    assert!(report.valid, "{:?}", report.findings);
+
+    let ordinary = generate_chain(&FixtureSpec {
+        expired_root: true,
+        ..FixtureSpec::default()
+    });
+    let report = verify_attestation(&ordinary.chain_der, &policy_for(&ordinary));
     assert!(!report.valid);
     assert!(report.findings.iter().any(|f| f.contains("expired")));
 }

@@ -12,10 +12,11 @@ use crate::exit::{CliError, CliResult};
 
 pub struct VerifyAttestationArgs {
     pub chain: std::path::PathBuf,
-    pub challenge: Option<String>,
+    pub challenge: String,
     pub challenge_hex: bool,
     pub expected_package: Vec<String>,
     pub expected_cert_sha256: Vec<String>,
+    pub allow_any_app: bool,
     pub min_security_level: String,
     pub revocation_list: Option<std::path::PathBuf>,
     pub allow_unlocked: bool,
@@ -44,6 +45,8 @@ pub fn verify_attestation_path(args: &VerifyAttestationArgs) -> CliResult<()> {
         require_device_locked: !args.allow_unlocked,
         expected_package_names: args.expected_package.clone(),
         expected_cert_sha256: args.expected_cert_sha256.clone(),
+        allow_unbound_app: args.allow_any_app,
+        expected_challenge: decode_challenge(&args.challenge, args.challenge_hex)?,
         mode: if args.report_only {
             VerificationMode::ReportOnly
         } else {
@@ -60,9 +63,6 @@ pub fn verify_attestation_path(args: &VerifyAttestationArgs) -> CliResult<()> {
                 VerifiedBootState::parse_name(value).map_err(|e| CliError::config(format!("{e}")))
             })
             .collect::<CliResult<Vec<_>>>()?;
-    }
-    if let Some(challenge) = &args.challenge {
-        policy.expected_challenge = decode_challenge(challenge, args.challenge_hex)?;
     }
     if let Some(path) = &args.revocation_list {
         policy.revocation_list = Some(load_revocation_list(path)?);
@@ -116,15 +116,15 @@ fn load_revocation_list(path: &Path) -> CliResult<RevocationList> {
 
 fn decode_challenge(value: &str, force_hex: bool) -> CliResult<Vec<u8>> {
     let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(CliError::config("challenge must not be empty"));
+    }
     if force_hex || looks_like_hex(trimmed) {
         return hex::decode(trimmed).map_err(|e| {
             CliError::config(format!(
                 "challenge is not valid hex ({e}); pass --challenge-hex only for hex bytes"
             ))
         });
-    }
-    if trimmed.is_empty() {
-        return Err(CliError::config("challenge must not be empty"));
     }
     Ok(trimmed.as_bytes().to_vec())
 }

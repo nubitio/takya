@@ -134,9 +134,9 @@ struct VerifyAttestationCli {
     /// PEM bundle or JSON array of Base64 DER certificates (leaf first)
     #[arg(long)]
     chain: PathBuf,
-    /// Expected attestation challenge (UTF-8, or hex when even-length hex / --challenge-hex)
+    /// The single-use nonce the backend issued (UTF-8, or hex when even-length hex / --challenge-hex)
     #[arg(long)]
-    challenge: Option<String>,
+    challenge: String,
     /// Interpret --challenge as hexadecimal bytes
     #[arg(long = "challenge-hex")]
     challenge_hex: bool,
@@ -146,6 +146,9 @@ struct VerifyAttestationCli {
     /// Expected APK signing certificate SHA-256 (hex, repeatable)
     #[arg(long = "expected-cert-sha256")]
     expected_cert_sha256: Vec<String>,
+    /// Accept the chain without an expected package or signing certificate
+    #[arg(long = "allow-any-app")]
+    allow_any_app: bool,
     /// Minimum attestation security level: strongbox, tee, software
     #[arg(long = "min-security-level", default_value = "tee")]
     min_security_level: String,
@@ -234,6 +237,7 @@ fn run(cli: Cli) -> CliResult<()> {
                 challenge_hex: args.challenge_hex,
                 expected_package: args.expected_package.clone(),
                 expected_cert_sha256: args.expected_cert_sha256.clone(),
+                allow_any_app: args.allow_any_app,
                 min_security_level: args.min_security_level.clone(),
                 revocation_list: args.revocation_list.clone(),
                 allow_unlocked: args.allow_unlocked,
