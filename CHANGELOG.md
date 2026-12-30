@@ -63,6 +63,11 @@ Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
 
 ### Notas
 
+- En una clase `enum` se cifran los literales de sus métodos, pero no los de su
+  inicializador estático: los nombres de las constantes y los argumentos de
+  sus constructores quedan legibles (motivo `enum` en el reporte). Un secreto
+  no debe pasarse como argumento del constructor de un enum.
+
 - El cifrado de strings y la integridad requieren el AAR `takya-runtime-android`
   en la app (en ambos caminos, CLI y plugin). La ofuscación de recursos no lo
   necesita.

@@ -262,10 +262,12 @@ fn analyze_method(
         let text = ctx.dex.string_lossy(string_idx).unwrap_or_default();
         let reason = if class_keep || method_keep {
             Some("takya_keep")
-        } else if is_enum {
-            Some("enum")
         } else if let Some(pkg) = package_reason {
             Some(pkg)
+        } else if is_enum && method_name == "<clinit>" {
+            // ADR-004 leaves an enum's static initialiser alone: it builds the constants that
+            // `values()` and `valueOf` hand out. Every other method of the class is ordinary code.
+            Some("enum")
         } else if text.chars().count() < ctx.config.min_length {
             Some("min_length")
         } else if sensitive.contains(&insn.pc) {
