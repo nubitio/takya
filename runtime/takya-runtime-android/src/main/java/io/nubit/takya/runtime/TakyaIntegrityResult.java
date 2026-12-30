@@ -19,6 +19,12 @@ public final class TakyaIntegrityResult {
     public final boolean nativeTracerDetected;
     public final boolean suspiciousMapsDetected;
     public final boolean nativeAvailable;
+    public final boolean rootDetected;
+    public final boolean hookingDetected;
+    public final boolean emulatorDetected;
+    public final int rootSignals;
+    public final int hookingSignals;
+    public final int emulatorSignals;
     public final List<String> findings;
 
     public TakyaIntegrityResult(
@@ -31,6 +37,40 @@ public final class TakyaIntegrityResult {
             boolean suspiciousMapsDetected,
             boolean nativeAvailable,
             List<String> findings) {
+        this(
+                valid,
+                signatureMatches,
+                dexMatches,
+                debuggable,
+                debuggerAttached,
+                nativeTracerDetected,
+                suspiciousMapsDetected,
+                nativeAvailable,
+                false,
+                false,
+                false,
+                0,
+                0,
+                0,
+                findings);
+    }
+
+    public TakyaIntegrityResult(
+            boolean valid,
+            boolean signatureMatches,
+            boolean dexMatches,
+            boolean debuggable,
+            boolean debuggerAttached,
+            boolean nativeTracerDetected,
+            boolean suspiciousMapsDetected,
+            boolean nativeAvailable,
+            boolean rootDetected,
+            boolean hookingDetected,
+            boolean emulatorDetected,
+            int rootSignals,
+            int hookingSignals,
+            int emulatorSignals,
+            List<String> findings) {
         this.valid = valid;
         this.signatureMatches = signatureMatches;
         this.dexMatches = dexMatches;
@@ -39,6 +79,12 @@ public final class TakyaIntegrityResult {
         this.nativeTracerDetected = nativeTracerDetected;
         this.suspiciousMapsDetected = suspiciousMapsDetected;
         this.nativeAvailable = nativeAvailable;
+        this.rootDetected = rootDetected;
+        this.hookingDetected = hookingDetected;
+        this.emulatorDetected = emulatorDetected;
+        this.rootSignals = rootSignals;
+        this.hookingSignals = hookingSignals;
+        this.emulatorSignals = emulatorSignals;
         this.findings = Collections.unmodifiableList(new ArrayList<String>(findings));
     }
 
@@ -60,6 +106,18 @@ public final class TakyaIntegrityResult {
                 + suspiciousMapsDetected
                 + ", nativeAvailable="
                 + nativeAvailable
+                + ", rootDetected="
+                + rootDetected
+                + ", hookingDetected="
+                + hookingDetected
+                + ", emulatorDetected="
+                + emulatorDetected
+                + ", rootSignals="
+                + rootSignals
+                + ", hookingSignals="
+                + hookingSignals
+                + ", emulatorSignals="
+                + emulatorSignals
                 + ", findings="
                 + findings
                 + "}";

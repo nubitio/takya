@@ -142,6 +142,39 @@ Un APK firmado en local con la upload key **no** coincidirá con esa huella. Par
 
 `takya protect --integrity` escribe la política, los chequeos y el certificado en `TakyaIntegrityPin.CONFIG` dentro del DEX **antes** de hashear. `assets/takya-integrity.json` solo aporta los hashes DEX: reescribir el JSON o quitarlo no cambia `fail_fast` a `report_only`. El CLI y `takya-runtime-android` deben ser de la misma versión; si falta `TakyaIntegrityPin`, protect falla.
 
+### Chequeos de entorno (opt-in)
+
+`checkRoot`, `checkHooking` y `checkEmulator` están **apagados por defecto**. Un `takya.json` o un DSL Gradle que no los mencione sigue siendo válido. Actívalos solo si aceptas heurísticas de cliente:
+
+```json
+"integrity": {
+  "enabled": true,
+  "policy": "report_only",
+  "checkSignature": true,
+  "checkDex": true,
+  "checkDebug": true,
+  "enableJni": true,
+  "checkRoot": true,
+  "checkHooking": true,
+  "checkEmulator": false
+}
+```
+
+```kotlin
+integrity {
+    enabled.set(true)
+    checkRoot.set(true)
+    checkHooking.set(true)
+    checkEmulator.set(false) // un emulador de CI o de empresa dispararía este chequeo
+}
+```
+
+El CLI acepta `--check-root`, `--check-hooking` y `--check-emulator`. Los tres flags se fijan en `TakyaIntegrityPin.CONFIG` (bits 4–6 del byte de flags) junto con firma/DEX/debug: reescribir el JSON no los apaga.
+
+En runtime, `TakyaIntegrity.check` combina sondas Java (`Build.TAGS`, `Build.FINGERPRINT`, rutas `su`, `/proc/self/maps`, clases Xposed) con el motor nativo cuando `libtakya_runtime_jni.so` está empaquetado. Si el `.so` no carga, las sondas Java siguen corriendo. Los hallazgos usan códigos `ROOT_DETECTED`, `HOOKING_DETECTED` y `EMULATOR_DETECTED` más un detalle, y respetan `report_only` / `callback` / `fail_fast`. En `report_only` un falso positivo no aborta el proceso.
+
+**Límites honestos.** Magisk Hide / Zygisk, un Frida renombrado o un emulador con propiedades de dispositivo físico pueden evadir estas señales. Al revés: `test-keys`, `ro.debuggable=1`, `gmain`/`gdbus` (hilos de GLib, no solo Frida), ROMs de usuario y granjas de emuladores corporativos pueden marcar un dispositivo legítimo. No sustituyen Play Integrity ni una decisión de autorización en el servidor. Empieza en `report_only` y mide telemetría antes de pasar a `fail_fast`.
+
 En instalaciones con split APKs, `TakyaIntegrity` recorre `sourceDir` y `splitSourceDirs` al verificar hashes DEX y el certificado.
 
 ## 5. dry-run antes de ofuscar recursos

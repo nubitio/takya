@@ -147,6 +147,9 @@ takya {
                 checkDex.set(true)
                 checkDebug.set(true)
                 enableJni.set(true)
+                checkRoot.set(false)
+                checkHooking.set(false)
+                checkEmulator.set(false)
             }
             signing {
                 enabled.set(false)
@@ -162,7 +165,8 @@ La app host llama:
 
 ```kotlin
 val result = TakyaIntegrity.check(context)
-// result.valid, signatureMatches, dexMatches, debuggable, findings, nativeAvailable, …
+// result.valid, signatureMatches, dexMatches, debuggable, findings, nativeAvailable,
+// rootDetected, hookingDetected, emulatorDetected, …
 ```
 
 Tests del plugin:

@@ -78,6 +78,78 @@ public final class TakyaNativeBridge {
         }
     }
 
+    /** Bitmask of native root signals, or {@code 0} when JNI is unavailable. */
+    public static int detectRoot() {
+        if (!AVAILABLE) {
+            return 0;
+        }
+        try {
+            return nativeDetectRoot();
+        } catch (UnsatisfiedLinkError e) {
+            return 0;
+        }
+    }
+
+    public static String detectRootDetail() {
+        if (!AVAILABLE) {
+            return "";
+        }
+        try {
+            String detail = nativeDetectRootDetail();
+            return detail == null ? "" : detail;
+        } catch (UnsatisfiedLinkError e) {
+            return "";
+        }
+    }
+
+    /** Bitmask of native hooking / Frida / tracer signals, or {@code 0}. */
+    public static int detectHooking() {
+        if (!AVAILABLE) {
+            return 0;
+        }
+        try {
+            return nativeDetectHooking();
+        } catch (UnsatisfiedLinkError e) {
+            return 0;
+        }
+    }
+
+    public static String detectHookingDetail() {
+        if (!AVAILABLE) {
+            return "";
+        }
+        try {
+            String detail = nativeDetectHookingDetail();
+            return detail == null ? "" : detail;
+        } catch (UnsatisfiedLinkError e) {
+            return "";
+        }
+    }
+
+    /** Bitmask of native emulator signals, or {@code 0} when JNI is unavailable. */
+    public static int detectEmulator() {
+        if (!AVAILABLE) {
+            return 0;
+        }
+        try {
+            return nativeDetectEmulator();
+        } catch (UnsatisfiedLinkError e) {
+            return 0;
+        }
+    }
+
+    public static String detectEmulatorDetail() {
+        if (!AVAILABLE) {
+            return "";
+        }
+        try {
+            String detail = nativeDetectEmulatorDetail();
+            return detail == null ? "" : detail;
+        } catch (UnsatisfiedLinkError e) {
+            return "";
+        }
+    }
+
     /**
      * Constant-time hex comparison. Uses JNI when available, otherwise the Java
      * fallback so a missing {@code .so} never skips the comparison.
@@ -145,6 +217,18 @@ public final class TakyaNativeBridge {
     static native boolean nativeDetectSuspiciousMaps();
 
     static native boolean nativeDetectLibraryTamper();
+
+    static native int nativeDetectRoot();
+
+    static native String nativeDetectRootDetail();
+
+    static native int nativeDetectHooking();
+
+    static native String nativeDetectHookingDetail();
+
+    static native int nativeDetectEmulator();
+
+    static native String nativeDetectEmulatorDetail();
 
     static native boolean nativeConstantTimeEqualsHex(String left, String right);
 

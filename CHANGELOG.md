@@ -24,6 +24,10 @@ Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
   `fail_fast` a `report_only`); comparaciones de firma y hashes en Java
   (`constantTimeEqualsHexJava`); verificación offline con
   `takya verify-integrity --expected-cert-sha256`; puente JNI opcional.
+  Chequeos opt-in `checkRoot`, `checkHooking` y `checkEmulator` (por defecto
+  `false`) fijados en el mismo pin DEX; motor nativo de root / Frida /
+  Zygisk / LSPosed / emulador con parsers testeables en host y fallbacks
+  Java cuando el `.so` no está.
 - **Android Key Attestation.** Helper cliente `TakyaKeyAttestation` en
   `takya-runtime-android` (API 24+ EC P-256 en Android Keystore, StrongBox en
   API 28+ con fallback a TEE, firma opcional `SHA256withECDSA`), crate

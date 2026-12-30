@@ -37,6 +37,7 @@ pub fn generate_keep_rules() -> String {
 -keep class io.nubit.takya.runtime.TakyaIntegrityException { *; }
 -keep class io.nubit.takya.runtime.TakyaIntegrityManifest { *; }
 -keep class io.nubit.takya.runtime.TakyaIntegrityPin { *; }
+-keep class io.nubit.takya.runtime.TakyaIntegritySignals { *; }
 -keep class io.nubit.takya.runtime.TakyaNativeBridge { *; }
 -keepclasseswithmembernames class io.nubit.takya.runtime.TakyaNativeBridge {
     native <methods>;
@@ -67,6 +68,7 @@ mod tests {
         assert!(rules.contains("TakyaIntegrityResult"));
         assert!(rules.contains("TakyaIntegrityPolicy"));
         assert!(rules.contains("TakyaIntegrityPin"));
+        assert!(rules.contains("TakyaIntegritySignals"));
         assert!(rules.contains("TakyaNativeBridge"));
         assert!(rules.contains("native <methods>"));
         assert!(rules.contains("TakyaKeyAttestation"));

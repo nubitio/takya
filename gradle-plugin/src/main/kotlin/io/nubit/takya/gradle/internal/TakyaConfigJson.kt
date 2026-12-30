@@ -21,6 +21,9 @@ data class TakyaConfigModel(
     val checkDex: Boolean,
     val checkDebug: Boolean,
     val enableJni: Boolean,
+    val checkRoot: Boolean,
+    val checkHooking: Boolean,
+    val checkEmulator: Boolean,
     val vaultMode: String,
     val enumInitializers: Boolean,
     val flattenEnabled: Boolean,
@@ -66,7 +69,10 @@ object TakyaConfigJson {
         sb.append("    \"checkSignature\": ").append(model.checkSignature).append(",\n")
         sb.append("    \"checkDex\": ").append(model.checkDex).append(",\n")
         sb.append("    \"checkDebug\": ").append(model.checkDebug).append(",\n")
-        sb.append("    \"enableJni\": ").append(model.enableJni).append("\n")
+        sb.append("    \"enableJni\": ").append(model.enableJni).append(",\n")
+        sb.append("    \"checkRoot\": ").append(model.checkRoot).append(",\n")
+        sb.append("    \"checkHooking\": ").append(model.checkHooking).append(",\n")
+        sb.append("    \"checkEmulator\": ").append(model.checkEmulator).append("\n")
         sb.append("  },\n")
         sb.append("  \"controlFlowFlattening\": {\n")
         sb.append("    \"enabled\": ").append(model.flattenEnabled).append(",\n")

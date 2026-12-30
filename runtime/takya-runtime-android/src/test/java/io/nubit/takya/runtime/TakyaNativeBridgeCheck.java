@@ -31,6 +31,23 @@ public final class TakyaNativeBridgeCheck {
         if (tamper) {
             throw new AssertionError("unexpected libtakya_runtime_jni tamper signal on the host JVM");
         }
+        int root = TakyaNativeBridge.detectRoot();
+        int hooking = TakyaNativeBridge.detectHooking();
+        int emulator = TakyaNativeBridge.detectEmulator();
+        if (root < 0 || hooking < 0 || emulator < 0) {
+            throw new AssertionError(
+                    "native environment detectors returned a negative bitmask: root="
+                            + root
+                            + " hooking="
+                            + hooking
+                            + " emulator="
+                            + emulator);
+        }
+        if (TakyaNativeBridge.detectRootDetail() == null
+                || TakyaNativeBridge.detectHookingDetail() == null
+                || TakyaNativeBridge.detectEmulatorDetail() == null) {
+            throw new AssertionError("native environment detail strings must not be null");
+        }
         String digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         String mismatch = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdee";
         if (!TakyaNativeBridge.constantTimeEqualsHex(digest, digest)) {
@@ -67,6 +84,12 @@ public final class TakyaNativeBridgeCheck {
                         + maps
                         + " libraryTamper="
                         + tamper
+                        + " root="
+                        + root
+                        + " hooking="
+                        + hooking
+                        + " emulator="
+                        + emulator
                         + " constantTimeEqualsHex=match+mismatch");
     }
 }

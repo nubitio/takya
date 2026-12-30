@@ -118,6 +118,12 @@ pub struct IntegrityConfig {
     pub check_debug: bool,
     #[serde(default = "default_true")]
     pub enable_jni: bool,
+    #[serde(default)]
+    pub check_root: bool,
+    #[serde(default)]
+    pub check_hooking: bool,
+    #[serde(default)]
+    pub check_emulator: bool,
 }
 
 impl Default for IntegrityConfig {
@@ -130,6 +136,9 @@ impl Default for IntegrityConfig {
             check_dex: true,
             check_debug: true,
             enable_jni: true,
+            check_root: false,
+            check_hooking: false,
+            check_emulator: false,
         }
     }
 }
@@ -226,6 +235,9 @@ pub struct ProtectOverrides {
     pub check_dex: Option<bool>,
     pub check_debug: Option<bool>,
     pub enable_jni: Option<bool>,
+    pub check_root: Option<bool>,
+    pub check_hooking: Option<bool>,
+    pub check_emulator: Option<bool>,
 }
 
 /// Effective protect settings after merging config and CLI flags.
@@ -298,6 +310,15 @@ pub fn resolve_protect(
     if let Some(value) = overrides.enable_jni {
         base.integrity.enable_jni = value;
     }
+    if let Some(value) = overrides.check_root {
+        base.integrity.check_root = value;
+    }
+    if let Some(value) = overrides.check_hooking {
+        base.integrity.check_hooking = value;
+    }
+    if let Some(value) = overrides.check_emulator {
+        base.integrity.check_emulator = value;
+    }
     ResolvedProtect {
         mapping: base.mapping,
         report: base.report,
@@ -341,6 +362,40 @@ mod tests {
             config.resource_obfuscation.whitelist,
             vec!["drawable/ic_launcher*"]
         );
+        assert!(!config.integrity.check_root);
+        assert!(!config.integrity.check_hooking);
+        assert!(!config.integrity.check_emulator);
+        assert!(config.integrity.check_signature);
+    }
+
+    #[test]
+    fn parses_opt_in_environment_checks_and_cli_overrides() {
+        let json = r#"{
+            "schema": "takya-config/v1",
+            "integrity": {
+                "enabled": true,
+                "checkRoot": true,
+                "checkHooking": true,
+                "checkEmulator": false
+            }
+        }"#;
+        let config: TakyaConfig = serde_json::from_str(json).unwrap();
+        assert!(config.integrity.check_root);
+        assert!(config.integrity.check_hooking);
+        assert!(!config.integrity.check_emulator);
+        assert!(config.integrity.check_debug);
+
+        let resolved = resolve_protect(
+            Some(config),
+            ProtectOverrides {
+                check_emulator: Some(true),
+                check_root: Some(false),
+                ..ProtectOverrides::default()
+            },
+        );
+        assert!(!resolved.integrity.check_root);
+        assert!(resolved.integrity.check_hooking);
+        assert!(resolved.integrity.check_emulator);
     }
 
     #[test]

@@ -95,6 +95,9 @@ object TakyaAndroidHook {
                 task.checkDex.set(integrity?.checkDex ?: project.provider { true })
                 task.checkDebug.set(integrity?.checkDebug ?: project.provider { true })
                 task.enableJni.set(integrity?.enableJni ?: project.provider { true })
+                task.checkRoot.set(integrity?.checkRoot ?: project.provider { false })
+                task.checkHooking.set(integrity?.checkHooking ?: project.provider { false })
+                task.checkEmulator.set(integrity?.checkEmulator ?: project.provider { false })
                 task.configFile.set(
                     project.layout.buildDirectory.file("takya/${variant.name}/takya-config.json"),
                 )

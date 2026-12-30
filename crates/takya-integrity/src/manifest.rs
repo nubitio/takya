@@ -84,5 +84,20 @@ mod tests {
         let parsed = IntegrityManifest::parse(json.as_bytes()).unwrap();
         assert_eq!(parsed, manifest);
         assert_eq!(manifest.to_compact_json().unwrap(), json);
+        assert!(json.contains("\"checkRoot\":false"));
+        assert!(json.contains("\"checkHooking\":false"));
+        assert!(json.contains("\"checkEmulator\":false"));
+    }
+
+    #[test]
+    fn legacy_manifest_without_environment_checks_defaults_them_off() {
+        let json = br#"{"schema":"takya-integrity/v1","policy":"report_only","checks":{"checkSignature":true,"checkDex":true,"checkDebug":true,"enableJni":true},"dex":[{"name":"classes.dex","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","size":12}]}"#;
+        let parsed = IntegrityManifest::parse(json).unwrap();
+        assert!(parsed.checks.check_signature && parsed.checks.enable_jni);
+        assert!(
+            !parsed.checks.check_root
+                && !parsed.checks.check_hooking
+                && !parsed.checks.check_emulator
+        );
     }
 }

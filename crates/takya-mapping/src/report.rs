@@ -79,6 +79,12 @@ pub struct IntegrityStats {
     pub check_dex: bool,
     pub check_debug: bool,
     pub enable_jni: bool,
+    #[serde(default)]
+    pub check_root: bool,
+    #[serde(default)]
+    pub check_hooking: bool,
+    #[serde(default)]
+    pub check_emulator: bool,
     pub manifest_path: String,
     pub warnings: Vec<String>,
 }

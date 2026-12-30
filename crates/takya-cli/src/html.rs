@@ -410,6 +410,9 @@ fn integrity(out: &mut String, report: &TakyaReport) {
     row(out, "Signature check", on_off(integrity.check_signature));
     row(out, "DEX check", on_off(integrity.check_dex));
     row(out, "Debugger check", on_off(integrity.check_debug));
+    row(out, "Root check", on_off(integrity.check_root));
+    row(out, "Hooking check", on_off(integrity.check_hooking));
+    row(out, "Emulator check", on_off(integrity.check_emulator));
     row(out, "Native bridge", on_off(integrity.enable_jni));
     row(
         out,
