@@ -1,7 +1,7 @@
 # Releasing Takya
 
 Artifacts are built by [`.github/workflows/release.yml`](.github/workflows/release.yml), triggered by
-pushing a tag such as `v0.1.0-alpha.1` (or run by hand with the `version` input). The workflow builds,
+pushing a tag such as `v1.0.0-rc.1` or `v1.0.0` (or run by hand with the `version` input). The workflow builds,
 checksums and gathers everything into a **draft** GitHub release:
 
 - `takya` CLI for `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `macos-x86_64`, `windows-x86_64`,
@@ -11,6 +11,11 @@ checksums and gathers everything into a **draft** GitHub release:
 - `SHA256SUMS.txt` over every asset.
 
 Review the draft, then publish it.
+
+The tag sets the version of the AAR and the Gradle plugin. The CLI reports the workspace version in
+`Cargo.toml`, so bump it in the same pull request that dates the CHANGELOG entry. The AAR and the plugin
+are pushed to GitHub Packages by the workflow itself, before the draft is reviewed, and a published
+version cannot be replaced: tag a release candidate (`v1.0.0-rc.1`) first when the workflow changed.
 
 ## Publishing to the public registries (manual, not reversible)
 

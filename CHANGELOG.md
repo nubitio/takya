@@ -4,7 +4,7 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [Versionado Semántico](https://semver.org/lang/es/).
 
-## [1.0.0] - 2026-12-24
+## [1.0.0] - 2026-12-30
 
 Primera versión estable. Takya endurece APK/AAB de Android **después de R8 (Full
 Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
@@ -28,7 +28,7 @@ Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
   `false`) fijados en el mismo pin DEX; motor nativo de root / Frida /
   Zygisk / LSPosed / emulador con parsers testeables en host y fallbacks
   Java cuando el `.so` no está.
-- **Android Key Attestation.** Helper cliente `TakyaKeyAttestation` en
+- **Android Key Attestation (experimental).** Helper cliente `TakyaKeyAttestation` en
   `takya-runtime-android` (API 24+ EC P-256 en Android Keystore, StrongBox en
   API 28+ con fallback a TEE, firma opcional `SHA256withECDSA`), crate
   verificador de backend `takya-attestation` (validación X.509 contra raíces de
@@ -36,7 +36,9 @@ Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
   extensión `1.3.6.1.4.1.11129.2.1.17` para Keymaster 2/3/4 y KeyMint 1/2/3,
   motor de políticas `strict`/`report_only`, verificación de firma con clave
   atestada) y subcomando `takya verify-attestation`; ver
-  [ADR-010](docs/adr/ADR-010-key-attestation.md).
+  [ADR-010](docs/adr/ADR-010-key-attestation.md). El verificador exige el
+  *challenge* de la sesión y un paquete o certificado esperado
+  (`--allow-any-app` lo desactiva de forma explícita).
 - **Aplanado de control de flujo (opt-in).** Por anotación `@TakyaFlatten` o por
   lista/patrón en `controlFlowFlattening.methods`. Dispatcher con sparse-switch;
   un gate de liveness garantiza que el resultado pasa el verificador de ART
@@ -53,6 +55,12 @@ Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
   `benchmark`. Es el camino de integración de primera clase (paso de CI sobre
   el artefacto ya construido por R8); ver
   [ADR-009](docs/adr/ADR-009-cli-primero-plugin-opcional.md).
+- **Reporte de protección en HTML.** `takya protect --report-html <ruta>`
+  escribe un único archivo sin scripts ni peticiones de red: qué se protegió,
+  qué quedó sin proteger y por qué (strings por motivo, métodos que el aplanado
+  saltó, recursos que conservan su nombre) y los avisos que impiden publicar.
+  No incluye los nombres derivados de la semilla ni rutas de la máquina de
+  build.
 - **Plugin Gradle opcional** (`io.nubit.takya`) para quienes prefieran integrar
   desde el build en lugar de un paso de CI.
 - **Runtime distribuido como AAR** `io.nubit.takya:takya-runtime-android`,
@@ -72,7 +80,14 @@ Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
   constructores) quedan legibles por defecto (motivo `enum` en el reporte);
   `stringEncryption.enumInitializers = true` los cifra también. Ver la
   enmienda de [ADR-004](docs/adr/ADR-004-cifrado-de-strings-y-compatibilidad-kotlin-compose.md).
-
+- Key Attestation es experimental: el verificador solo se ha probado con
+  cadenas generadas para los tests, no con la cadena de un dispositivo real.
+- `checkRoot`, `checkHooking` y `checkEmulator` son heurísticas del lado del
+  cliente, con falsos positivos posibles en ROMs personalizadas e imágenes
+  `userdebug`. Empieza en `report_only` y mide antes de pasar a `fail_fast`.
+- El plugin Gradle no puede descargar todavía el CLI de esta versión: la tabla
+  de checksums que verifica la descarga se completa después de publicar. Hasta
+  entonces usa `takya.localBinaryPath`, o el camino CLI.
 - El cifrado de strings y la integridad requieren el AAR `takya-runtime-android`
   en la app (en ambos caminos, CLI y plugin). La ofuscación de recursos no lo
   necesita.
