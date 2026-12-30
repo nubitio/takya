@@ -218,6 +218,8 @@ takya verify-attestation \
   --revocation-list attestation-status.json
 ```
 
+`--challenge` es obligatorio: sin el nonce de la sesión, una cadena capturada en otro dispositivo pasaría. También hace falta `--expected-package` o `--expected-cert-sha256`; sin ninguno de los dos la verificación falla, porque cualquier app en un dispositivo legítimo sería válida. `--allow-any-app` desactiva ese vínculo de forma explícita.
+
 `--chain` acepta un bundle PEM o un JSON de certificados DER en Base64 (hoja primero). `--challenge-hex` fuerza hex; si no, un valor hex de longitud par se interpreta como bytes. `--report-only` imprime hallazgos sin salir con error. `--allow-unlocked` y `--allow-boot-state` relajan la política por defecto (`deviceLocked` y `Verified`). La verificación usa las raíces RSA/ECDSA de Google embebidas en `takya-attestation`; `--trust-anchor` permite anclas propias en tests o entornos empresariales.
 
 No verifiques la cadena solo en el teléfono. Un *challenge* reutilizado o una lista de revocación caducada anulan la garantía.

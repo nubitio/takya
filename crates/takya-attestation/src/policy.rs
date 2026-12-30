@@ -19,6 +19,9 @@ pub enum VerificationMode {
 /// Caller-supplied policy for `verify_attestation`.
 #[derive(Clone, Debug)]
 pub struct AttestationPolicy {
+    /// The single-use nonce the backend issued for this attestation. Mandatory: an
+    /// empty value is reported as a finding, because without it a chain captured
+    /// from another device or session would be accepted.
     pub expected_challenge: Vec<u8>,
     pub min_security_level: SecurityLevel,
     pub require_device_locked: bool,
@@ -26,6 +29,10 @@ pub struct AttestationPolicy {
     pub expected_package_names: Vec<String>,
     /// Lowercase hex SHA-256 of the APK signing certificate.
     pub expected_cert_sha256: Vec<String>,
+    /// Accept a chain without checking `attestationApplicationId`. Off by default:
+    /// a policy with no expected package and no expected signing certificate is
+    /// reported as a finding, since any app on a genuine device would pass.
+    pub allow_unbound_app: bool,
     pub min_os_patch_level: Option<u64>,
     pub revocation_list: Option<RevocationList>,
     pub mode: VerificationMode,
@@ -43,6 +50,7 @@ impl Default for AttestationPolicy {
             allowed_boot_states: vec![VerifiedBootState::Verified],
             expected_package_names: Vec::new(),
             expected_cert_sha256: Vec::new(),
+            allow_unbound_app: false,
             min_os_patch_level: None,
             revocation_list: None,
             mode: VerificationMode::Strict,
@@ -113,12 +121,15 @@ fn evaluate_policy(
     policy: &AttestationPolicy,
     findings: &mut Vec<String>,
 ) {
-    if !policy.expected_challenge.is_empty()
-        && !constant_time_eq(
-            &description.attestation_challenge,
-            &policy.expected_challenge,
-        )
-    {
+    if policy.expected_challenge.is_empty() {
+        findings.push(
+            "no expected challenge was supplied; the attestation cannot be tied to this session"
+                .into(),
+        );
+    } else if !constant_time_eq(
+        &description.attestation_challenge,
+        &policy.expected_challenge,
+    ) {
         findings.push("attestationChallenge does not match the expected challenge".into());
     }
     if description.attestation_security_level < policy.min_security_level {
@@ -146,7 +157,15 @@ fn evaluate_policy(
         }
         None => findings.push("rootOfTrust is missing from the attestation extension".into()),
     }
-    if !policy.expected_package_names.is_empty() || !policy.expected_cert_sha256.is_empty() {
+    let binds_app =
+        !policy.expected_package_names.is_empty() || !policy.expected_cert_sha256.is_empty();
+    if !binds_app && !policy.allow_unbound_app {
+        findings.push(
+            "no expected package or signing certificate was supplied; the chain is not bound to an app"
+                .into(),
+        );
+    }
+    if binds_app {
         match description.application_id() {
             Some(app) => {
                 for expected in &policy.expected_package_names {

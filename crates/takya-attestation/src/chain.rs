@@ -43,7 +43,7 @@ pub fn verify_certificate_chain(
     let now = options.check_validity_at.unwrap_or_else(unix_now);
 
     verify_signatures(&parsed, &anchors)?;
-    verify_validity(&parsed, now)?;
+    verify_validity(&parsed, &anchors, now)?;
     verify_basic_constraints(&parsed)?;
     if let Some(list) = &options.revocation_list {
         verify_revocation(&parsed, list)?;
@@ -143,12 +143,16 @@ fn anchor_matches(cert: &X509Certificate<'_>, anchors: &[Vec<u8>]) -> Result<boo
     Ok(false)
 }
 
-fn verify_validity(chain: &[X509Certificate<'_>], now: u64) -> Result<()> {
+fn verify_validity(chain: &[X509Certificate<'_>], anchors: &[Vec<u8>], now: u64) -> Result<()> {
     let now_i = i64::try_from(now).unwrap_or(i64::MAX);
+    let root_index = chain.len() - 1;
     for (i, cert) in chain.iter().enumerate() {
-        if is_factory_google_rsa_root(cert) {
-            // Factory attestation keys issued before 2021 remain trustworthy after
-            // certificate expiry unless they appear on the revocation list.
+        // Factory attestation roots issued before 2021 remain trustworthy after
+        // certificate expiry unless they appear on the revocation list. The
+        // exemption is for a trust anchor only: an app chooses the subject of its
+        // own leaf, so the subject alone must never switch the check off.
+        if i == root_index && has_factory_google_rsa_subject(cert) && anchor_matches(cert, anchors)?
+        {
             continue;
         }
         let not_before = cert.validity().not_before.timestamp();
@@ -167,7 +171,7 @@ fn verify_validity(chain: &[X509Certificate<'_>], now: u64) -> Result<()> {
     Ok(())
 }
 
-fn is_factory_google_rsa_root(cert: &X509Certificate<'_>) -> bool {
+fn has_factory_google_rsa_subject(cert: &X509Certificate<'_>) -> bool {
     cert.subject()
         .to_string()
         .to_ascii_lowercase()

@@ -37,6 +37,10 @@ pub struct FixtureSpec {
     pub intermediate_serial: u64,
     pub expired_leaf: bool,
     pub tamper_leaf_signature: bool,
+    /// Common name of the leaf subject, which a real app chooses for itself.
+    pub leaf_common_name: String,
+    pub root_common_name: String,
+    pub expired_root: bool,
 }
 
 impl Default for FixtureSpec {
@@ -55,6 +59,9 @@ impl Default for FixtureSpec {
             intermediate_serial: 0x1002,
             expired_leaf: false,
             tamper_leaf_signature: false,
+            leaf_common_name: "Takya Test Leaf".into(),
+            root_common_name: "Takya Test Root".into(),
+            expired_root: false,
         }
     }
 }
@@ -76,9 +83,14 @@ pub fn generate_chain(spec: &FixtureSpec) -> GeneratedChain {
     let intermediate_key = random_signing_key();
     let leaf_key = random_signing_key();
 
-    let root_name = distinguished_name("Takya Test Root");
+    let root_name = distinguished_name(&spec.root_common_name);
     let intermediate_name = distinguished_name("Takya Test Intermediate");
-    let leaf_name = distinguished_name("Takya Test Leaf");
+    let leaf_name = distinguished_name(&spec.leaf_common_name);
+    let root_not_after = if spec.expired_root {
+        "210101000000Z"
+    } else {
+        "400101000000Z"
+    };
 
     let root_der = issue_certificate(IssueParams {
         subject_key: &root_key,
@@ -87,7 +99,7 @@ pub fn generate_chain(spec: &FixtureSpec) -> GeneratedChain {
         subject: &root_name,
         issuer: &root_name,
         not_before: "200101000000Z",
-        not_after: "400101000000Z",
+        not_after: root_not_after,
         is_ca: true,
         attestation_extension: None,
     });

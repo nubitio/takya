@@ -105,7 +105,8 @@ cargo run -p takya-cli -- protect \
 # reproducible: --seed <hex>  or  TAKYA_BUILD_SEED=<hex>
 # default: fresh OsRng entropy per invocation
 cargo run -p takya-cli -- verify-integrity /tmp/protected.apk
-cargo run -p takya-cli -- verify-attestation --chain chain.pem --challenge "$NONCE"
+cargo run -p takya-cli -- verify-attestation --chain chain.pem --challenge "$NONCE" \
+  --expected-package com.example.app --expected-cert-sha256 "$PLAY_APP_SIGNING_SHA256"
 ```
 
 `takya protect` acepta `.dex`, `.apk` y `.aab`. En un AAB reescribe `base/dex/classes*.dex` y cualquier `*/dex/classes*.dex`. Con `integrity.enabled=true` fija política, chequeos y certificado en `TakyaIntegrityPin.CONFIG` y embebe `assets/takya-integrity.json` (APK) o `base/assets/takya-integrity.json` (AAB) **después** del cifrado de strings y la ofuscación de recursos. El JSON solo aporta los hashes DEX. Un APK modificado debe pasar por `zipalign` y `apksigner`; un AAB, por `jarsigner`.
