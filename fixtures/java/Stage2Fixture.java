@@ -4,7 +4,22 @@ import io.nubit.takya.runtime.TakyaKeep;
 
 enum Stage2Color {
     RED,
-    GREEN
+    GREEN;
+
+    String describe() {
+        return "enum-method-secret-takya:" + name();
+    }
+}
+
+enum Stage2Plan {
+    BASIC("plan-basic-secret-key"),
+    TEAM("plan-team-secret-key");
+
+    final String key;
+
+    Stage2Plan(String key) {
+        this.key = key;
+    }
 }
 
 @TakyaKeep

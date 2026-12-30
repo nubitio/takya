@@ -68,6 +68,7 @@ expect "$log" "unicode=ñandú 日本 🔐"
 expect "$log" "surrogate=8:55357"
 expect "$log" "switch=picked-second"
 expect "$log" "lambda=lambda-literal(in)"
+expect "$log" "enum=enum-method-literal:tier-pro-key/FREE"
 expect "$log" "flatten-catch=caught-div0"
 expect "$log" "flatten-catch-ok=ok-42"
 expect "$log" "flatten-packed=packed-two"
@@ -76,7 +77,13 @@ expect "$log" "static=static-final-secret-takya"
 expect "$log" "identifier=true"
 expect "$log" "recomposed-0-times"
 
-android apksim -- input takya-compose tap 160 760 >/dev/null
+# The button sits below the result lines, so it moves down whenever the sample logs a new one.
+# Walk down the screen instead of tapping a fixed point (display pixels, 1080x2400 phone profile).
+for y in $(seq 600 100 2300); do
+    android apksim -- input takya-compose tap 300 "$y" >/dev/null
+    sleep 0.5
+    grep -qF -- "recomposed-1-times" "$log" && break
+done
 expect "$log" "recomposed-1-times"
 stop takya-compose
 

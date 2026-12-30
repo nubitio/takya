@@ -2,6 +2,7 @@ mod archive;
 mod attest;
 mod config;
 mod exit;
+mod html;
 mod metrics;
 mod profile;
 
@@ -94,6 +95,9 @@ struct ProtectArgs {
     seed: Option<String>,
     #[arg(long)]
     report: Option<PathBuf>,
+    /// Write a self-contained HTML summary of the run, without the private runtime names
+    #[arg(long = "report-html")]
+    report_html: Option<PathBuf>,
     /// Enable Stage 4 resource obfuscation for APK/AAB inputs
     #[arg(long)]
     obfuscate_resources: bool,
@@ -143,9 +147,9 @@ struct VerifyAttestationCli {
     /// PEM bundle or JSON array of Base64 DER certificates (leaf first)
     #[arg(long)]
     chain: PathBuf,
-    /// Expected attestation challenge (UTF-8, or hex when even-length hex / --challenge-hex)
+    /// The single-use nonce the backend issued (UTF-8, or hex when even-length hex / --challenge-hex)
     #[arg(long)]
-    challenge: Option<String>,
+    challenge: String,
     /// Interpret --challenge as hexadecimal bytes
     #[arg(long = "challenge-hex")]
     challenge_hex: bool,
@@ -155,6 +159,9 @@ struct VerifyAttestationCli {
     /// Expected APK signing certificate SHA-256 (hex, repeatable)
     #[arg(long = "expected-cert-sha256")]
     expected_cert_sha256: Vec<String>,
+    /// Accept the chain without an expected package or signing certificate
+    #[arg(long = "allow-any-app")]
+    allow_any_app: bool,
     /// Minimum attestation security level: strongbox, tee, software
     #[arg(long = "min-security-level", default_value = "tee")]
     min_security_level: String,
@@ -213,6 +220,7 @@ fn run(cli: Cli) -> CliResult<()> {
             &args.output,
             args.config.as_deref(),
             args.metrics.as_deref(),
+            args.report_html.as_deref(),
             ProtectOverrides {
                 mapping: args.mapping,
                 include_package: args.include_package,
@@ -246,6 +254,7 @@ fn run(cli: Cli) -> CliResult<()> {
                 challenge_hex: args.challenge_hex,
                 expected_package: args.expected_package.clone(),
                 expected_cert_sha256: args.expected_cert_sha256.clone(),
+                allow_any_app: args.allow_any_app,
                 min_security_level: args.min_security_level.clone(),
                 revocation_list: args.revocation_list.clone(),
                 allow_unlocked: args.allow_unlocked,
@@ -415,11 +424,19 @@ fn keep_rules(output: Option<&Path>) -> CliResult<()> {
     Ok(())
 }
 
+/// The last path component, so the HTML report does not expose build-machine directories.
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
 fn protect_path(
     input: &Path,
     output: &Path,
     config_path: Option<&Path>,
     metrics_path: Option<&Path>,
+    report_html_path: Option<&Path>,
     overrides: ProtectOverrides,
 ) -> CliResult<()> {
     if !input.exists() {
@@ -456,6 +473,7 @@ fn protect_path(
         seed_source_osrng: matches!(build.source, takya_passes::SeedSource::OsRng),
         vault_mode,
         vault_shards: resolved.string_encryption.vault_shards,
+        enum_initializers: resolved.string_encryption.enum_initializers,
         flatten_enabled: resolved.control_flow_flattening.enabled,
         flatten_methods: resolved.control_flow_flattening.methods.clone(),
         static_string_encryption: resolved.static_string_encryption.enabled,
@@ -589,6 +607,37 @@ fn protect_path(
                 .map_err(|e| CliError::io(format!("creating {}: {e}", parent.display())))?;
         }
         write_report(path, &report).map_err(|e| CliError::io(format!("{e}")))?;
+    }
+    if let Some(path) = report_html_path {
+        let context = crate::html::ReportContext {
+            input_name: file_name(input),
+            output_name: file_name(output),
+            input_bytes: fs::metadata(input).map(|m| m.len()).unwrap_or(0),
+            output_bytes: fs::metadata(output).map(|m| m.len()).unwrap_or(0),
+            generated_unix: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+            takya_version: env!("CARGO_PKG_VERSION").into(),
+            strings_enabled: resolved.string_encryption.enabled,
+            static_strings_enabled: resolved.static_string_encryption.enabled,
+            flatten_requested: resolved.control_flow_flattening.enabled
+                || !resolved.control_flow_flattening.methods.is_empty()
+                || report.methods_flattened > 0,
+            resources_enabled: resolved.resource_obfuscation.enabled,
+            local_paths: [input, output]
+                .iter()
+                .map(|path| (path.display().to_string(), file_name(path)))
+                .collect(),
+        };
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)
+                .map_err(|e| CliError::io(format!("creating {}: {e}", parent.display())))?;
+        }
+        fs::write(path, crate::html::render_report_html(&report, &context))
+            .map_err(|e| CliError::io(format!("writing {}: {e}", path.display())))?;
     }
     if let Some(path) = metrics_path {
         let metrics = ProtectMetrics::from_report(input, output, clock.finish(), &report)?;
@@ -775,6 +824,7 @@ fn run_benchmark(output_dir: &Path) -> CliResult<()> {
             &output,
             None,
             Some(&metrics_path),
+            None,
             ProtectOverrides {
                 report: Some(report),
                 obfuscate_resources: true,

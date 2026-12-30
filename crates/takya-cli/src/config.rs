@@ -62,6 +62,10 @@ pub struct StringEncryptionConfig {
     /// when the vault holds enough strings.
     #[serde(default)]
     pub vault_shards: u32,
+    /// Also encrypt the literals in the static initialiser of enum classes (constant names
+    /// and constructor arguments). Off by default.
+    #[serde(default)]
+    pub enum_initializers: bool,
 }
 
 /// Opt-in control-flow flattening.
@@ -165,6 +169,7 @@ impl Default for StringEncryptionConfig {
             seed: None,
             vault_mode: default_vault_mode(),
             vault_shards: 0,
+            enum_initializers: false,
         }
     }
 }

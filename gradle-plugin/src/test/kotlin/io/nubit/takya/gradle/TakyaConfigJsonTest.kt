@@ -34,6 +34,7 @@ class TakyaConfigJsonTest {
                     checkHooking = false,
                     checkEmulator = false,
                     vaultMode = "dex",
+                    enumInitializers = false,
                     flattenEnabled = false,
                     flattenMethods = emptyList(),
                     staticStringEncryptionEnabled = false,
@@ -55,7 +56,8 @@ class TakyaConfigJsonTest {
                 "excludePackages": ["io.nubit.sample.legacy"],
                 "minLength": 4,
                 "seed": "74616b7961",
-                "vaultMode": "dex"
+                "vaultMode": "dex",
+                "enumInitializers": false
               },
               "resourceObfuscation": {
                 "enabled": false,

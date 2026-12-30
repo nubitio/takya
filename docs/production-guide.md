@@ -21,7 +21,8 @@ takya protect \
   --output app-hardened.apk \
   --config takya.json \
   --mapping app/build/outputs/mapping/release/mapping.txt \
-  --report takya-report.json
+  --report takya-report.json \
+  --report-html takya-report.html
 
 # 3. Re-alinear y re-firmar (Takya modificó el APK, la firma anterior ya no vale):
 zipalign -f 4 app-hardened.apk app-aligned.apk
@@ -218,7 +219,7 @@ Si la app falla al arrancar con `IllegalStateException: Takya vault key is missi
 2. `resourceObfuscation.dryRun = true`.
 3. Revisar `takya-report.json` y probar el APK firmado.
 4. Desactivar dry-run, fijar `expectedCertSha256` de Play, repetir la prueba.
-5. Activar pases opt-in (`vaultMode = "native"`, `@TakyaFlatten`, `@TakyaEncrypt`, `stripSourceFile`) solo en el código que lo necesite. La selección por anotación requiere la opción B; con la opción A, lista los métodos en `controlFlowFlattening.methods` del `takya.json`.
+5. Activar pases opt-in (`stringEncryption.enumInitializers`, `vaultMode = "native"`, `@TakyaFlatten`, `@TakyaEncrypt`, `stripSourceFile`) solo en el código que lo necesite. La selección por anotación requiere la opción B; con la opción A, lista los métodos en `controlFlowFlattening.methods` del `takya.json`.
 
 `@TakyaFlatten` reescribe métodos con `try`/`catch` y `packed-switch` / `sparse-switch`. Se omiten constructores, `fill-array-data` y frames cerca de 255 registros; el motivo queda en `warnings` de `takya-report.json`. `vaultMode = "native"` exige `libtakya_runtime_jni.so` y guarda la clave enmascarada.
 
@@ -250,6 +251,8 @@ takya verify-attestation \
   --min-security-level tee \
   --revocation-list attestation-status.json
 ```
+
+`--challenge` es obligatorio: sin el nonce de la sesión, una cadena capturada en otro dispositivo pasaría. También hace falta `--expected-package` o `--expected-cert-sha256`; sin ninguno de los dos la verificación falla, porque cualquier app en un dispositivo legítimo sería válida. `--allow-any-app` desactiva ese vínculo de forma explícita.
 
 `--chain` acepta un bundle PEM o un JSON de certificados DER en Base64 (hoja primero). `--challenge-hex` fuerza hex; si no, un valor hex de longitud par se interpreta como bytes. `--report-only` imprime hallazgos sin salir con error. `--allow-unlocked` y `--allow-boot-state` relajan la política por defecto (`deviceLocked` y `Verified`). La verificación usa las raíces RSA/ECDSA de Google embebidas en `takya-attestation`; `--trust-anchor` permite anclas propias en tests o entornos empresariales.
 

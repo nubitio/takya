@@ -67,6 +67,12 @@ Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
 
 ### Notas
 
+- En una clase `enum` se cifran los literales de sus métodos. Los de su
+  inicializador estático (nombres de las constantes y argumentos de sus
+  constructores) quedan legibles por defecto (motivo `enum` en el reporte);
+  `stringEncryption.enumInitializers = true` los cifra también. Ver la
+  enmienda de [ADR-004](docs/adr/ADR-004-cifrado-de-strings-y-compatibilidad-kotlin-compose.md).
+
 - El cifrado de strings y la integridad requieren el AAR `takya-runtime-android`
   en la app (en ambos caminos, CLI y plugin). La ofuscación de recursos no lo
   necesita.

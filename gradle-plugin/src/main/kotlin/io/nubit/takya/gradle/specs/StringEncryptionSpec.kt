@@ -26,4 +26,8 @@ abstract class StringEncryptionSpec @Inject constructor(objects: ObjectFactory) 
 
     @get:Input
     val vaultMode: Property<String> = objects.property(String::class.java).convention("dex")
+
+    /** Also encrypt enum constant names and constructor arguments. Off by default. */
+    @get:Input
+    val enumInitializers: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
 }

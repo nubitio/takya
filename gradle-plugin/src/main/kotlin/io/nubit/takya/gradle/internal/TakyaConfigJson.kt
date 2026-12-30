@@ -25,6 +25,7 @@ data class TakyaConfigModel(
     val checkHooking: Boolean,
     val checkEmulator: Boolean,
     val vaultMode: String,
+    val enumInitializers: Boolean,
     val flattenEnabled: Boolean,
     val flattenMethods: List<String>,
     val staticStringEncryptionEnabled: Boolean,
@@ -53,7 +54,8 @@ object TakyaConfigJson {
         sb.append("    \"excludePackages\": ").append(stringArray(model.excludePackages)).append(",\n")
         sb.append("    \"minLength\": ").append(model.minLength).append(",\n")
         sb.append("    \"seed\": ").append(nullable(model.seed)).append(",\n")
-        sb.append("    \"vaultMode\": ").append(quote(model.vaultMode)).append("\n")
+        sb.append("    \"vaultMode\": ").append(quote(model.vaultMode)).append(",\n")
+        sb.append("    \"enumInitializers\": ").append(model.enumInitializers).append("\n")
         sb.append("  },\n")
         sb.append("  \"resourceObfuscation\": {\n")
         sb.append("    \"enabled\": ").append(model.resourceObfuscationEnabled).append(",\n")

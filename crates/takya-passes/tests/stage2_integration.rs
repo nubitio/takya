@@ -157,6 +157,8 @@ fn javac_d8_protect_hides_sensitive_strings() {
         "branch-false-secret",
         "handler-secret",
         "boom-stage2",
+        // A method of an enum class is ordinary code; only its static initialiser is left alone.
+        "enum-method-secret-takya:",
     ] {
         assert!(
             !after.iter().any(|s| s == secret),
@@ -185,8 +187,61 @@ fn javac_d8_protect_hides_sensitive_strings() {
         after.iter().any(|s| s == "RED") && after.iter().any(|s| s == "GREEN"),
         "enum name literals must remain: {after:?}"
     );
+    assert!(
+        after.iter().any(|s| s == "plan-basic-secret-key"),
+        "enum constructor arguments stay readable by default: {after:?}"
+    );
+    assert_eq!(report.excluded_by_reason.get("enum"), Some(&6));
     assert!(report.strings_encrypted >= 1);
     assert!(report.warnings.iter().any(|w| w.category == "reflection"));
+}
+
+#[test]
+fn enum_initializers_option_encrypts_names_and_constructor_arguments() {
+    let Some(dex_path) = compile_stage2_dex() else {
+        eprintln!("skipping stage2 integration: javac or d8 unavailable");
+        return;
+    };
+    let original = fs::read(&dex_path).unwrap();
+    let mut report = TakyaReport::new();
+    let config = PassConfig {
+        include_packages: vec!["takya.fixtures".into()],
+        seed: Some(b"integration-seed".to_vec()),
+        min_length: 1,
+        enum_initializers: true,
+        ..PassConfig::default()
+    };
+    let protected = protect_dex(&original, "classes.dex", None, &config, &mut report).unwrap();
+    verify_dex(&protected).unwrap();
+    let out =
+        std::env::temp_dir().join(format!("takya-stage2-enum-init-{}.dex", std::process::id()));
+    fs::write(&out, &protected).unwrap();
+    dexdump_ok(&out);
+
+    let after = const_strings(&protected);
+    for literal in [
+        "RED",
+        "GREEN",
+        "BASIC",
+        "plan-basic-secret-key",
+        "plan-team-secret-key",
+    ] {
+        assert!(
+            !after.iter().any(|s| s == literal),
+            "enum initialiser literal still loaded in clear text: {literal}"
+        );
+    }
+    // A constructor argument is referenced only from the initialiser, so it leaves the DEX.
+    // Constant names stay in the string table as field names; only the literal is gone.
+    for secret in ["plan-basic-secret-key", "plan-team-secret-key"] {
+        assert!(
+            !protected
+                .windows(secret.len())
+                .any(|w| w == secret.as_bytes()),
+            "enum constructor argument still present in DEX: {secret}"
+        );
+    }
+    assert_eq!(report.excluded_by_reason.get("enum"), None);
 }
 
 #[test]

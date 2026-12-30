@@ -72,6 +72,7 @@ takya {
                 includePackages.add("io.nubit.takya.sample")
                 minLength.set(4)
                 seed.set("74616b79612d73616d706c65")
+                enumInitializers.set(true)
             }
             staticStringEncryption {
                 enabled.set(true)

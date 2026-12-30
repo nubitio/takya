@@ -41,3 +41,16 @@ El cifrado de strings es una de las protecciones más demandadas porque R8 deja 
 ## Consecuencias y limitaciones honestas
 
 - **Límite de seguridad:** El cifrado de strings impide la extracción trivial con `strings`, `apktool` o JADX (análisis estático), pero **no puede impedir** que un atacante con análisis dinámico (Frida/debugger) intercepte el resultado del stub en memoria. La clave necesaria para descifrar vive inevitablemente dentro del artefacto cliente. Esto se documenta explícitamente al usuario.
+
+## Enmienda (2026-12-30): los inicializadores de `enum` se pueden cifrar
+
+La decisión 1 excluía los inicializadores estáticos de `enum` por `values()` / `valueOf`. Esa razón no se sostiene: ambos leen el nombre que el constructor recibió en tiempo de ejecución, y el literal se descifra justo antes de llamarlo, así que el enum resultante es idéntico. Tampoco es un caso especial de inicialización, porque el pase ya cifra literales en el `<clinit>` de las clases que no son enum.
+
+Dos cambios:
+
+- **Los métodos de una clase `enum` se cifran siempre.** La implementación saltaba la clase entera; solo su `<clinit>` estaba dentro de la exclusión.
+- **`stringEncryption.enumInitializers` (por defecto `false`)** cifra también los literales del `<clinit>` de los enum: los nombres de las constantes y los argumentos de sus constructores. No se distingue el nombre del resto de argumentos; hacerlo exige análisis de flujo dentro del inicializador y no aporta protección adicional.
+
+Queda desactivado por defecto hasta tener más apps en producción con la opción. Lo validado al escribir esta enmienda, en ART con `apksim`: la app de muestra (enum con argumento de constructor y `valueOf`) y CloudMusic arrancan igual con la opción activada. En un APK de 25,8 MiB sin `includePackages` son 2 567 strings más cifrados; en una app que limita los paquetes y pasa por R8 suelen ser unos pocos, porque R8 elimina o desempaqueta la mayoría de los enum propios.
+
+Límites que siguen aplicando: el nombre de una constante sigue en el DEX como nombre de campo salvo que R8 lo renombre, y un enum con cientos de constantes hace un descifrado por literal al cargarse la clase.

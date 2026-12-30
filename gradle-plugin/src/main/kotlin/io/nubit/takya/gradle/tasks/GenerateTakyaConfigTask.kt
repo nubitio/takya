@@ -77,6 +77,9 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     abstract val vaultMode: Property<String>
 
     @get:Input
+    abstract val enumInitializers: Property<Boolean>
+
+    @get:Input
     abstract val flattenEnabled: Property<Boolean>
 
     @get:Input
@@ -123,6 +126,7 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 checkHooking = checkHooking.get(),
                 checkEmulator = checkEmulator.get(),
                 vaultMode = vaultMode.get(),
+                enumInitializers = enumInitializers.get(),
                 flattenEnabled = flattenEnabled.get(),
                 flattenMethods = flattenMethods.get(),
                 staticStringEncryptionEnabled = staticStringEncryptionEnabled.get(),
