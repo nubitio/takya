@@ -18,6 +18,7 @@ markers=(
     "surrogate=8:55357"
     "switch=picked-second"
     "lambda=lambda-literal(in)"
+    "enum=enum-method-literal:tier-pro-key/FREE"
     "flatten-catch=caught-div0"
     "flatten-catch-ok=ok-42"
     "flatten-packed=packed-two"

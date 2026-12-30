@@ -157,6 +157,8 @@ fn javac_d8_protect_hides_sensitive_strings() {
         "branch-false-secret",
         "handler-secret",
         "boom-stage2",
+        // A method of an enum class is ordinary code; only its static initialiser is left alone.
+        "enum-method-secret-takya:",
     ] {
         assert!(
             !after.iter().any(|s| s == secret),

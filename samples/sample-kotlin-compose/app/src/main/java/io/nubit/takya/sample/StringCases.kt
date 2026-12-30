@@ -15,6 +15,7 @@ object StringCases {
             "surrogate=" + unpairedSurrogateLength(),
             "switch=" + switchOnString("second-option"),
             "lambda=" + insideLambda().invoke("in"),
+            "enum=" + Tier.valueOf("PRO").label() + "/" + Tier.FREE.name,
         )
 
     /** Wide arguments: parameters live in the last registers of the frame. */
@@ -61,4 +62,16 @@ object StringCases {
         }
 
     fun insideLambda(): (String) -> String = { value -> "lambda-literal($value)" }
+}
+
+/**
+ * A method of an enum class is ordinary code and its literals are encrypted. The static
+ * initialiser is left alone, so the constant names and constructor arguments stay readable and
+ * `valueOf` keeps working.
+ */
+enum class Tier(val key: String) {
+    FREE("tier-free-key"),
+    PRO("tier-pro-key");
+
+    fun label(): String = "enum-method-literal:" + key
 }

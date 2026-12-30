@@ -4,7 +4,11 @@ import io.nubit.takya.runtime.TakyaKeep;
 
 enum Stage2Color {
     RED,
-    GREEN
+    GREEN;
+
+    String describe() {
+        return "enum-method-secret-takya:" + name();
+    }
 }
 
 @TakyaKeep
