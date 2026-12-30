@@ -2,6 +2,7 @@ mod archive;
 mod attest;
 mod config;
 mod exit;
+mod html;
 mod metrics;
 mod profile;
 
@@ -94,6 +95,9 @@ struct ProtectArgs {
     seed: Option<String>,
     #[arg(long)]
     report: Option<PathBuf>,
+    /// Write a self-contained HTML summary of the run, without the private runtime names
+    #[arg(long = "report-html")]
+    report_html: Option<PathBuf>,
     /// Enable Stage 4 resource obfuscation for APK/AAB inputs
     #[arg(long)]
     obfuscate_resources: bool,
@@ -204,6 +208,7 @@ fn run(cli: Cli) -> CliResult<()> {
             &args.output,
             args.config.as_deref(),
             args.metrics.as_deref(),
+            args.report_html.as_deref(),
             ProtectOverrides {
                 mapping: args.mapping,
                 include_package: args.include_package,
@@ -403,11 +408,19 @@ fn keep_rules(output: Option<&Path>) -> CliResult<()> {
     Ok(())
 }
 
+/// The last path component, so the HTML report does not expose build-machine directories.
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
 fn protect_path(
     input: &Path,
     output: &Path,
     config_path: Option<&Path>,
     metrics_path: Option<&Path>,
+    report_html_path: Option<&Path>,
     overrides: ProtectOverrides,
 ) -> CliResult<()> {
     if !input.exists() {
@@ -577,6 +590,37 @@ fn protect_path(
                 .map_err(|e| CliError::io(format!("creating {}: {e}", parent.display())))?;
         }
         write_report(path, &report).map_err(|e| CliError::io(format!("{e}")))?;
+    }
+    if let Some(path) = report_html_path {
+        let context = crate::html::ReportContext {
+            input_name: file_name(input),
+            output_name: file_name(output),
+            input_bytes: fs::metadata(input).map(|m| m.len()).unwrap_or(0),
+            output_bytes: fs::metadata(output).map(|m| m.len()).unwrap_or(0),
+            generated_unix: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+            takya_version: env!("CARGO_PKG_VERSION").into(),
+            strings_enabled: resolved.string_encryption.enabled,
+            static_strings_enabled: resolved.static_string_encryption.enabled,
+            flatten_requested: resolved.control_flow_flattening.enabled
+                || !resolved.control_flow_flattening.methods.is_empty()
+                || report.methods_flattened > 0,
+            resources_enabled: resolved.resource_obfuscation.enabled,
+            local_paths: [input, output]
+                .iter()
+                .map(|path| (path.display().to_string(), file_name(path)))
+                .collect(),
+        };
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)
+                .map_err(|e| CliError::io(format!("creating {}: {e}", parent.display())))?;
+        }
+        fs::write(path, crate::html::render_report_html(&report, &context))
+            .map_err(|e| CliError::io(format!("writing {}: {e}", path.display())))?;
     }
     if let Some(path) = metrics_path {
         let metrics = ProtectMetrics::from_report(input, output, clock.finish(), &report)?;
@@ -757,6 +801,7 @@ fn run_benchmark(output_dir: &Path) -> CliResult<()> {
             &output,
             None,
             Some(&metrics_path),
+            None,
             ProtectOverrides {
                 report: Some(report),
                 obfuscate_resources: true,
