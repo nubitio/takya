@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -115,9 +116,9 @@ jobs:
     # KVM-accelerated emulators run on GitHub's Linux runners; keep it off PRs to save minutes.
     # Best-effort: on-device validation is also covered by scripts/apksim-smoke.sh, so a flaky
     # emulator does not fail the build. The allow-list has no emulator action, hence the hand-roll.
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     continue-on-error: true
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -154,10 +155,19 @@ jobs:
           yes_to() { printf 'y\n%.0s' $(seq 50) | "$sdkmanager" "$@" >/dev/null; }
           yes_to --licenses
           yes_to "$image" emulator platform-tools
+          # avdmanager and the emulator disagree on the default AVD directory on the runner
+          # (avdmanager follows XDG_CONFIG_HOME), so the emulator exited with "Unknown AVD name"
+          # and the job waited for a device until the timeout. Pin one directory for both.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n ci -k "$image" --force
           "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -no-audio -no-boot-anim \
             -gpu swiftshader_indirect -no-snapshot -accel on &
-          "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          emulator_pid=$!
+          # Fail in seconds, not at the job timeout, if the emulator dies or never shows up.
+          sleep 15
+          kill -0 "$emulator_pid" || { echo "the emulator exited during start-up"; exit 1; }
+          timeout 120 "$ANDROID_HOME/platform-tools/adb" wait-for-device
           timeout 300 bash -c \
             'until [ "$('"$ANDROID_HOME"'/platform-tools/adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           scripts/adb-smoke.sh samples/sample-kotlin-compose/app/build/outputs/apk/release/app-release.apk
