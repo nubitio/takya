@@ -65,9 +65,9 @@ object StringCases {
 }
 
 /**
- * A method of an enum class is ordinary code and its literals are encrypted. The static
- * initialiser is left alone, so the constant names and constructor arguments stay readable and
- * `valueOf` keeps working.
+ * A method of an enum class is ordinary code and its literals are encrypted. This sample also
+ * sets `enumInitializers`, so the constant names and constructor arguments in the static
+ * initialiser are encrypted too; `valueOf` must keep working.
  */
 enum class Tier(val key: String) {
     FREE("tier-free-key"),

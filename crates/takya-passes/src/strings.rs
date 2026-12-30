@@ -264,9 +264,10 @@ fn analyze_method(
             Some("takya_keep")
         } else if let Some(pkg) = package_reason {
             Some(pkg)
-        } else if is_enum && method_name == "<clinit>" {
-            // ADR-004 leaves an enum's static initialiser alone: it builds the constants that
-            // `values()` and `valueOf` hand out. Every other method of the class is ordinary code.
+        } else if is_enum && method_name == "<clinit>" && !ctx.config.enum_initializers {
+            // ADR-004 leaves an enum's static initialiser alone unless asked otherwise: it
+            // builds the constants that `values()` and `valueOf` hand out. Every other method
+            // of the class is ordinary code.
             Some("enum")
         } else if text.chars().count() < ctx.config.min_length {
             Some("min_length")

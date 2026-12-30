@@ -42,6 +42,9 @@ pub struct PassConfig {
     pub vault_mode: VaultMode,
     /// `0` selects the automatic shard count (`> 1` when the vault is large enough).
     pub vault_shards: u32,
+    /// Also encrypt the literals in the static initialiser of enum classes: constant names
+    /// and constructor arguments. Off by default (ADR-004).
+    pub enum_initializers: bool,
     pub flatten_enabled: bool,
     pub flatten_methods: Vec<String>,
     pub static_string_encryption: bool,
@@ -62,6 +65,7 @@ impl Default for PassConfig {
             seed_source_osrng: false,
             vault_mode: VaultMode::Dex,
             vault_shards: 0,
+            enum_initializers: false,
             flatten_enabled: false,
             flatten_methods: Vec::new(),
             static_string_encryption: false,

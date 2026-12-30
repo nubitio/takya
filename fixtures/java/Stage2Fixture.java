@@ -11,6 +11,17 @@ enum Stage2Color {
     }
 }
 
+enum Stage2Plan {
+    BASIC("plan-basic-secret-key"),
+    TEAM("plan-team-secret-key");
+
+    final String key;
+
+    Stage2Plan(String key) {
+        this.key = key;
+    }
+}
+
 @TakyaKeep
 class KeptSecrets {
     public static String kept() {
