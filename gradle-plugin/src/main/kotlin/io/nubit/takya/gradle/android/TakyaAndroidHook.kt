@@ -68,8 +68,10 @@ object TakyaAndroidHook {
                 if (strings != null) {
                     task.seed.set(strings.seed)
                     task.vaultMode.set(strings.vaultMode)
+                    task.enumInitializers.set(strings.enumInitializers)
                 } else {
                     task.vaultMode.convention("dex")
+                    task.enumInitializers.convention(false)
                 }
                 val flatten = variantConfig?.controlFlowFlattening
                 task.flattenEnabled.set(flatten?.enabled ?: project.provider { false })

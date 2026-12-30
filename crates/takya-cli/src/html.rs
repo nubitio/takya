@@ -45,7 +45,7 @@ fn string_reason(reason: &str) -> (Kind, &'static str) {
     match reason {
         "enum" => (
             Kind::Review,
-            "In the static initialiser of an enum: constant names and constructor arguments. It is not rewritten, so these literals stay readable.",
+            "In the static initialiser of an enum: constant names and constructor arguments. They stay readable unless stringEncryption.enumInitializers is on.",
         ),
         "high_register" => (
             Kind::Review,

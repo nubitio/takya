@@ -461,6 +461,7 @@ fn protect_path(
         seed_source_osrng: matches!(build.source, takya_passes::SeedSource::OsRng),
         vault_mode,
         vault_shards: resolved.string_encryption.vault_shards,
+        enum_initializers: resolved.string_encryption.enum_initializers,
         flatten_enabled: resolved.control_flow_flattening.enabled,
         flatten_methods: resolved.control_flow_flattening.methods.clone(),
         static_string_encryption: resolved.static_string_encryption.enabled,
