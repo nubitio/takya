@@ -21,7 +21,8 @@ takya protect \
   --output app-hardened.apk \
   --config takya.json \
   --mapping app/build/outputs/mapping/release/mapping.txt \
-  --report takya-report.json
+  --report takya-report.json \
+  --report-html takya-report.html
 
 # 3. Re-alinear y re-firmar (Takya modificó el APK, la firma anterior ya no vale):
 zipalign -f 4 app-hardened.apk app-aligned.apk

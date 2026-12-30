@@ -101,7 +101,8 @@ cargo run -p takya-cli -- protect \
   --input path/to/app.aab \
   --output /tmp/protected.aab \
   --config takya-config.json \
-  --report /tmp/takya-report.json
+  --report /tmp/takya-report.json \
+  --report-html /tmp/takya-report.html
 # reproducible: --seed <hex>  or  TAKYA_BUILD_SEED=<hex>
 # default: fresh OsRng entropy per invocation
 cargo run -p takya-cli -- verify-integrity /tmp/protected.apk

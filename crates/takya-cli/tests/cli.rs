@@ -120,6 +120,47 @@ fn invalid_config_schema_exits_with_code_3() {
 }
 
 #[test]
+fn protect_writes_a_self_contained_html_report_without_private_names() {
+    let input = temp_path("html-in.dex");
+    let output = temp_path("html-out.dex");
+    let report = temp_path("html-report.json");
+    let html_path = temp_path("html-dir").join("takya-report.html");
+    fs::write(&input, build_stage1_dex().unwrap()).unwrap();
+    let run_output = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--report",
+        report.to_str().unwrap(),
+        "--report-html",
+        html_path.to_str().unwrap(),
+    ]);
+    assert!(run_output.status.success(), "{run_output:?}");
+
+    let html = fs::read_to_string(&html_path).unwrap();
+    assert!(html.starts_with("<!DOCTYPE html>"));
+    assert!(html.contains("Takya protection report"));
+    assert!(html.contains("Strings encrypted"));
+    // Only the file name, never the build machine's directories.
+    assert!(html.contains(output.file_name().unwrap().to_str().unwrap()));
+    assert!(!html.contains(std::env::temp_dir().to_str().unwrap()));
+    assert!(!html.contains("<script"));
+
+    // The seed-derived names are in the private JSON and must not reach the page.
+    let json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    let decoder = json["polymorphism"]["decoder_class"].as_str().unwrap();
+    assert!(!decoder.is_empty());
+    assert!(!html.contains(decoder));
+    for field in ["decoder_method", "vault_class", "vault_field_key"] {
+        let name = json["polymorphism"][field].as_str().unwrap();
+        assert!(!name.is_empty() && !html.contains(name), "{field}");
+    }
+}
+
+#[test]
 fn protect_reads_takya_config_json_and_cli_overrides_seed() {
     let dex = build_stage1_dex().unwrap();
     let input = temp_path("json-in.dex");
