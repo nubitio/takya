@@ -76,7 +76,13 @@ expect "$log" "static=static-final-secret-takya"
 expect "$log" "identifier=true"
 expect "$log" "recomposed-0-times"
 
-android apksim -- input takya-compose tap 160 760 >/dev/null
+# The button sits below the result lines, so it moves down whenever the sample logs a new one.
+# Walk down the screen instead of tapping a fixed point (display pixels, 1080x2400 phone profile).
+for y in $(seq 600 100 2300); do
+    android apksim -- input takya-compose tap 300 "$y" >/dev/null
+    sleep 0.5
+    grep -qF -- "recomposed-1-times" "$log" && break
+done
 expect "$log" "recomposed-1-times"
 stop takya-compose
 
