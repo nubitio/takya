@@ -1,4 +1,4 @@
-# Builds and signs the v0.1.0-alpha.1 release artifacts: the takya CLI for Linux/macOS/Windows and
+# Builds the release artifacts with their checksums: the takya CLI for Linux/macOS/Windows and
 # the takya-runtime-android AAR with its .so, each with a SHA-256, gathered into a draft GitHub
 # release. Publishing to crates.io / Maven Central / Gradle Plugin Portal is a separate, gated step
 # (it needs secrets and cannot be undone); see RELEASING.md.
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to build, e.g. v0.1.0-alpha.1 (defaults to the tag).
+        description: Version to build, e.g. v1.0.0-rc.1 (defaults to the tag).
         type: string
         required: false
 
