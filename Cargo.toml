@@ -9,6 +9,7 @@ members = [
     "crates/takya-attestation",
     "crates/takya-cli",
     "runtime/takya-runtime-jni",
+    "examples/attestation-server",
 ]
 
 [workspace.package]

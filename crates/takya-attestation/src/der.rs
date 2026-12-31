@@ -165,6 +165,10 @@ impl<'a> Reader<'a> {
         if bytes.len() != 1 {
             return Err(AttestationError::msg("BOOLEAN must be one byte"));
         }
+        // DER requires TRUE to be 0xff. Real devices emit that; a published
+        // invalid fixture uses 0x01. Accept any non-zero value so a BER
+        // encoding cannot flip `deviceLocked` from true to a parse error that
+        // hides the rest of the chain, matching Google's verifier.
         Ok(bytes[0] != 0)
     }
 

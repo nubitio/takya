@@ -69,6 +69,23 @@ public final class TakyaKeyAttestationCheck {
                 TakyaAttestationResult.error(TakyaAttestationResult.Status.ERROR, "boom");
         require(error.status == TakyaAttestationResult.Status.ERROR, "error status");
 
+        byte[] hexNonce = TakyaServerNonce.decode("6e6f6e63652d66726f6d2d6261636b656e64");
+        require("nonce-from-backend".equals(TakyaServerNonce.utf8(hexNonce)), "hex nonce");
+        byte[] b64Nonce = TakyaServerNonce.decode("bm9uY2UtZnJvbS1iYWNrZW5k");
+        require("nonce-from-backend".equals(TakyaServerNonce.utf8(b64Nonce)), "base64 nonce");
+        require(
+                TakyaServerNonce.optionsForNonce("6e6f6e63652d66726f6d2d6261636b656e64")
+                        .validationError()
+                        == null,
+                "options from server nonce");
+        boolean emptyRejected = false;
+        try {
+            TakyaServerNonce.decode("  ");
+        } catch (IllegalArgumentException expected) {
+            emptyRejected = true;
+        }
+        require(emptyRejected, "empty nonce rejected");
+
         System.out.println("TakyaKeyAttestationCheck OK");
     }
 

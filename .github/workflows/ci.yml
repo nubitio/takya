@@ -63,6 +63,7 @@ jobs:
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaAttestationOptions.java \
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaAttestationResult.java \
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaAttestationEncoding.java \
+            runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaServerNonce.java \
             runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaKeyAttestationCheck.java
           java -Djava.library.path=target/debug -cp /tmp/takya-jni-classes \
             io.nubit.takya.runtime.TakyaNativeBridgeCheck

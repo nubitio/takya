@@ -127,6 +127,12 @@ pub struct AttestationApplicationId {
 /// Subset of `AuthorizationList` extracted for policy checks.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct AuthorizationList {
+    pub purposes: Vec<u64>,
+    pub algorithm: Option<u64>,
+    pub key_size: Option<u64>,
+    pub ec_curve: Option<u64>,
+    pub origin: Option<u64>,
+    pub no_auth_required: bool,
     pub root_of_trust: Option<RootOfTrust>,
     pub os_version: Option<u64>,
     pub os_patch_level: Option<u64>,
@@ -171,6 +177,11 @@ impl KeyDescription {
         self.tee_enforced
             .os_patch_level
             .or(self.software_enforced.os_patch_level)
+    }
+
+    /// Keymaster `KM_PURPOSE_SIGN` (2) from TEE/StrongBox, then software.
+    pub fn can_sign(&self) -> bool {
+        self.tee_enforced.purposes.contains(&2) || self.software_enforced.purposes.contains(&2)
     }
 }
 
@@ -219,6 +230,12 @@ fn parse_authorization_list(der: &[u8]) -> Result<AuthorizationList> {
             )));
         }
         match tag.number {
+            1 => list.purposes = parse_explicit_u64_set(body)?,
+            2 => list.algorithm = Some(parse_explicit_u64(body)?),
+            3 => list.key_size = Some(parse_explicit_u64(body)?),
+            10 => list.ec_curve = Some(parse_explicit_u64(body)?),
+            503 => list.no_auth_required = true,
+            702 => list.origin = Some(parse_explicit_u64(body)?),
             704 => list.root_of_trust = Some(parse_root_of_trust(body)?),
             705 => list.os_version = Some(parse_explicit_u64(body)?),
             706 => list.os_patch_level = Some(parse_explicit_u64(body)?),
@@ -248,6 +265,22 @@ fn parse_explicit_u64(body: &[u8]) -> Result<u64> {
         ));
     }
     integer_to_u64(bytes)
+}
+
+fn parse_explicit_u64_set(body: &[u8]) -> Result<Vec<u64>> {
+    let mut reader = Reader::new(body);
+    let set = reader.expect(crate::der::TAG_SET)?;
+    if !reader.is_empty() {
+        return Err(AttestationError::msg(
+            "trailing bytes in EXPLICIT SET authorization tag",
+        ));
+    }
+    let mut values = Vec::new();
+    let mut items = Reader::new(set);
+    while !items.is_empty() {
+        values.push(items.read_u64()?);
+    }
+    Ok(values)
 }
 
 fn parse_explicit_octets(body: &[u8]) -> Result<&[u8]> {

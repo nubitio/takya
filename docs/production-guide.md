@@ -274,14 +274,17 @@ Si la app falla al arrancar con `IllegalStateException: Takya vault key is missi
 
 ## 8. Key Attestation (complemento de la integridad local)
 
-La integridad de la Etapa 5 corre en el dispositivo. Key Attestation mueve la raíz de confianza al TEE o StrongBox y **se verifica en el backend**. Detalle del modelo: [ADR-010](adr/ADR-010-key-attestation.md).
+La integridad de la Etapa 5 corre en el dispositivo. Key Attestation mueve la raíz de confianza al TEE o StrongBox y **se verifica en el backend**. Detalle: [ADR-010](adr/ADR-010-key-attestation.md) y [ADR-013](adr/ADR-013-key-attestation-produccion.md). El verificador se contrasta con cadenas reales públicas (fábrica, RKP, raíz ECDSA de 2026, StrongBox, software).
 
-1. El backend emite un nonce de un solo uso y lo entrega a la app.
-2. La app genera la cadena (API 24+):
+### Flujo de extremo a extremo
+
+1. El backend emite un nonce de un solo uso (`POST /v1/nonce` en `examples/attestation-server`) y lo entrega a la app.
+2. La app decodifica el nonce y genera la cadena (API 24+):
 
 ```java
+byte[] nonce = TakyaServerNonce.decode(nonceFromBackend);
 TakyaAttestationOptions options = new TakyaAttestationOptions(
-        "session-attest", nonceFromBackend, true, true, requestPayload);
+        "session-attest", nonce, true, true, requestPayload);
 TakyaAttestationResult attested = TakyaKeyAttestation.attest(options);
 // attested.status: OK | UNSUPPORTED_API | HARDWARE_UNAVAILABLE | ERROR
 // enviar attested.certificateChainPem() o certificateChainBase64() y attested.signature
@@ -289,12 +292,24 @@ TakyaAttestationResult attested = TakyaKeyAttestation.attest(options);
 
 Por defecto se intenta StrongBox en API 28+ y se cae a TEE si el elemento seguro no está. `minSdk` del AAR sigue en 21: por debajo de API 24 el helper devuelve `UNSUPPORTED_API`.
 
-3. El backend refresca `https://android.googleapis.com/attestation/status` según `Cache-Control` y verifica:
+Play Integrity es opcional y **no** va en el AAR. El helper de ejemplo está en `runtime/takya-play-integrity/`. El token debe ligarse al mismo nonce.
+
+3. El backend consume el nonce, refresca la lista de revocación y verifica. El servidor de referencia:
+
+```bash
+export TAKYA_PACKAGE=com.example.app
+export TAKYA_CERT_SHA256="$PLAY_APP_SIGNING_SHA256"
+# export GOOGLE_APPLICATION_CREDENTIALS=/ruta/service-account.json
+cargo run -p takya-attestation-server
+```
+
+O el CLI, con una lista ya descargada:
 
 ```bash
 takya verify-attestation \
   --chain chain.pem \
   --challenge "$NONCE" \
+  --challenge-hex \
   --expected-package com.example.app \
   --expected-cert-sha256 "$PLAY_APP_SIGNING_SHA256" \
   --min-security-level tee \
@@ -303,9 +318,27 @@ takya verify-attestation \
 
 `--challenge` es obligatorio: sin el nonce de la sesión, una cadena capturada en otro dispositivo pasaría. También hace falta `--expected-package` o `--expected-cert-sha256`; sin ninguno de los dos la verificación falla, porque cualquier app en un dispositivo legítimo sería válida. `--allow-any-app` desactiva ese vínculo de forma explícita.
 
-`--chain` acepta un bundle PEM o un JSON de certificados DER en Base64 (hoja primero). `--challenge-hex` fuerza hex; si no, un valor hex de longitud par se interpreta como bytes. `--report-only` imprime hallazgos sin salir con error. `--allow-unlocked` y `--allow-boot-state` relajan la política por defecto (`deviceLocked` y `Verified`). La verificación usa las raíces RSA/ECDSA de Google embebidas en `takya-attestation`; `--trust-anchor` permite anclas propias en tests o entornos empresariales.
+`--chain` acepta un bundle PEM o un JSON de certificados DER en Base64 (hoja primero). `--challenge-hex` fuerza hex; si no, un valor hex de longitud par se interpreta como bytes. `--report-only` imprime hallazgos sin salir con error. `--allow-unlocked` y `--allow-boot-state` relajan la política por defecto (`deviceLocked` y `Verified`). `--at-timestamp` fija el instante de vigencia (tests y cadenas RKP de laboratorio).
 
-No verifiques la cadena solo en el teléfono. Un *challenge* reutilizado o una lista de revocación caducada anulan la garantía.
+### Raíces y revocación
+
+Las anclas por defecto son las raíces hardware de Google embebidas: RSA-4096 de fábrica (2022 y anteriores) y ECDSA P-384 `Key Attestation CA1` (rotación 2026). Salen de <https://android.googleapis.com/attestation/root>. Hay que confiar en **las dos** raíces vigentes: los dispositivos de fábrica siguen en RSA; los RKP modernos, en CA1. `--trust-anchor` permite anclas propias en tests. La raíz ML-DSA-87 no se usa en este verificador clásico.
+
+La lista `https://android.googleapis.com/attestation/status` se cachea según `Cache-Control` / `ETag`. El servidor de referencia admite instantánea offline y *fail-closed* por defecto (`TAKYA_REVOCATION_FAIL_OPEN=1` solo en laboratorio).
+
+### Política combinada (fintech)
+
+| Decisión | Cuándo |
+|---|---|
+| `deny` | Nonce desconocido, caducado o reutilizado; cadena inválida o revocada; paquete/certificado distintos; bootloader desbloqueado; nivel software; Play Integrity mal ligado o app no reconocida |
+| `step_up` | Atestación correcta sin token de Play Integrity; solo `MEETS_BASIC_INTEGRITY`; cuenta `UNLICENSED` |
+| `allow` | Atestación estricta correcta y, si hay token, `PLAY_RECOGNIZED` + `MEETS_DEVICE_INTEGRITY` |
+
+### Límites
+
+La atestación prueba propiedades de la clave y del dispositivo, no la integridad de la app por sí sola. Un *keybox* de fábrica filtrado puede producir cadenas válidas hasta que Google revoque el serial. RKP reduce ese riesgo y obliga a respetar la caducidad de los intermedios. No verifiques la cadena solo en el teléfono.
+
+Para Play Integrity hace falta un proyecto de Google Cloud con la API activada, una cuenta de servicio y el vínculo con Play Console. El JSON de la cuenta no se versiona.
 
 ## 7. Polimorfismo por build (principio de Kerckhoffs)
 

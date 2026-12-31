@@ -18,7 +18,7 @@ mod roots;
 
 pub mod fixtures;
 
-pub use chain::{ChainVerifyOptions, VerifiedChain, verify_certificate_chain};
+pub use chain::{ChainVerifyOptions, ProvisioningMethod, VerifiedChain, verify_certificate_chain};
 pub use crypto::verify_attested_signature;
 pub use error::{AttestationError, Result};
 pub use key_description::{
@@ -33,5 +33,10 @@ pub use policy::{
     AttestationPolicy, AttestationReport, VerificationMode, constant_time_eq, verify_attestation,
     verify_attestation_strict,
 };
-pub use revocation::{RevocationEntry, RevocationList, RevocationStatus, serial_bytes_to_hex};
-pub use roots::{GOOGLE_FACTORY_RSA_SERIAL, google_hardware_attestation_roots};
+pub use revocation::{
+    RevocationCacheMeta, RevocationEntry, RevocationFailureMode, RevocationList, RevocationStatus,
+    cache_control_max_age, serial_bytes_to_hex,
+};
+pub use roots::{
+    GOOGLE_FACTORY_RSA_SERIAL, google_hardware_attestation_roots, google_software_attestation_roots,
+};

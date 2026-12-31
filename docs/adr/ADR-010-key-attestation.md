@@ -58,7 +58,7 @@ Keymaster 2/3/4 y KeyMint 1/2/3 usan el mismo `KeyDescription`; cambian `attesta
 - El backend obtiene una prueba de hardware, arranque y binding de app que la Etapa 5 no puede dar sola.
 - Hay que operar el refresco de raíces y de la lista de revocación; una lista caducada deja pasar seriales comprometidos.
 - La app debe tratar `UNSUPPORTED_API` y `HARDWARE_UNAVAILABLE` de forma explícita (telemetría o degradación), igual que `TakyaIntegrityResult`.
-- Los tests del crate usan cadenas X.509 generadas con anclas propias; no dependen de un dispositivo ni de la clave privada de Google.
+- Los tests del crate usan cadenas X.509 generadas con anclas propias y, desde [ADR-013](ADR-013-key-attestation-produccion.md), cadenas reales públicas. No dependen de la clave privada de Google.
 
 ## Referencias
 

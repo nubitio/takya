@@ -225,33 +225,27 @@ fn revoked_intermediate_or_leaf_serial_is_rejected() {
 }
 
 #[test]
-fn expired_leaf_is_rejected() {
+fn expired_leaf_is_ignored_because_the_device_sets_that_period() {
     let generated = generate_chain(&FixtureSpec {
         expired_leaf: true,
         ..FixtureSpec::default()
     });
     let report = verify_attestation(&generated.chain_der, &policy_for(&generated));
-    assert!(!report.valid);
-    assert!(report.findings.iter().any(|f| f.contains("expired")));
+    assert!(report.valid, "{:?}", report.findings);
 }
 
 /// Subject `SERIALNUMBER` of the Google factory roots, which are exempt from expiry.
 const FACTORY_SERIAL: &str = "f92009e853b6b045";
 
 #[test]
-fn expired_leaf_naming_the_factory_root_is_still_rejected() {
+fn expired_leaf_naming_the_factory_root_does_not_change_leaf_handling() {
     let generated = generate_chain(&FixtureSpec {
         expired_leaf: true,
         leaf_common_name: FACTORY_SERIAL.into(),
         ..FixtureSpec::default()
     });
     let report = verify_attestation(&generated.chain_der, &policy_for(&generated));
-    assert!(!report.valid);
-    assert!(
-        report.findings.iter().any(|f| f.contains("expired")),
-        "{:?}",
-        report.findings
-    );
+    assert!(report.valid, "{:?}", report.findings);
 }
 
 #[test]

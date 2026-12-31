@@ -23,7 +23,7 @@ Versión publicada: [v1.1.0](https://github.com/nubitio/takya/releases/tag/v1.1.
 | **Pin de integridad DEX** | Política, chequeos y SHA-256 del certificado esperado quedan en `TakyaIntegrityPin.CONFIG` **antes** de hashear. `assets/takya-integrity.json` solo aporta hashes DEX. |
 | **Root, hooking y emulador** | Chequeos opt-in (`checkRoot`, `checkHooking`, `checkEmulator`), apagados por defecto. Heurísticas de cliente, con fallback Java si el `.so` no carga. |
 | **Malware en pantalla** | Opt-in (`checkOverlay`, `checkAccessibility`, `checkScreenCapture`, `checkAppClone`, `checkDeveloperOptions`, `checkVpn`). Helpers `TakyaScreenGuard` para overlay, `FLAG_SECURE` y captura. Ver [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). |
-| **Key Attestation** | Helper `TakyaKeyAttestation` en el AAR y verificación en backend con `takya verify-attestation` (cadena, challenge, paquete/certificado, revocación). Experimental: ver caveats. |
+| **Key Attestation** | Helper `TakyaKeyAttestation` / `TakyaServerNonce` y verificación en backend (`takya verify-attestation` o `examples/attestation-server`). Contrastado con cadenas reales de fábrica, RKP y la raíz ECDSA de 2026. Play Integrity es opcional y vive fuera del AAR. Ver [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md). |
 | **Políticas** | `report_only`, `callback` y `fail_fast`. La ausencia del manifiesto no degrada `fail_fast` a `report_only`. |
 
 Otras piezas del mismo pipeline: reglas `-keep` para R8, ofuscación de `resources.arsc` / AXML (APK) y `resources.pb` (AAB) con lista blanca, informe JSON y HTML, y verificación offline (`takya verify-integrity`).
@@ -227,14 +227,14 @@ Takya **no** garantiza, por sí solo:
 - equivalencia con Play Integrity API;
 - ausencia de falsos positivos en `checkRoot` / `checkHooking` / `checkEmulator` (ROMs de usuario, `userdebug`, GLib, granjas de emuladores);
 - ausencia de falsos positivos en overlay / accesibilidad / captura / clon / ADB / VPN (TalkBack no allowlisted, DeX, VPN corporativa, dispositivos de QA);
-- Key Attestation en dispositivos sin TEE, ni un verificador ya contrastado con cadenas de hardware real (hoy es experimental y se ha probado con cadenas de test);
+- Key Attestation en dispositivos sin TEE; un *keybox* de fábrica filtrado hasta que Google revoque el serial; ni la integridad de la app solo con la cadena (hace falta el binding de paquete/certificado y, si el riesgo lo pide, Play Integrity);
 - que el cifrado de strings sea white-box: la clave vive en el APK (modo `dex`) o se recupera en el `.so` (modo `native`). Con `signatureBinding` la huella del certificado es pública, así que quien lee el APK original puede recuperar la clave offline.
 
 El pin DEX obliga a tocar código en lugar de reescribir un JSON; el formato es público. Las `.so` no entran en los hashes DEX. Detalle: [ADR-006](docs/adr/ADR-006-integridad-runtime-y-modelo-de-amenazas.md), [ADR-010](docs/adr/ADR-010-key-attestation.md), [ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md), [docs/masvs-mapping.md](docs/masvs-mapping.md).
 
 `stringEncryption.signatureBinding` ([ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md), modo `dex`, apagado por defecto) envuelve la clave del vault con la huella del certificado: una app re-firmada no descifra sus strings y no hay un chequeo booleano que parchear. Hoy no se combina con `vaultMode = "native"`.
 
-Las defensas frente a malware en pantalla (overlay, accesibilidad, captura, clon) están en [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md).
+Las defensas frente a malware en pantalla (overlay, accesibilidad, captura, clon) están en [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). Key Attestation en producción (nonce, revocación, raíces 2026, Play Integrity) está en [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md).
 
 ## Desarrollo
 
@@ -250,8 +250,9 @@ Estructura:
 ```text
 takya/
 ├── crates/                 # dex, mapping, passes, res, integrity, attestation, cli
+├── examples/               # servidor de referencia de atestación
 ├── gradle-plugin/          # plugin io.nubit.takya
-├── runtime/                # AAR Android + JNI Rust
+├── runtime/                # AAR Android + JNI Rust (+ Play Integrity opcional)
 ├── samples/                # Compose y JNI
 ├── docs/                   # ADRs, guía de producción, mapeo MASVS
 └── RELEASING.md

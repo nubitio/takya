@@ -5,38 +5,32 @@ use base64::engine::general_purpose::STANDARD;
 
 use crate::error::{AttestationError, Result};
 
+const PEM_BEGIN: &str = "-----BEGIN CERTIFICATE-----";
+const PEM_END: &str = "-----END CERTIFICATE-----";
+
 /// Parse a PEM certificate bundle (one or more `BEGIN CERTIFICATE` blocks).
+///
+/// Markers may share a line (`-----END CERTIFICATE----------BEGIN CERTIFICATE-----`),
+/// which appears in some published Google sample chains.
 pub fn decode_pem_certificates(pem: &str) -> Result<Vec<Vec<u8>>> {
     let mut certs = Vec::new();
-    let mut current = String::new();
-    let mut in_block = false;
-    for line in pem.lines() {
-        let trimmed = line.trim();
-        if trimmed == "-----BEGIN CERTIFICATE-----" {
-            in_block = true;
-            current.clear();
-            continue;
-        }
-        if trimmed == "-----END CERTIFICATE-----" {
-            if !in_block {
-                return Err(AttestationError::msg("PEM end marker without begin"));
-            }
-            let der = STANDARD
-                .decode(current.as_bytes())
-                .map_err(|e| AttestationError::msg(format!("invalid PEM Base64: {e}")))?;
-            certs.push(der);
-            in_block = false;
-            current.clear();
-            continue;
-        }
-        if in_block && !trimmed.is_empty() {
-            current.push_str(trimmed);
-        }
-    }
-    if in_block {
-        return Err(AttestationError::msg("unterminated PEM certificate"));
+    let mut rest = pem;
+    while let Some(begin) = rest.find(PEM_BEGIN) {
+        rest = &rest[begin + PEM_BEGIN.len()..];
+        let end = rest
+            .find(PEM_END)
+            .ok_or_else(|| AttestationError::msg("unterminated PEM certificate"))?;
+        let body: String = rest[..end].chars().filter(|c| !c.is_whitespace()).collect();
+        let der = STANDARD
+            .decode(body.as_bytes())
+            .map_err(|e| AttestationError::msg(format!("invalid PEM Base64: {e}")))?;
+        certs.push(der);
+        rest = &rest[end + PEM_END.len()..];
     }
     if certs.is_empty() {
+        if pem.contains(PEM_END) {
+            return Err(AttestationError::msg("PEM end marker without begin"));
+        }
         return Err(AttestationError::msg("no certificates found in PEM bundle"));
     }
     Ok(certs)
@@ -95,5 +89,16 @@ mod tests {
         assert_eq!(decode_pem_certificates(&pem).unwrap(), vec![der.clone()]);
         let json = serde_json::to_string(&vec![STANDARD.encode(&der)]).unwrap();
         assert_eq!(decode_json_certificate_array(&json).unwrap(), vec![der]);
+    }
+
+    #[test]
+    fn concatenated_pem_markers_on_one_line() {
+        let der = vec![0x30, 0x03, 0x02, 0x01, 0x01];
+        let pem = encode_pem_certificate(&der);
+        let glued = format!("{}{}", pem.trim_end(), pem);
+        assert_eq!(
+            decode_pem_certificates(&glued).unwrap(),
+            vec![der.clone(), der]
+        );
     }
 }

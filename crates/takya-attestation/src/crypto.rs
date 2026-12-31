@@ -141,16 +141,22 @@ fn verify_ecdsa(spki_der: &[u8], payload: &[u8], signature: &[u8], hash: HashAlg
     ))
 }
 
-fn hash_payload(payload: &[u8], hash: HashAlg, expected_len: usize) -> Result<Vec<u8>> {
+fn hash_payload(payload: &[u8], hash: HashAlg, curve_len: usize) -> Result<Vec<u8>> {
     let digest = match hash {
         HashAlg::Sha256 => Sha256::digest(payload).to_vec(),
         HashAlg::Sha384 => Sha384::digest(payload).to_vec(),
         HashAlg::Sha512 => Sha512::digest(payload).to_vec(),
     };
-    if digest.len() < expected_len {
-        return Err(AttestationError::msg("hash output shorter than curve size"));
+    // ECDSA treats the hash as an integer modulo the curve order (FIPS 186-4).
+    // A P-384 issuer signing with SHA-256 is common on factory Pixel chains:
+    // left-pad a short digest, and keep the leftmost bytes when the digest is
+    // longer than the curve.
+    if digest.len() >= curve_len {
+        return Ok(digest[..curve_len].to_vec());
     }
-    Ok(digest[..expected_len].to_vec())
+    let mut padded = vec![0u8; curve_len];
+    padded[curve_len - digest.len()..].copy_from_slice(&digest);
+    Ok(padded)
 }
 
 fn parse_p256_signature(signature: &[u8]) -> Result<p256::ecdsa::Signature> {
