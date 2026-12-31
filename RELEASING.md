@@ -17,6 +17,11 @@ The tag sets the version of the AAR and the Gradle plugin. The CLI reports the w
 are pushed to GitHub Packages by the workflow itself, before the draft is reviewed, and a published
 version cannot be replaced: tag a release candidate (`v1.0.0-rc.1`) first when the workflow changed.
 
+The plugin's default `cliVersion` and `runtimeVersion` (`TakyaExtension.kt`) must name a CLI whose
+checksums are already in `takya-cli-checksums.properties`. A release cannot carry its own checksums, so
+those defaults trail by one: record the checksums after publishing and raise the defaults in the next
+release.
+
 ## Publishing to the public registries (manual, not reversible)
 
 These steps need credentials and cannot be taken back, so they are deliberately left out of the

@@ -1209,7 +1209,7 @@ dependencies = [
 
 [[package]]
 name = "takya-attestation"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64",
  "getrandom 0.2.17",
@@ -1226,7 +1226,7 @@ dependencies = [
 
 [[package]]
 name = "takya-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "clap",
  "crc32fast",
@@ -1245,7 +1245,7 @@ dependencies = [
 
 [[package]]
 name = "takya-dex"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "proptest",
  "sha1",
@@ -1254,7 +1254,7 @@ dependencies = [
 
 [[package]]
 name = "takya-integrity"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "hex",
  "serde",
@@ -1269,7 +1269,7 @@ dependencies = [
 
 [[package]]
 name = "takya-mapping"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1278,7 +1278,7 @@ dependencies = [
 
 [[package]]
 name = "takya-passes"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "getrandom 0.2.17",
  "hex",
@@ -1292,7 +1292,7 @@ dependencies = [
 
 [[package]]
 name = "takya-res"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "prost",
  "sha2 0.10.9",
@@ -1302,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "takya-runtime-jni"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "jni",
  "sha2 0.10.9",

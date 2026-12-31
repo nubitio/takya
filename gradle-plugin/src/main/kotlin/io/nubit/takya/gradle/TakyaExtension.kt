@@ -11,6 +11,7 @@ import javax.inject.Inject
 abstract class TakyaExtension @Inject constructor(objects: ObjectFactory) {
     val enabled: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
     val localBinaryPath: RegularFileProperty = objects.fileProperty()
+    // Must name a CLI with checksums in takya-cli-checksums.properties (see RELEASING.md).
     val cliVersion: Property<String> = objects.property(String::class.java).convention("1.0.0")
     val downloadCli: Property<Boolean> = objects.property(Boolean::class.java).convention(true)
     val cliDownloadBaseUrl: Property<String> =

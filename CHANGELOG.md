@@ -4,13 +4,21 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [Versionado Semántico](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [1.0.1] - 2026-12-31
 
-### Añadido
+### Corregido
 
-- Checksums del CLI 1.0.0 en la tabla del plugin Gradle, para las seis
-  plataformas. El plugin 1.0.0 ya publicado no los incluye: la descarga
-  automática del CLI llega con la siguiente versión del plugin.
+- **El plugin Gradle descarga el CLI por sí solo.** El plugin 1.0.0 se publicó
+  con la tabla de checksums vacía y rechazaba la descarga. El 1.0.1 incluye los
+  checksums del CLI 1.0.0 para las seis plataformas: sin `localBinaryPath`,
+  descarga el CLI de GitHub Releases, verifica su SHA-256 y lo cachea.
+
+### Notas
+
+- El plugin 1.0.1 usa por defecto el CLI y el runtime **1.0.0**
+  (`cliVersion`, `runtimeVersion`), la última versión con checksums
+  registrados. El CLI y el AAR 1.0.1 son idénticos en funcionalidad a los
+  1.0.0; quien use el camino CLI no necesita actualizar.
 
 ## [1.0.0] - 2026-12-30
 
