@@ -1,6 +1,7 @@
 plugins {
     id("com.android.library") version "8.7.3"
     `maven-publish`
+    signing
 }
 
 group = "io.nubit.takya"
@@ -37,11 +38,20 @@ android {
     }
 }
 
+// Maven Central requires a javadoc jar. The AAR is Java sources without a Dokka/javadoc
+// pipeline, so the published artifact is an empty jar with the expected classifier.
+val javadocJar by tasks.registering(Jar::class) {
+    archiveClassifier.set("javadoc")
+}
+
 publishing {
     publications {
         register<MavenPublication>("release") {
             artifactId = "takya-runtime-android"
-            afterEvaluate { from(components["release"]) }
+            afterEvaluate {
+                from(components["release"])
+                artifact(javadocJar)
+            }
             pom {
                 name.set("Takya runtime (Android)")
                 description.set("Runtime for apps hardened by Takya: string decoder and integrity checks")
@@ -87,4 +97,35 @@ publishing {
             }
         }
     }
+}
+
+signing {
+    val inMemoryKey =
+        providers.gradleProperty("signingInMemoryKey")
+            .orElse(providers.environmentVariable("ORG_GRADLE_PROJECT_signingInMemoryKey"))
+            .orNull
+    val inMemoryKeyId =
+        providers.gradleProperty("signingInMemoryKeyId")
+            .orElse(providers.environmentVariable("ORG_GRADLE_PROJECT_signingInMemoryKeyId"))
+            .orNull
+    val inMemoryKeyPassword =
+        providers.gradleProperty("signingInMemoryKeyPassword")
+            .orElse(providers.environmentVariable("ORG_GRADLE_PROJECT_signingInMemoryKeyPassword"))
+            .orNull
+    if (!inMemoryKey.isNullOrBlank()) {
+        useInMemoryPgpKeys(inMemoryKeyId, inMemoryKey, inMemoryKeyPassword)
+        sign(publishing.publications["release"])
+    } else {
+        isRequired = false
+    }
+}
+
+tasks.register<Zip>("centralPortalBundle") {
+    group = "publishing"
+    description =
+        "Zip the signed Maven layout for a manual Sonatype Central Portal upload. Does not publish."
+    dependsOn("publishReleasePublicationToDistRepository")
+    from(layout.buildDirectory.dir("dist-repository"))
+    archiveFileName.set("takya-runtime-android-central-bundle.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("central-portal"))
 }
