@@ -4,6 +4,14 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [Versionado Semántico](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Añadido
+
+- Checksums del CLI 1.0.0 en la tabla del plugin Gradle, para las seis
+  plataformas. El plugin 1.0.0 ya publicado no los incluye: la descarga
+  automática del CLI llega con la siguiente versión del plugin.
+
 ## [1.0.0] - 2026-12-30
 
 Primera versión estable. Takya endurece APK/AAB de Android **después de R8 (Full
