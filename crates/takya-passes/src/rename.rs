@@ -19,6 +19,7 @@ pub fn rename_runtime(dex: &mut DexFile, names: &RuntimeNames) -> Result<()> {
     retarget_field_name(dex, &names.vault_class, "KEY", &names.field_key);
     retarget_field_name(dex, &names.vault_class, "PAYLOAD", &names.field_payload);
     retarget_field_name(dex, &names.vault_class, "NONCE", &names.field_nonce);
+    retarget_field_name(dex, &names.vault_class, "BIND", &names.field_bind);
     retarget_field_name(dex, &names.vault_class, "MODE", &names.field_mode);
     let _ = dex.gc_unused_strings()?;
     Ok(())

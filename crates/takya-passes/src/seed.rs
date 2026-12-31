@@ -95,6 +95,7 @@ pub struct RuntimeNames {
     pub field_key: String,
     pub field_payload: String,
     pub field_nonce: String,
+    pub field_bind: String,
     pub field_mode: String,
 }
 
@@ -110,6 +111,7 @@ impl RuntimeNames {
             field_key: ident(master, b"vault-field-key"),
             field_payload: ident(master, b"vault-field-payload"),
             field_nonce: ident(master, b"vault-field-nonce"),
+            field_bind: ident(master, b"vault-field-bind"),
             field_mode: ident(master, b"vault-field-mode"),
         }
     }

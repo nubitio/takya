@@ -19,7 +19,7 @@ Versión publicada: [v1.0.1](https://github.com/nubitio/takya/releases/tag/v1.0.
 | **Pases DEX** | Cifrado de strings, ofuscación de recursos, integridad embebida, aplanado opt-in y recorte de `SourceFile`. |
 | **Polimorfismo por build** | Semilla `OsRng` por defecto, o `--seed` / `TAKYA_BUILD_SEED` para builds reproducibles. Claves, particiones de bóveda y nombres sintéticos cambian entre builds. La semilla no entra en el APK. Principio de Kerckhoffs: el algoritmo es público. |
 | **`@TakyaFlatten`** | Aplanado de control de flujo opt-in, por anotación (plugin) o por lista/patrón en `controlFlowFlattening.methods`. Un gate de liveness prioriza que el DEX pase el verificador de ART. |
-| **Cifrado de strings** | Literales `const-string` elegibles a una bóveda ChaCha20, clave por build, exclusiones para reflexión, enums, Compose y JNI. Modos de bóveda `dex` y `native`. |
+| **Cifrado de strings** | Literales `const-string` elegibles a una bóveda ChaCha20, clave por build, exclusiones para reflexión, enums, Compose y JNI. Modos de bóveda `dex` y `native`. Opt-in `signatureBinding` / `--bind-to-signature` (modo `dex`): la clave se envuelve con la huella del certificado y una re-firma no descifra. |
 | **Pin de integridad DEX** | Política, chequeos y SHA-256 del certificado esperado quedan en `TakyaIntegrityPin.CONFIG` **antes** de hashear. `assets/takya-integrity.json` solo aporta hashes DEX. |
 | **Root, hooking y emulador** | Chequeos opt-in (`checkRoot`, `checkHooking`, `checkEmulator`), apagados por defecto. Heurísticas de cliente, con fallback Java si el `.so` no carga. |
 | **Malware en pantalla** | Opt-in (`checkOverlay`, `checkAccessibility`, `checkScreenCapture`, `checkAppClone`, `checkDeveloperOptions`, `checkVpn`). Helpers `TakyaScreenGuard` para overlay, `FLAG_SECURE` y captura. Ver [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). |
@@ -216,7 +216,7 @@ Límites de esta tabla: no hay un benchmark público de Takya contra esas suites
 Takya **sí** encarece:
 
 - la extracción trivial de literales (`strings`, JADX sobre `const-string` en claro);
-- el reempaquetado casual y la re-firma, si la integridad está activa y el certificado esperado es el correcto;
+- el reempaquetado casual y la re-firma, si la integridad está activa y el certificado esperado es el correcto, y también si `signatureBinding` está activo (la re-firma deja de descifrar strings);
 - la depuración trivial (`debuggable`, debugger conectado, `TracerPid`).
 
 Takya **no** garantiza, por sí solo:
@@ -227,11 +227,11 @@ Takya **no** garantiza, por sí solo:
 - ausencia de falsos positivos en `checkRoot` / `checkHooking` / `checkEmulator` (ROMs de usuario, `userdebug`, GLib, granjas de emuladores);
 - ausencia de falsos positivos en overlay / accesibilidad / captura / clon / ADB / VPN (TalkBack no allowlisted, DeX, VPN corporativa, dispositivos de QA);
 - Key Attestation en dispositivos sin TEE, ni un verificador ya contrastado con cadenas de hardware real (hoy es experimental y se ha probado con cadenas de test);
-- que el cifrado de strings sea white-box: la clave vive en el APK (modo `dex`) o se recupera en el `.so` (modo `native`).
+- que el cifrado de strings sea white-box: la clave vive en el APK (modo `dex`) o se recupera en el `.so` (modo `native`). Con `signatureBinding` la huella del certificado es pública, así que quien lee el APK original puede recuperar la clave offline.
 
-El pin DEX obliga a tocar código en lugar de reescribir un JSON; el formato es público. Las `.so` no entran en los hashes DEX. Detalle: [ADR-006](docs/adr/ADR-006-integridad-runtime-y-modelo-de-amenazas.md), [ADR-010](docs/adr/ADR-010-key-attestation.md), [docs/masvs-mapping.md](docs/masvs-mapping.md).
+El pin DEX obliga a tocar código en lugar de reescribir un JSON; el formato es público. Las `.so` no entran en los hashes DEX. Detalle: [ADR-006](docs/adr/ADR-006-integridad-runtime-y-modelo-de-amenazas.md), [ADR-010](docs/adr/ADR-010-key-attestation.md), [ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md), [docs/masvs-mapping.md](docs/masvs-mapping.md).
 
-La clave del vault **aún no** está ligada a la firma del APK ([ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md), propuesto).
+`stringEncryption.signatureBinding` ([ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md), modo `dex`, apagado por defecto) envuelve la clave del vault con la huella del certificado: una app re-firmada no descifra sus strings y no hay un chequeo booleano que parchear. Hoy no se combina con `vaultMode = "native"`.
 
 Las defensas frente a malware en pantalla (overlay, accesibilidad, captura, clon) están en [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md).
 

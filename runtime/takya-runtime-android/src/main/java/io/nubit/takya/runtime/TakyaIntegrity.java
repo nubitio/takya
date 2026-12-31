@@ -791,8 +791,18 @@ public final class TakyaIntegrity {
         }
     }
 
-    @SuppressWarnings("deprecation")
     static String signingCertSha256(Context context) throws Exception {
+        byte[] digest = signingCertSha256Bytes(context);
+        return digest == null ? null : toHex(digest);
+    }
+
+    /**
+     * SHA-256 of the installed app's signing certificate (DER), or {@code null}
+     * when it cannot be read. This is the value pinned as
+     * {@code expectedCertSha256} and the input to signature binding (ADR-011).
+     */
+    @SuppressWarnings("deprecation")
+    static byte[] signingCertSha256Bytes(Context context) throws Exception {
         PackageManager pm = context.getPackageManager();
         String packageName = context.getPackageName();
         Signature[] signatures;
@@ -812,7 +822,7 @@ public final class TakyaIntegrity {
             return null;
         }
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        return toHex(digest.digest(signatures[0].toByteArray()));
+        return digest.digest(signatures[0].toByteArray());
     }
 
     private static boolean verifyDexHashes(

@@ -10,6 +10,7 @@ mod pass;
 mod pin;
 mod rename;
 mod seed;
+mod sig_bind;
 mod statics;
 mod strings;
 mod strip;
@@ -79,6 +80,7 @@ pub fn protect_app(
     report.polymorphism.vault_field_key = names.field_key.clone();
     report.polymorphism.vault_field_payload = names.field_payload.clone();
     report.polymorphism.vault_field_nonce = names.field_nonce.clone();
+    report.polymorphism.vault_field_bind = names.field_bind.clone();
     report.polymorphism.vault_field_mode = names.field_mode.clone();
 
     let mut vault = StringVault::with_mode(
@@ -86,6 +88,9 @@ pub fn protect_app(
         config.vault_mode.is_native(),
         config.vault_shards,
     );
+    if config.signature_binding {
+        vault.bind_to_signatures(config.bind_certs.clone());
+    }
     let mut containers = Vec::with_capacity(files.len());
     // Before any change: rewriting makes every DEX mention the runtime classes.
     let mut vault_home = None;

@@ -1,7 +1,9 @@
 # ADR-011: Cifrado de strings ligado a la firma de la app
 
-- **Estado:** Propuesto
+- **Estado:** Aceptado
 - **Fecha:** 2026-12-31
+- **Implementación:** modo `dex` en la 1.1.0. El modo `native` y la opción en el
+  plugin Gradle quedan como seguimiento (ver «Alcance de la primera entrega»).
 
 ## Contexto
 
@@ -37,29 +39,36 @@ de la huella del certificado de firma esperado**, en vez de guardarse tal cual.
    artefacto.
 
 2. **Desenvolver en runtime a partir de la firma propia.** En el primer
-   descifrado, el runtime lee su propio certificado de firma con
-   `PackageManager.GET_SIGNING_CERTIFICATES` (la misma ruta que
-   `TakyaIntegrity.signingCertSha256`), recalcula `bind` y recupera
-   `key = stored XOR bind`. Un APK re-firmado produce una huella distinta, un
-   `bind` distinto y una clave inservible: los strings se descifran a basura y la
-   app deja de funcionar, sin que exista un valor booleano que invertir.
+   descifrado, el runtime lee su propio certificado de firma (vía
+   `ActivityThread.currentApplication()` y `PackageManager`, la misma huella que
+   `TakyaIntegrity`), recalcula `bind` y recupera `key = wrapped XOR bind`. Un
+   APK re-firmado produce una huella distinta, un `bind` distinto y una clave
+   inservible: los strings se descifran a basura y la app deja de funcionar, sin
+   que exista un valor booleano que invertir.
 
-3. **Composición con `vaultMode = "native"`, no sustitución.** Con modo nativo,
-   el desenvolvimiento por firma ocurre **dentro** de `takya-runtime-jni`, sobre
-   la clave ya desenmascarada con el *pepper*. Las dos capas se acumulan: para
-   recuperar la clave hay que conocer el *pepper* (en el `.so`) y además la
-   huella con la que se construyó. La huella viaja al JNI como bytes, nunca como
-   `String` reconstruible desde el DEX.
+3. **Selección por autenticador, sin huella en claro.** Por cada huella
+   aceptada se guarda `wrapped = stored XOR bind(cert)` y un autenticador
+   `auth = SHA-256("takya-sig-auth-v1" || stored || cert)[..16]`. El runtime
+   calcula `bind` de su propio certificado, lo aplica a cada copia y acepta la
+   candidata cuyo `auth` coincide (comparación en tiempo constante). La huella no
+   se guarda; `auth` es un hash truncado que no revela la clave. Una firma no
+   aceptada no valida ninguna copia y no recupera clave.
 
 4. **Lista de firmas aceptadas para no romper debug ni rotación.** `protect`
-   acepta varias huellas (`--bind-cert-sha256` repetible). Se guarda una copia
-   envuelta por cada huella, más un índice sin la huella en claro. El runtime
-   prueba el `bind` de su certificado actual contra cada copia y usa la que
-   produce un payload `TKY2` con *magic* válido. Esto cubre la clave de debug, la
-   *Upload Key* y la rotación de claves de Play (`getSigningCertificateHistory`)
-   sin dejar la huella legible.
+   acepta varias huellas (`--bind-cert-sha256` repetible, o
+   `--expected-cert-sha256` por defecto). Esto cubre la clave de debug, la
+   *Upload Key* y la *App Signing Key* de Play. El orden de las entradas se baraja
+   de forma determinista a partir de la clave, para no revelar en qué orden se
+   pasaron las huellas.
 
-5. **Opt-in y apagado por defecto.** Nueva opción
+5. **Composición con `vaultMode = "native"` (seguimiento).** El objetivo es que,
+   con modo nativo, el desenvolvimiento por firma ocurra **dentro** de
+   `takya-runtime-jni`, sobre la clave ya desenmascarada con el *pepper*, para
+   acumular las dos capas. La primera entrega no lo incluye: binding con
+   `vaultMode=native` se rechaza en `protect` con un error claro. En modo `dex`
+   el desenvolvimiento ocurre en `TakyaStrings`.
+
+6. **Opt-in y apagado por defecto.** Nueva opción
    `stringEncryption.signatureBinding` (`takya.json`) y
    `--bind-to-signature` en la CLI, por defecto `false`. Sin ella, el vault se
    comporta exactamente como en la 1.0. El modo exige al menos una huella; si no
@@ -70,9 +79,8 @@ de la huella del certificado de firma esperado**, en vez de guardarse tal cual.
 
 - **Qué mitiga:** el reempaquetado con re-firma deja de ser un `if` que
   neutralizar. La capacidad de descifrar strings queda atada a la cadena de
-  firma, que el atacante no posee. Combinado con el modo nativo, recuperar la
-  clave exige el *pepper* del `.so` y entender la derivación, no solo volcar el
-  DEX.
+  firma, que el atacante no posee. Cuando el modo nativo lo soporte (seguimiento),
+  recuperar la clave exigirá además el *pepper* del `.so`, no solo volcar el DEX.
 
 - **Qué NO mitiga, y hay que decirlo sin adornos:** la huella del certificado es
   **pública** — cualquiera la lee del APK original. Un atacante con análisis
@@ -97,9 +105,12 @@ de la huella del certificado de firma esperado**, en vez de guardarse tal cual.
   ADR-006). Para seguir probando el APK de CI firmado con la *Upload Key*, se
   añade también esa huella a la lista.
 - **Builds reproducibles.** `bind` es determinista dada la huella, así que un
-  `--seed` fijo sigue produciendo un artefacto reproducible. Cambia el formato
-  del vault: se incrementa el *magic* del payload a `TKY3` (o un byte de versión)
-  para que el runtime distinga vault ligado de vault 1.0 y los dos convivan.
+  `--seed` fijo sigue produciendo un artefacto reproducible.
+- **Formato del vault.** No cambia el *magic* del payload (`TKY2`). El modo se
+  señala con el bit 1 de `TakyaStringVault.MODE` (bit 0 = nativo, bit 1 =
+  ligado) y la tabla de claves envueltas va en un campo nuevo `BIND`; con binding
+  `KEY` queda vacío. Un vault 1.0 (sin bit 1, `BIND` vacío) se comporta igual que
+  antes, así que los dos conviven.
 - **API < 28.** `GET_SIGNING_CERTIFICATES` es API 28. Por debajo se cae a
   `GET_SIGNATURES`; si tampoco está disponible, el modo ligado no puede operar y
   `protect` debe advertirlo al activarse para una `minSdk` menor.
@@ -121,13 +132,38 @@ de la huella del certificado de firma esperado**, en vez de guardarse tal cual.
 
 - El reempaquetado con re-firma pasa, en la escala de la evaluación 1.0, de ~5 a
   ~8 sobre 10, sin tocar el arranque de forma apreciable (una lectura de
-  certificado y un HKDF en el primer descifrado).
-- Nuevo formato de vault (`TKY3`) y una rama de runtime en `TakyaStrings` y en
-  `takya-runtime-jni`. Hay que mantener las dos rutas y cubrir con tests el
-  desenvolvimiento correcto y el fallo deliberado ante una huella distinta.
+  certificado y un par de SHA-256 en el primer descifrado).
+- Una rama de runtime en `TakyaStrings` (recuperación por firma en
+  `TakyaSignature`). Hay que cubrir con tests el desenvolvimiento correcto y el
+  fallo deliberado ante una huella distinta.
 - El desarrollador asume una responsabilidad operativa nueva: declarar todas las
   firmas legítimas (debug, upload, App Signing, historial de rotación). Una
   huella olvidada produce una app que no arranca, no un fallo silencioso.
 - Queda como cimiento para repartir los chequeos de integridad (siguiente paso
   del roadmap): una vez que descifrar depende de la firma, varios puntos del
   código dependen de ella sin esfuerzo adicional.
+
+## Alcance de la primera entrega (1.1.0)
+
+- **Incluido:** modo `dex`. `--bind-to-signature` / `stringEncryption.signatureBinding`,
+  con `--bind-cert-sha256` (repetible) o, por defecto, `--expected-cert-sha256`.
+  Recuperación por firma en `TakyaSignature`, campo `BIND` en el vault y bit 1 de
+  `MODE`. Reglas `-keep` para `TakyaSignature` y el campo `BIND`.
+- **Seguimiento:** desenvolvimiento dentro del `.so` para `vaultMode=native`
+  (hoy binding con `native` se rechaza), y una opción equivalente en el plugin
+  Gradle que derive las huellas del `signingConfig` de la app. Mientras tanto el
+  plugin puede fijar el flag y pasar la huella por la configuración/CLI.
+
+## Validación
+
+Verificado de extremo a extremo sobre ART (apksim) con una app real:
+
+- Un APK ligado y firmado con la clave esperada arranca con normalidad y los
+  strings se descifran.
+- El mismo APK protegido, re-firmado con otra clave, aborta en el primer
+  descifrado con `IllegalStateException: Takya vault key is not bound to this
+  app's signature` — sin un punto booleano que parchear.
+
+Más la paridad Rust ↔ Java del envoltorio y del autenticador en tests de host, y
+un test de integración que comprueba que la clave en claro desaparece del DEX al
+activar binding.

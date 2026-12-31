@@ -66,6 +66,11 @@ pub struct StringEncryptionConfig {
     /// and constructor arguments). Off by default.
     #[serde(default)]
     pub enum_initializers: bool,
+    /// Bind the vault key to the app's signing certificate (ADR-011). Off by
+    /// default. Requires at least one accepted fingerprint, supplied on the CLI
+    /// with `--bind-cert-sha256` or taken from `--expected-cert-sha256`.
+    #[serde(default)]
+    pub signature_binding: bool,
 }
 
 /// Opt-in control-flow flattening.
@@ -191,6 +196,7 @@ impl Default for StringEncryptionConfig {
             vault_mode: default_vault_mode(),
             vault_shards: 0,
             enum_initializers: false,
+            signature_binding: false,
         }
     }
 }
@@ -251,6 +257,8 @@ pub struct ProtectOverrides {
     pub resource_dry_run: bool,
     pub integrity: bool,
     pub expected_cert_sha256: Option<String>,
+    pub signature_binding: Option<bool>,
+    pub bind_cert_sha256: Vec<String>,
     pub integrity_policy: Option<String>,
     pub check_signature: Option<bool>,
     pub check_dex: Option<bool>,
@@ -281,6 +289,10 @@ pub struct ResolvedProtect {
     pub strip_source_file: bool,
     pub strip_debug_info: bool,
     pub variant: Option<String>,
+    /// Bind the vault key to the signing certificate (ADR-011).
+    pub signature_binding: bool,
+    /// Accepted signing-certificate SHA-256 fingerprints (hex) for binding.
+    pub bind_cert_sha256: Vec<String>,
 }
 
 /// Merge an optional config file with CLI overrides. CLI values win when set.
@@ -322,6 +334,18 @@ pub fn resolve_protect(
     }
     if let Some(cert) = overrides.expected_cert_sha256 {
         base.integrity.expected_cert_sha256 = Some(cert);
+    }
+    if let Some(value) = overrides.signature_binding {
+        base.string_encryption.signature_binding = value;
+    }
+    // Accepted binding fingerprints: the explicit list, or the integrity
+    // expected certificate when none was given.
+    let signature_binding = base.string_encryption.signature_binding;
+    let mut bind_cert_sha256 = overrides.bind_cert_sha256;
+    if signature_binding && bind_cert_sha256.is_empty() {
+        if let Some(cert) = &base.integrity.expected_cert_sha256 {
+            bind_cert_sha256.push(cert.clone());
+        }
     }
     if let Some(policy) = overrides.integrity_policy {
         base.integrity.policy = policy;
@@ -379,6 +403,8 @@ pub fn resolve_protect(
         strip_source_file: base.strip_source_file,
         strip_debug_info: base.strip_debug_info,
         variant: base.variant,
+        signature_binding,
+        bind_cert_sha256,
     }
 }
 

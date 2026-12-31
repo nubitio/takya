@@ -42,6 +42,7 @@ pub struct PolymorphismStats {
     pub vault_field_key: String,
     pub vault_field_payload: String,
     pub vault_field_nonce: String,
+    pub vault_field_bind: String,
     pub vault_field_mode: String,
     pub vault_shards: u64,
 }
