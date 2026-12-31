@@ -1,0 +1,16 @@
+services:
+  telemetry:
+    build:
+      context: ../..
+      dockerfile: examples/telemetry-server/Dockerfile
+    ports:
+      - "8090:8090"
+    environment:
+      TAKYA_TELEMETRY_TOKEN: ${TAKYA_TELEMETRY_TOKEN:-cambia-esto}
+      TAKYA_TELEMETRY_RETENTION_DAYS: "90"
+      TAKYA_TELEMETRY_DB: /data/takya-telemetry.sqlite
+    volumes:
+      - telemetry-data:/data
+
+volumes:
+  telemetry-data:

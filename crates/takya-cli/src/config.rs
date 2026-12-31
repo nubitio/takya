@@ -32,6 +32,8 @@ pub struct TakyaConfig {
     #[serde(default)]
     pub integrity: IntegrityConfig,
     #[serde(default)]
+    pub telemetry: TelemetryConfig,
+    #[serde(default)]
     pub control_flow_flattening: ControlFlowFlatteningConfig,
     #[serde(default)]
     pub static_string_encryption: StaticStringEncryptionConfig,
@@ -145,6 +147,52 @@ pub struct IntegrityConfig {
     pub accessibility_allowlist: Vec<String>,
 }
 
+/// Opt-in self-hosted threat telemetry. Off unless the developer sets an endpoint they own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TelemetryConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub endpoint: Option<String>,
+    #[serde(default = "default_sampling")]
+    pub sampling: u8,
+    #[serde(default = "default_batch")]
+    pub batch_size: u8,
+    #[serde(default = "default_queue")]
+    pub max_queue: u16,
+    #[serde(default)]
+    pub include_device_model: bool,
+    #[serde(default)]
+    pub attest_signing_key: bool,
+}
+
+fn default_sampling() -> u8 {
+    100
+}
+
+fn default_batch() -> u8 {
+    8
+}
+
+fn default_queue() -> u16 {
+    64
+}
+
+impl Default for TelemetryConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            endpoint: None,
+            sampling: 100,
+            batch_size: 8,
+            max_queue: 64,
+            include_device_model: false,
+            attest_signing_key: false,
+        }
+    }
+}
+
 impl Default for IntegrityConfig {
     fn default() -> Self {
         Self {
@@ -211,6 +259,7 @@ impl Default for TakyaConfig {
             string_encryption: StringEncryptionConfig::default(),
             resource_obfuscation: ResourceObfuscationConfig::default(),
             integrity: IntegrityConfig::default(),
+            telemetry: TelemetryConfig::default(),
             control_flow_flattening: ControlFlowFlatteningConfig::default(),
             static_string_encryption: StaticStringEncryptionConfig::default(),
             strip_source_file: false,
@@ -240,7 +289,46 @@ pub fn load_config(path: &Path) -> CliResult<TakyaConfig> {
             )));
         }
     }
+    validate_telemetry(&config.telemetry, config.integrity.enabled)?;
     Ok(config)
+}
+
+pub fn validate_telemetry(telemetry: &TelemetryConfig, integrity_enabled: bool) -> CliResult<()> {
+    if !telemetry.enabled {
+        return Ok(());
+    }
+    if !integrity_enabled {
+        return Err(CliError::config(
+            "telemetry.enabled=true requires integrity.enabled=true so the endpoint is pinned in the DEX",
+        ));
+    }
+    let endpoint = telemetry.endpoint.as_deref().unwrap_or("").trim();
+    if endpoint.is_empty() {
+        return Err(CliError::config(
+            "telemetry.enabled=true requires telemetry.endpoint (HTTPS URL owned by the app developer)",
+        ));
+    }
+    if !endpoint.starts_with("https://") {
+        return Err(CliError::config(
+            "telemetry.endpoint must be an https:// URL; Takya never sends telemetry over cleartext HTTP",
+        ));
+    }
+    if telemetry.sampling == 0 || telemetry.sampling > 100 {
+        return Err(CliError::config(
+            "telemetry.sampling must be between 1 and 100",
+        ));
+    }
+    if telemetry.batch_size == 0 || telemetry.batch_size > 32 {
+        return Err(CliError::config(
+            "telemetry.batchSize must be between 1 and 32",
+        ));
+    }
+    if telemetry.max_queue < 8 || telemetry.max_queue > 256 {
+        return Err(CliError::config(
+            "telemetry.maxQueue must be between 8 and 256",
+        ));
+    }
+    Ok(())
 }
 
 /// CLI flags that can override a loaded configuration.
@@ -274,6 +362,13 @@ pub struct ProtectOverrides {
     pub check_developer_options: Option<bool>,
     pub check_vpn: Option<bool>,
     pub accessibility_allowlist: Vec<String>,
+    pub telemetry: Option<bool>,
+    pub telemetry_endpoint: Option<String>,
+    pub telemetry_sampling: Option<u8>,
+    pub telemetry_batch: Option<u8>,
+    pub telemetry_max_queue: Option<u16>,
+    pub telemetry_include_device_model: Option<bool>,
+    pub telemetry_attest_key: Option<bool>,
 }
 
 /// Effective protect settings after merging config and CLI flags.
@@ -284,6 +379,7 @@ pub struct ResolvedProtect {
     pub string_encryption: StringEncryptionConfig,
     pub resource_obfuscation: ResourceObfuscationConfig,
     pub integrity: IntegrityConfig,
+    pub telemetry: TelemetryConfig,
     pub control_flow_flattening: ControlFlowFlatteningConfig,
     pub static_string_encryption: StaticStringEncryptionConfig,
     pub strip_source_file: bool,
@@ -392,12 +488,35 @@ pub fn resolve_protect(
     if !overrides.accessibility_allowlist.is_empty() {
         base.integrity.accessibility_allowlist = overrides.accessibility_allowlist;
     }
+    if let Some(value) = overrides.telemetry {
+        base.telemetry.enabled = value;
+    }
+    if let Some(endpoint) = overrides.telemetry_endpoint {
+        base.telemetry.endpoint = Some(endpoint);
+        base.telemetry.enabled = true;
+    }
+    if let Some(value) = overrides.telemetry_sampling {
+        base.telemetry.sampling = value;
+    }
+    if let Some(value) = overrides.telemetry_batch {
+        base.telemetry.batch_size = value;
+    }
+    if let Some(value) = overrides.telemetry_max_queue {
+        base.telemetry.max_queue = value;
+    }
+    if let Some(value) = overrides.telemetry_include_device_model {
+        base.telemetry.include_device_model = value;
+    }
+    if let Some(value) = overrides.telemetry_attest_key {
+        base.telemetry.attest_signing_key = value;
+    }
     ResolvedProtect {
         mapping: base.mapping,
         report: base.report,
         string_encryption: base.string_encryption,
         resource_obfuscation: base.resource_obfuscation,
         integrity: base.integrity,
+        telemetry: base.telemetry,
         control_flow_flattening: base.control_flow_flattening,
         static_string_encryption: base.static_string_encryption,
         strip_source_file: base.strip_source_file,
@@ -445,6 +564,40 @@ mod tests {
         assert!(!config.integrity.check_vpn);
         assert!(config.integrity.accessibility_allowlist.is_empty());
         assert!(config.integrity.check_signature);
+        assert!(!config.telemetry.enabled);
+        assert!(config.telemetry.endpoint.is_none());
+    }
+
+    #[test]
+    fn parses_opt_in_telemetry_and_rejects_http() {
+        let json = r#"{
+            "schema": "takya-config/v1",
+            "integrity": { "enabled": true },
+            "telemetry": {
+                "enabled": true,
+                "endpoint": "https://telemetry.example/v1/events",
+                "sampling": 25,
+                "batchSize": 4,
+                "maxQueue": 32
+            }
+        }"#;
+        let config: TakyaConfig = serde_json::from_str(json).unwrap();
+        assert!(config.telemetry.enabled);
+        assert_eq!(
+            config.telemetry.endpoint.as_deref(),
+            Some("https://telemetry.example/v1/events")
+        );
+        assert_eq!(config.telemetry.sampling, 25);
+
+        let resolved = resolve_protect(
+            Some(config),
+            ProtectOverrides {
+                telemetry_sampling: Some(10),
+                ..ProtectOverrides::default()
+            },
+        );
+        assert!(resolved.telemetry.enabled);
+        assert_eq!(resolved.telemetry.sampling, 10);
     }
 
     #[test]

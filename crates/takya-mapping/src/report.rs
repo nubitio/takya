@@ -98,6 +98,10 @@ pub struct IntegrityStats {
     pub check_developer_options: bool,
     #[serde(default)]
     pub check_vpn: bool,
+    #[serde(default)]
+    pub telemetry_enabled: bool,
+    #[serde(default)]
+    pub telemetry_endpoint: Option<String>,
     pub manifest_path: String,
     pub warnings: Vec<String>,
 }

@@ -8,6 +8,14 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Añadido
 
+- Telemetría de amenazas opt-in y autoalojada ([ADR-014](docs/adr/ADR-014-telemetria-de-amenazas.md)):
+  apagada por defecto, endpoint HTTPS del publicador pinned en
+  `TakyaIntegrityPin.CONFIG` (`TKT1`), cola local acotada, lotes firmados con
+  clave de `AndroidKeyStore` (atestación opcional), `HttpURLConnection` sin
+  dependencias nuevas. `TakyaTelemetry.setUserId` solo si la app lo llama.
+  Colector de referencia `examples/telemetry-server` (axum, SQLite, panel
+  HTML, Docker). Guía de privacidad (RGPD / Ley 29733) en
+  `docs/privacy-telemetry.md`.
 - Cadenas reales de Key Attestation (software, TEE, StrongBox, Keymaster 3/4,
   KeyMint 3/4/5, RSA/EC, RKP y raíz ECDSA de 2026) en
   `crates/takya-attestation/testdata/real/`, con origen y licencia Apache-2.0.

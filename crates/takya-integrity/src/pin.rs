@@ -1,13 +1,13 @@
 //! Build-side handling of the settings pinned in the DEX.
 
 use takya_dex::{DexFile, parse_container, verify_container, write_container};
-use takya_passes::{PIN_CLASS, PinConfig, install_pin, read_pin};
+use takya_passes::{PIN_CLASS, PinConfig, TelemetryPin, install_pin, read_pin};
 
 use crate::cert::decode_sha256_hex;
 use crate::error::{IntegrityError, Result};
 use crate::hash::{ArchiveKind, is_archive_dex};
 use crate::manifest::IntegrityManifest;
-use crate::policy::{IntegrityChecks, IntegrityPolicy};
+use crate::policy::{IntegrityChecks, IntegrityPolicy, TelemetryManifest};
 use crate::ziprw::ZipEntry;
 
 fn policy_code(policy: IntegrityPolicy) -> u8 {
@@ -21,6 +21,7 @@ fn policy_code(policy: IntegrityPolicy) -> u8 {
 pub(crate) fn pin_config(
     policy: IntegrityPolicy,
     checks: &IntegrityChecks,
+    telemetry: &TelemetryManifest,
     expected_cert_sha256: Option<&str>,
 ) -> Result<PinConfig> {
     Ok(PinConfig {
@@ -40,6 +41,15 @@ pub(crate) fn pin_config(
         check_vpn: checks.check_vpn,
         accessibility_allowlist: checks.accessibility_allowlist.clone(),
         cert_sha256: expected_cert_sha256.map(decode_sha256_hex).transpose()?,
+        telemetry: TelemetryPin {
+            enabled: telemetry.enabled,
+            include_device_model: telemetry.include_device_model,
+            attest_signing_key: telemetry.attest_signing_key,
+            sampling_percent: telemetry.sampling,
+            batch_size: telemetry.batch_size,
+            max_queue: telemetry.max_queue,
+            endpoint: telemetry.endpoint.clone().unwrap_or_default(),
+        },
     })
 }
 
@@ -108,6 +118,7 @@ pub(crate) fn pin_findings(
     let declared = pin_config(
         manifest.policy,
         &manifest.checks,
+        &manifest.telemetry,
         manifest.expected_cert_sha256.as_deref(),
     )?;
     if *pin != declared {

@@ -31,6 +31,13 @@ data class TakyaConfigModel(
     val checkDeveloperOptions: Boolean,
     val checkVpn: Boolean,
     val accessibilityAllowlist: List<String>,
+    val telemetryEnabled: Boolean,
+    val telemetryEndpoint: String?,
+    val telemetrySampling: Int,
+    val telemetryBatchSize: Int,
+    val telemetryMaxQueue: Int,
+    val telemetryIncludeDeviceModel: Boolean,
+    val telemetryAttestSigningKey: Boolean,
     val vaultMode: String,
     val enumInitializers: Boolean,
     val flattenEnabled: Boolean,
@@ -87,6 +94,15 @@ object TakyaConfigJson {
         sb.append("    \"checkDeveloperOptions\": ").append(model.checkDeveloperOptions).append(",\n")
         sb.append("    \"checkVpn\": ").append(model.checkVpn).append(",\n")
         sb.append("    \"accessibilityAllowlist\": ").append(stringArray(model.accessibilityAllowlist)).append("\n")
+        sb.append("  },\n")
+        sb.append("  \"telemetry\": {\n")
+        sb.append("    \"enabled\": ").append(model.telemetryEnabled).append(",\n")
+        sb.append("    \"endpoint\": ").append(nullable(model.telemetryEndpoint)).append(",\n")
+        sb.append("    \"sampling\": ").append(model.telemetrySampling).append(",\n")
+        sb.append("    \"batchSize\": ").append(model.telemetryBatchSize).append(",\n")
+        sb.append("    \"maxQueue\": ").append(model.telemetryMaxQueue).append(",\n")
+        sb.append("    \"includeDeviceModel\": ").append(model.telemetryIncludeDeviceModel).append(",\n")
+        sb.append("    \"attestSigningKey\": ").append(model.telemetryAttestSigningKey).append("\n")
         sb.append("  },\n")
         sb.append("  \"controlFlowFlattening\": {\n")
         sb.append("    \"enabled\": ").append(model.flattenEnabled).append(",\n")

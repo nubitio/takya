@@ -107,6 +107,20 @@ object TakyaAndroidHook {
                 task.accessibilityAllowlist.set(
                     integrity?.accessibilityAllowlist ?: project.provider { emptyList() },
                 )
+                val telemetry = variantConfig?.telemetry
+                task.telemetryEnabled.set(telemetry?.enabled ?: project.provider { false })
+                if (telemetry != null) {
+                    task.telemetryEndpoint.set(telemetry.endpoint)
+                }
+                task.telemetrySampling.set(telemetry?.sampling ?: project.provider { 100 })
+                task.telemetryBatchSize.set(telemetry?.batchSize ?: project.provider { 8 })
+                task.telemetryMaxQueue.set(telemetry?.maxQueue ?: project.provider { 64 })
+                task.telemetryIncludeDeviceModel.set(
+                    telemetry?.includeDeviceModel ?: project.provider { false },
+                )
+                task.telemetryAttestSigningKey.set(
+                    telemetry?.attestSigningKey ?: project.provider { false },
+                )
                 task.configFile.set(
                     project.layout.buildDirectory.file("takya/${variant.name}/takya-config.json"),
                 )

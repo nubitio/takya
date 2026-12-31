@@ -24,6 +24,7 @@ Versión publicada: [v1.1.0](https://github.com/nubitio/takya/releases/tag/v1.1.
 | **Root, hooking y emulador** | Chequeos opt-in (`checkRoot`, `checkHooking`, `checkEmulator`), apagados por defecto. Heurísticas de cliente, con fallback Java si el `.so` no carga. |
 | **Malware en pantalla** | Opt-in (`checkOverlay`, `checkAccessibility`, `checkScreenCapture`, `checkAppClone`, `checkDeveloperOptions`, `checkVpn`). Helpers `TakyaScreenGuard` para overlay, `FLAG_SECURE` y captura. Ver [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). |
 | **Key Attestation** | Helper `TakyaKeyAttestation` / `TakyaServerNonce` y verificación en backend (`takya verify-attestation` o `examples/attestation-server`). Contrastado con cadenas reales de fábrica, RKP y la raíz ECDSA de 2026. Play Integrity es opcional y vive fuera del AAR. Ver [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md). |
+| **Telemetría de amenazas** | Opt-in, apagada por defecto. El desarrollador pinea un endpoint HTTPS propio; lotes firmados, cola local, colector `examples/telemetry-server`. Sin servidor de Takya. Ver [ADR-014](docs/adr/ADR-014-telemetria-de-amenazas.md). |
 | **Políticas** | `report_only`, `callback` y `fail_fast`. La ausencia del manifiesto no degrada `fail_fast` a `report_only`. |
 
 Otras piezas del mismo pipeline: reglas `-keep` para R8, ofuscación de `resources.arsc` / AXML (APK) y `resources.pb` (AAB) con lista blanca, informe JSON y HTML, y verificación offline (`takya verify-integrity`).
@@ -119,7 +120,8 @@ takya verify-attestation --chain chain.pem --challenge "$NONCE" \
     "checkAppClone": false,
     "checkDeveloperOptions": false,
     "checkVpn": false
-  }
+  },
+  "telemetry": { "enabled": false }
 }
 ```
 
@@ -234,7 +236,7 @@ El pin DEX obliga a tocar código en lugar de reescribir un JSON; el formato es 
 
 `stringEncryption.signatureBinding` ([ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md), modo `dex`, apagado por defecto) envuelve la clave del vault con la huella del certificado: una app re-firmada no descifra sus strings y no hay un chequeo booleano que parchear. Hoy no se combina con `vaultMode = "native"`.
 
-Las defensas frente a malware en pantalla (overlay, accesibilidad, captura, clon) están en [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). Key Attestation en producción (nonce, revocación, raíces 2026, Play Integrity) está en [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md).
+Las defensas frente a malware en pantalla (overlay, accesibilidad, captura, clon) están en [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). Key Attestation en producción (nonce, revocación, raíces 2026, Play Integrity) está en [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md). La telemetría de amenazas opt-in y autoalojada está en [ADR-014](docs/adr/ADR-014-telemetria-de-amenazas.md).
 
 ## Desarrollo
 
@@ -250,7 +252,7 @@ Estructura:
 ```text
 takya/
 ├── crates/                 # dex, mapping, passes, res, integrity, attestation, cli
-├── examples/               # servidor de referencia de atestación
+├── examples/               # servidores de referencia: atestación y telemetría
 ├── gradle-plugin/          # plugin io.nubit.takya
 ├── runtime/                # AAR Android + JNI Rust (+ Play Integrity opcional)
 ├── samples/                # Compose y JNI
@@ -260,7 +262,8 @@ takya/
 
 | Documento | Contenido |
 |---|---|
-| [docs/production-guide.md](docs/production-guide.md) | Integración CLI / plugin, Play App Signing, dry-run, atestación |
+| [docs/production-guide.md](docs/production-guide.md) | Integración CLI / plugin, Play App Signing, dry-run, atestación, telemetría |
+| [docs/privacy-telemetry.md](docs/privacy-telemetry.md) | Datos enviados, RGPD y Ley 29733 |
 | [docs/masvs-mapping.md](docs/masvs-mapping.md) | Relación honesta con MASVS v2 RESILIENCE y pruebas MASTG |
 | [RELEASING.md](RELEASING.md) | Artefactos, checksums y publicación (manual) |
 | [docs/adr/](docs/adr/) | Decisiones de arquitectura |

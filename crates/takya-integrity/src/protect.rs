@@ -8,7 +8,7 @@ use crate::error::{IntegrityError, Result};
 use crate::hash::{ArchiveKind, hash_dex_entries};
 use crate::manifest::IntegrityManifest;
 use crate::pin::{pin_config, pin_entries};
-use crate::policy::{IntegrityChecks, IntegrityPolicy};
+use crate::policy::{IntegrityChecks, IntegrityPolicy, TelemetryManifest};
 use crate::verify::verify_archive_bytes;
 use crate::ziprw::{find_entry, read_zip, write_zip_with_entry};
 
@@ -18,6 +18,7 @@ pub struct IntegrityOptions {
     pub policy: IntegrityPolicy,
     pub expected_cert_sha256: Option<String>,
     pub checks: IntegrityChecks,
+    pub telemetry: TelemetryManifest,
 }
 
 impl Default for IntegrityOptions {
@@ -26,6 +27,7 @@ impl Default for IntegrityOptions {
             policy: IntegrityPolicy::ReportOnly,
             expected_cert_sha256: None,
             checks: IntegrityChecks::default(),
+            telemetry: TelemetryManifest::default(),
         }
     }
 }
@@ -40,6 +42,7 @@ pub struct IntegrityReport {
     pub dex_count: u64,
     pub dex: Vec<crate::hash::DexDigest>,
     pub checks: IntegrityChecks,
+    pub telemetry: TelemetryManifest,
     pub manifest_path: String,
     pub warnings: Vec<String>,
 }
@@ -61,17 +64,37 @@ pub fn protect_integrity_bytes(
     }
 
     let mut entries = read_zip(archive)?;
-    let pin = pin_config(options.policy, &options.checks, expected.as_deref())?;
+    if options.telemetry.enabled {
+        let endpoint = options.telemetry.endpoint.as_deref().unwrap_or("").trim();
+        if endpoint.is_empty() {
+            return Err(IntegrityError::msg(
+                "telemetry.enabled=true requires telemetry.endpoint (HTTPS URL owned by the app developer)",
+            ));
+        }
+        if !endpoint.starts_with("https://") {
+            return Err(IntegrityError::msg(
+                "telemetry.endpoint must be an https:// URL; cleartext HTTP is rejected",
+            ));
+        }
+    }
+
+    let pin = pin_config(
+        options.policy,
+        &options.checks,
+        &options.telemetry,
+        expected.as_deref(),
+    )?;
     pin_entries(kind, &mut entries, &pin)?;
     let named: Vec<(String, Vec<u8>)> = entries
         .iter()
         .map(|e| (e.name.clone(), e.data.clone()))
         .collect();
     let dex = hash_dex_entries(kind, &named)?;
-    let manifest = IntegrityManifest::new(
+    let manifest = IntegrityManifest::with_telemetry(
         options.policy,
         expected.clone(),
         options.checks.clone(),
+        options.telemetry.clone(),
         dex.clone(),
     );
     let json = manifest.to_compact_json()?;
@@ -99,6 +122,7 @@ pub fn protect_integrity_bytes(
         dex_count: dex.len() as u64,
         dex,
         checks: options.checks.clone(),
+        telemetry: options.telemetry.clone(),
         manifest_path,
         warnings,
     };
@@ -174,6 +198,12 @@ fn honest_warnings(
     {
         warnings.push(
             "On-screen malware checks (overlay, accessibility, screen capture, app clone, developer options, VPN) are client-side heuristics aimed at fintech abuse. They can false-positive on TalkBack-like tools that are not allowlisted, work-profile displays, corporate VPNs and developer devices. QUERY_ALL_PACKAGES is not required. They do not replace Play Integrity."
+                .into(),
+        );
+    }
+    if options.telemetry.enabled {
+        warnings.push(
+            "telemetry.enabled=true: threat events are sent only to the pinned HTTPS endpoint. A compromised device can suppress reports; absence of events is itself a signal. Takya does not operate a collector."
                 .into(),
         );
     }

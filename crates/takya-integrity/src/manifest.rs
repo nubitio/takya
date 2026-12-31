@@ -18,6 +18,11 @@ pub struct IntegrityManifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_cert_sha256: Option<String>,
     pub checks: IntegrityChecks,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::policy::TelemetryManifest::is_disabled"
+    )]
+    pub telemetry: crate::policy::TelemetryManifest,
     pub dex: Vec<DexDigest>,
 }
 
@@ -28,11 +33,28 @@ impl IntegrityManifest {
         checks: IntegrityChecks,
         dex: Vec<DexDigest>,
     ) -> Self {
+        Self::with_telemetry(
+            policy,
+            expected_cert_sha256,
+            checks,
+            crate::policy::TelemetryManifest::default(),
+            dex,
+        )
+    }
+
+    pub fn with_telemetry(
+        policy: IntegrityPolicy,
+        expected_cert_sha256: Option<String>,
+        checks: IntegrityChecks,
+        telemetry: crate::policy::TelemetryManifest,
+        dex: Vec<DexDigest>,
+    ) -> Self {
         Self {
             schema: MANIFEST_SCHEMA_V1.into(),
             policy,
             expected_cert_sha256,
             checks,
+            telemetry,
             dex,
         }
     }

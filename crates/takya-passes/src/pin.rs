@@ -8,6 +8,10 @@
 //! an optional extension: `flags2:u8 | reserved:u8 | allowlist_len:u16le | allowlist_utf8`, padded
 //! to an even length. A 38-byte pin from 1.0.x still decodes; the new checks stay off.
 //!
+//! Opt-in telemetry appends `TKT1 | flags:u8 | sampling:u8 | batch:u8 | reserved:u8 |
+//! max_queue:u16le | endpoint_len:u16le | endpoint_utf8` after that extension (the on-screen
+//! header is emitted even when those checks are off). Older runtimes ignore the trailing bytes.
+//!
 //! The pin class keeps its canonical name after R8 and after the per-build synthetic rename of
 //! the string decoder/vault, so `takya protect --integrity` can still find and patch it.
 
@@ -18,9 +22,12 @@ use crate::error::{PassError, Result};
 pub const PIN_CLASS: &str = "Lio/nubit/takya/runtime/TakyaIntegrityPin;";
 
 const MAGIC: &[u8; 4] = b"TKI1";
+const TELEMETRY_MAGIC: &[u8; 4] = b"TKT1";
 const LEGACY_LEN: usize = 38;
 const EXT_HEADER: usize = 42;
+const TELEMETRY_HEADER: usize = 12;
 const MAX_ALLOWLIST_BYTES: usize = 1024;
+const MAX_ENDPOINT_BYTES: usize = 512;
 /// `const/16`, `new-array`, `fill-array-data`, `sput-object`, `return-void`; the payload follows.
 const PAYLOAD_AT: usize = 10;
 
@@ -51,6 +58,81 @@ pub struct PinConfig {
     /// Extra accessibility packages pinned with the flags. Empty by default.
     pub accessibility_allowlist: Vec<String>,
     pub cert_sha256: Option<[u8; 32]>,
+    /// Opt-in threat telemetry. Off unless the developer configures an endpoint they own.
+    pub telemetry: TelemetryPin,
+}
+
+/// Settings for self-hosted threat telemetry, pinned with the integrity blob.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TelemetryPin {
+    pub enabled: bool,
+    pub include_device_model: bool,
+    pub attest_signing_key: bool,
+    /// Percent of events kept, 1–100. `0` is treated as 100 when encoding is skipped.
+    pub sampling_percent: u8,
+    pub batch_size: u8,
+    pub max_queue: u16,
+    pub endpoint: String,
+}
+
+impl Default for TelemetryPin {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            include_device_model: false,
+            attest_signing_key: false,
+            sampling_percent: 100,
+            batch_size: 8,
+            max_queue: 64,
+            endpoint: String::new(),
+        }
+    }
+}
+
+impl TelemetryPin {
+    fn encode_into(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(TELEMETRY_MAGIC);
+        let flags = u8::from(self.enabled)
+            | u8::from(self.include_device_model) << 1
+            | u8::from(self.attest_signing_key) << 2;
+        out.push(flags);
+        out.push(self.sampling_percent.clamp(1, 100));
+        out.push(self.batch_size.clamp(1, 32));
+        out.push(0);
+        out.extend_from_slice(&self.max_queue.clamp(8, 256).to_le_bytes());
+        let bytes = self.endpoint.as_bytes();
+        let len = u16::try_from(bytes.len().min(MAX_ENDPOINT_BYTES)).unwrap_or(u16::MAX);
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&bytes[..usize::from(len)]);
+    }
+
+    fn decode(blob: &[u8]) -> Option<(Self, usize)> {
+        if blob.len() < TELEMETRY_HEADER || &blob[..4] != TELEMETRY_MAGIC {
+            return None;
+        }
+        let flags = blob[4];
+        let sampling = blob[5];
+        let batch = blob[6];
+        let max_queue = u16::from_le_bytes([blob[8], blob[9]]);
+        let endpoint_len = u16::from_le_bytes([blob[10], blob[11]]) as usize;
+        if endpoint_len > MAX_ENDPOINT_BYTES || TELEMETRY_HEADER + endpoint_len > blob.len() {
+            return None;
+        }
+        let endpoint =
+            std::str::from_utf8(&blob[TELEMETRY_HEADER..TELEMETRY_HEADER + endpoint_len]).ok()?;
+        Some((
+            Self {
+                enabled: flags & 1 != 0,
+                include_device_model: flags & 2 != 0,
+                attest_signing_key: flags & 4 != 0,
+                sampling_percent: sampling.clamp(1, 100),
+                batch_size: batch.clamp(1, 32),
+                max_queue: max_queue.clamp(8, 256),
+                endpoint: endpoint.to_owned(),
+            },
+            TELEMETRY_HEADER + endpoint_len,
+        ))
+    }
 }
 
 impl PinConfig {
@@ -61,6 +143,7 @@ impl PinConfig {
             || self.check_developer_options
             || self.check_vpn
             || !self.accessibility_allowlist.is_empty()
+            || self.telemetry.enabled
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -90,6 +173,9 @@ impl PinConfig {
         let len = u16::try_from(bytes.len()).unwrap_or(u16::MAX);
         out.extend_from_slice(&len.to_le_bytes());
         out.extend_from_slice(&bytes[..usize::from(len)]);
+        if self.telemetry.enabled {
+            self.telemetry.encode_into(&mut out);
+        }
         if out.len() % 2 == 1 {
             out.push(0);
         }
@@ -144,6 +230,16 @@ impl PinConfig {
                 .filter(|item| !item.is_empty())
                 .map(ToOwned::to_owned)
                 .collect();
+        }
+        let rest = blob.get(end..).unwrap_or(&[]);
+        let rest = if rest.first() == Some(&0) && rest.len() == 1 {
+            &[]
+        } else {
+            rest
+        };
+        if rest.len() >= 4 && &rest[..4] == TELEMETRY_MAGIC {
+            let (telemetry, _) = TelemetryPin::decode(rest)?;
+            config.telemetry = telemetry;
         }
         Some(config)
     }
@@ -347,6 +443,38 @@ mod tests {
         assert_eq!(overlay_blob.len(), LEGACY_LEN);
         assert_eq!(overlay_blob[5] & 0b1000_0000, 0b1000_0000);
         assert_eq!(PinConfig::decode(&overlay_blob), Some(overlay_only));
+    }
+
+    #[test]
+    fn encoding_pins_opt_in_telemetry_and_keeps_legacy_pins() {
+        let mut pinned = config();
+        pinned.telemetry = TelemetryPin {
+            enabled: true,
+            include_device_model: true,
+            attest_signing_key: false,
+            sampling_percent: 50,
+            batch_size: 4,
+            max_queue: 32,
+            endpoint: "https://telemetry.example/v1/events".into(),
+        };
+        let blob = pinned.encode();
+        assert!(blob.len() > LEGACY_LEN);
+        assert_eq!(blob.len() % 2, 0);
+        assert_eq!(PinConfig::decode(&blob), Some(pinned.clone()));
+
+        let mut legacy = b"TKI1".to_vec();
+        legacy.extend_from_slice(&[2, 0b1011]);
+        legacy.extend_from_slice(&[0xab; 32]);
+        let decoded = PinConfig::decode(&legacy).unwrap();
+        assert!(!decoded.telemetry.enabled);
+        assert!(decoded.telemetry.endpoint.is_empty());
+
+        let mut screen = config();
+        screen.check_vpn = true;
+        let screen_blob = screen.encode();
+        let screen_decoded = PinConfig::decode(&screen_blob).unwrap();
+        assert!(screen_decoded.check_vpn);
+        assert!(!screen_decoded.telemetry.enabled);
     }
 
     #[test]

@@ -6,6 +6,7 @@ import io.nubit.takya.gradle.specs.ResourceObfuscationSpec
 import io.nubit.takya.gradle.specs.SigningSpec
 import io.nubit.takya.gradle.specs.StaticStringEncryptionSpec
 import io.nubit.takya.gradle.specs.StringEncryptionSpec
+import io.nubit.takya.gradle.specs.TelemetrySpec
 import org.gradle.api.Action
 import org.gradle.api.Named
 import org.gradle.api.model.ObjectFactory
@@ -27,6 +28,9 @@ abstract class TakyaVariantConfig @Inject constructor(
 
     @get:Nested
     val integrity: IntegritySpec = objects.newInstance(IntegritySpec::class.java)
+
+    @get:Nested
+    val telemetry: TelemetrySpec = objects.newInstance(TelemetrySpec::class.java)
 
     @get:Nested
     val signing: SigningSpec = objects.newInstance(SigningSpec::class.java)
@@ -54,6 +58,10 @@ abstract class TakyaVariantConfig @Inject constructor(
 
     fun integrity(action: Action<in IntegritySpec>) {
         action.execute(integrity)
+    }
+
+    fun telemetry(action: Action<in TelemetrySpec>) {
+        action.execute(telemetry)
     }
 
     fun signing(action: Action<in SigningSpec>) {

@@ -40,6 +40,13 @@ class TakyaConfigJsonTest {
                     checkDeveloperOptions = false,
                     checkVpn = false,
                     accessibilityAllowlist = emptyList(),
+                    telemetryEnabled = false,
+                    telemetryEndpoint = null,
+                    telemetrySampling = 100,
+                    telemetryBatchSize = 8,
+                    telemetryMaxQueue = 64,
+                    telemetryIncludeDeviceModel = false,
+                    telemetryAttestSigningKey = false,
                     vaultMode = "dex",
                     enumInitializers = false,
                     flattenEnabled = false,
@@ -90,6 +97,15 @@ class TakyaConfigJsonTest {
                 "checkVpn": false,
                 "accessibilityAllowlist": []
               },
+              "telemetry": {
+                "enabled": false,
+                "endpoint": null,
+                "sampling": 100,
+                "batchSize": 8,
+                "maxQueue": 64,
+                "includeDeviceModel": false,
+                "attestSigningKey": false
+              },
               "controlFlowFlattening": {
                 "enabled": false,
                 "methods": []
@@ -105,5 +121,61 @@ class TakyaConfigJsonTest {
             """.trimIndent()
         assertEquals(expected, json)
         assertTrue(json.contains("\"schema\": \"takya-config/v1\""))
+    }
+
+    @Test
+    fun rendersEnabledTelemetryEndpoint() {
+        val json =
+            TakyaConfigJson.render(
+                TakyaConfigModel(
+                    variant = "release",
+                    mapping = null,
+                    report = null,
+                    stringEncryptionEnabled = true,
+                    includePackages = emptyList(),
+                    excludePackages = emptyList(),
+                    minLength = 1,
+                    seed = null,
+                    resourceObfuscationEnabled = false,
+                    resourceWhitelist = emptyList(),
+                    resourceDryRun = false,
+                    integrityEnabled = true,
+                    expectedCertSha256 = null,
+                    integrityPolicy = "report_only",
+                    checkSignature = true,
+                    checkDex = true,
+                    checkDebug = true,
+                    enableJni = true,
+                    checkRoot = false,
+                    checkHooking = false,
+                    checkEmulator = false,
+                    checkOverlay = false,
+                    checkAccessibility = false,
+                    checkScreenCapture = false,
+                    checkAppClone = false,
+                    checkDeveloperOptions = false,
+                    checkVpn = false,
+                    accessibilityAllowlist = emptyList(),
+                    telemetryEnabled = true,
+                    telemetryEndpoint = "https://collector.example/v1/events",
+                    telemetrySampling = 25,
+                    telemetryBatchSize = 4,
+                    telemetryMaxQueue = 32,
+                    telemetryIncludeDeviceModel = false,
+                    telemetryAttestSigningKey = true,
+                    vaultMode = "dex",
+                    enumInitializers = false,
+                    flattenEnabled = false,
+                    flattenMethods = emptyList(),
+                    staticStringEncryptionEnabled = false,
+                    staticStringFields = emptyList(),
+                    stripSourceFile = false,
+                    stripDebugInfo = false,
+                ),
+            )
+        assertTrue(json.contains("\"enabled\": true"))
+        assertTrue(json.contains("https://collector.example/v1/events"))
+        assertTrue(json.contains("\"sampling\": 25"))
+        assertTrue(json.contains("\"attestSigningKey\": true"))
     }
 }
