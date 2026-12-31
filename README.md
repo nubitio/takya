@@ -78,7 +78,7 @@ takya/
 │   ├── sample-kotlin-compose/  # App Compose + AGP 8.7 + plugin Takya
 │   └── sample-jni/             # Sample de métodos native + integridad
 ├── docs/
-│   ├── adr/                    # ADR-001 a ADR-010
+│   ├── adr/                    # ADR-001 a ADR-011
 │   ├── validation-stage-1.md
 │   ├── validation-stage-2.md
 │   ├── validation-stage-3.md
@@ -210,6 +210,7 @@ cargo test -p takya-runtime-jni
 | [ADR-008](docs/adr/ADR-008-workspace-rust-testing-y-cicd.md) | Rust Workspace, pruebas automatizadas y CI/CD | Pirámide de tests: unitarios, property-based/fuzzing DEX, validación con `dexdump`/`d8` y tests E2E en Android. |
 | [ADR-009](docs/adr/ADR-009-cli-primero-plugin-opcional.md) | CLI primero, plugin Gradle opcional | El binario `takya` es el camino de integración de primera clase (paso de CI); el plugin queda como opción para el flujo de anotaciones. |
 | [ADR-010](docs/adr/ADR-010-key-attestation.md) | Android Key Attestation | Complementa la integridad local: raíz de confianza en TEE/StrongBox y verificación en backend. |
+| [ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md) | Cifrado de strings ligado a la firma (propuesto) | La clave del vault se envuelve con la huella del certificado; la re-firma rompe el descifrado sin un booleano que parchear. |
 
 ## 6. Roadmap incremental del MVP
 
