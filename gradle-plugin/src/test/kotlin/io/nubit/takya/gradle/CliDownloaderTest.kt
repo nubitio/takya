@@ -102,6 +102,33 @@ class CliDownloaderTest {
     }
 
     @Test
+    fun publishedCliChecksumsCover101ForEveryClassifier() {
+        val checksums = Properties()
+        BinaryResolver::class.java.classLoader
+            .getResourceAsStream("takya-cli-checksums.properties")
+            .use { stream -> checksums.load(requireNotNull(stream)) }
+        val classifiers =
+            listOf(
+                "linux-x86_64",
+                "linux-aarch64",
+                "macos-aarch64",
+                "macos-x86_64",
+                "windows-x86_64",
+                "windows-aarch64",
+            )
+        for (classifier in classifiers) {
+            val binary = checksums.getProperty("1.0.1.$classifier")
+            val archive = checksums.getProperty("1.0.1.$classifier.archive")
+            assertTrue(binary != null && binary.matches(Regex("[0-9a-f]{64}")), classifier)
+            assertTrue(archive != null && archive.matches(Regex("[0-9a-f]{64}")), classifier)
+        }
+        assertEquals(
+            "29593f32aefc395f1b26bfa651c8f2ec7811f782421110f05aa959b92cd04947",
+            checksums.getProperty("1.0.1.linux-x86_64.archive"),
+        )
+    }
+
+    @Test
     fun runtimeArtifactNamesMatchReleaseWorkflow() {
         assertEquals("io.nubit.takya:takya-runtime-android:0.1.0", RuntimeArtifacts.mavenCoordinate("v0.1.0"))
         assertEquals("takya-runtime-android-v0.1.0-alpha.1.aar", RuntimeArtifacts.releaseAarName("0.1.0-alpha.1"))

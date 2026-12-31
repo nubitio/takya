@@ -53,11 +53,11 @@ plugins {
 }
 
 dependencies {
-    implementation("io.nubit.takya:takya-runtime-android:1.0.0")
+    implementation("io.nubit.takya:takya-runtime-android:1.0.1")
 }
 ```
 
-Hasta que el AAR esté en Maven Central, el artefacto de GitHub Releases se llama `takya-runtime-android-<tag>.aar` (por ejemplo `takya-runtime-android-v1.0.0.aar`). El módulo nativo se publica junto al AAR como `libtakya_runtime_jni-<tag>-<abi>.so`. Coordenadas Maven: `io.nubit.takya:takya-runtime-android:<version sin v>`.
+Hasta que el AAR esté en Maven Central, el artefacto de GitHub Releases se llama `takya-runtime-android-<tag>.aar` (por ejemplo `takya-runtime-android-v1.0.1.aar`). El módulo nativo se publica junto al AAR como `libtakya_runtime_jni-<tag>-<abi>.so`. Coordenadas Maven: `io.nubit.takya:takya-runtime-android:<version sin v>`.
 
 Si `takya.localBinaryPath` no está definido, el plugin descarga el CLI de GitHub Releases (`linux`/`macos`/`windows`, `x86_64`/`aarch64`), verifica el SHA-256 del archivo **antes** de extraerlo y lo cachea en `$GRADLE_USER_HOME/takya/cli/<versión>/<classifier>/`. La URL base se puede cambiar con `takya.cliDownloadBaseUrl`. Sin checksum registrado en `takya-cli-checksums.properties` la descarga se rechaza.
 

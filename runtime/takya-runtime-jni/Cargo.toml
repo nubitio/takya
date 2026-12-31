@@ -7,6 +7,8 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
+readme = "README.md"
+publish = false
 
 [lib]
 name = "takya_runtime_jni"

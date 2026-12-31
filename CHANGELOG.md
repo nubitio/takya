@@ -16,6 +16,43 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   re-firmada no descifra sus strings y no hay un chequeo booleano que parchear.
   Apagado por defecto; hoy no se combina con `vaultMode = "native"`.
 
+## [1.0.2] - 2026-12-31
+
+Preparación de distribución y presentación. El motor, el CLI y el AAR no
+cambian de comportamiento respecto a 1.0.1.
+
+### Añadido
+
+- README reescrito: capacidades actuales, instalación, inicio rápido del CLI y
+  del plugin, posicionamiento frente a R8 y a suites comerciales, y límites
+  del modelo de amenazas. Badges de CI, release, licencia y MSRV.
+- [docs/masvs-mapping.md](docs/masvs-mapping.md): relación honesta de Takya con
+  MASVS v2 RESILIENCE y pruebas MASTG (cubre / parcial / no cubre).
+- Metadatos de crates.io (`description`, `repository`, `keywords`,
+  `categories`, `readme`, `license`). `takya-runtime-jni` queda
+  `publish = false`.
+- Configuración de Maven Central para el AAR (POM ya existente, firma GPG
+  cuando hay clave, jars de sources y javadoc, bundle para Central Portal) y
+  del Gradle Plugin Portal (`com.gradle.plugin-publish`, `website`, `vcsUrl`,
+  tags). Secretos y pasos manuales en [RELEASING.md](RELEASING.md).
+- Workflow `publish.yml` solo por `workflow_dispatch`, apagado salvo
+  confirmación explícita. CI ejecuta el dry-run de empaquetado de crates y
+  `publishToMavenLocal` del plugin.
+
+### Cambiado
+
+- El plugin registra los checksums del CLI **1.0.1** (archivos de
+  `SHA256SUMS.txt` de la release v1.0.1 y SHA-256 de cada binario extraído) y
+  pasa `cliVersion` / `runtimeVersion` por defecto a **1.0.1**.
+
+### Notas
+
+- Esta versión **no** publica en crates.io, Maven Central ni el Gradle Plugin
+  Portal. Hace falta que el dueño registre namespaces, cree las cuentas y
+  cargue los secretos.
+- El plugin 1.0.2, cuando se publique, descargará el CLI 1.0.1. Los checksums
+  de 1.0.2 se registrarán después, como en 1.0.0 → 1.0.1.
+
 ## [1.0.1] - 2026-12-31
 
 ### Corregido
@@ -124,4 +161,6 @@ Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
 - `stringEncryption.enabled` es `true` por defecto: un config que lo omita sigue
   cifrando strings.
 
+[1.0.2]: https://github.com/nubitio/takya/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/nubitio/takya/releases/tag/v1.0.1
 [1.0.0]: https://github.com/nubitio/takya/releases/tag/v1.0.0
