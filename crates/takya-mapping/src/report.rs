@@ -86,6 +86,18 @@ pub struct IntegrityStats {
     pub check_hooking: bool,
     #[serde(default)]
     pub check_emulator: bool,
+    #[serde(default)]
+    pub check_overlay: bool,
+    #[serde(default)]
+    pub check_accessibility: bool,
+    #[serde(default)]
+    pub check_screen_capture: bool,
+    #[serde(default)]
+    pub check_app_clone: bool,
+    #[serde(default)]
+    pub check_developer_options: bool,
+    #[serde(default)]
+    pub check_vpn: bool,
     pub manifest_path: String,
     pub warnings: Vec<String>,
 }

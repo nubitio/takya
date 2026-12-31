@@ -61,6 +61,28 @@ pub struct IntegrityChecks {
     /// Opt-in Android emulator heuristics.
     #[serde(default)]
     pub check_emulator: bool,
+    /// Opt-in overlay / tapjacking heuristics and last obscured-touch signal.
+    #[serde(default)]
+    pub check_overlay: bool,
+    /// Opt-in untrusted accessibility-service heuristics.
+    #[serde(default)]
+    pub check_accessibility: bool,
+    /// Opt-in screen-capture / secondary-display heuristics.
+    #[serde(default)]
+    pub check_screen_capture: bool,
+    /// Opt-in app-clone / virtual-space heuristics.
+    #[serde(default)]
+    pub check_app_clone: bool,
+    /// Opt-in developer-options / ADB heuristics (low severity).
+    #[serde(default)]
+    pub check_developer_options: bool,
+    /// Opt-in active-VPN heuristic (low severity).
+    #[serde(default)]
+    pub check_vpn: bool,
+    /// Extra accessibility packages treated as legitimate. Default empty;
+    /// the runtime still allows TalkBack, Switch Access and other built-ins.
+    #[serde(default)]
+    pub accessibility_allowlist: Vec<String>,
 }
 
 fn default_true() -> bool {
@@ -77,6 +99,13 @@ impl Default for IntegrityChecks {
             check_root: false,
             check_hooking: false,
             check_emulator: false,
+            check_overlay: false,
+            check_accessibility: false,
+            check_screen_capture: false,
+            check_app_clone: false,
+            check_developer_options: false,
+            check_vpn: false,
+            accessibility_allowlist: Vec::new(),
         }
     }
 }
@@ -111,11 +140,35 @@ mod tests {
         assert!(checks.check_signature && checks.check_dex && checks.enable_jni);
         assert!(!checks.check_debug);
         assert!(!checks.check_root && !checks.check_hooking && !checks.check_emulator);
+        assert!(
+            !checks.check_overlay
+                && !checks.check_accessibility
+                && !checks.check_screen_capture
+                && !checks.check_app_clone
+                && !checks.check_developer_options
+                && !checks.check_vpn
+        );
+        assert!(checks.accessibility_allowlist.is_empty());
 
         let enabled: IntegrityChecks = serde_json::from_str(
             r#"{"checkSignature":true,"checkDex":true,"checkDebug":true,"enableJni":true,"checkRoot":true,"checkHooking":true,"checkEmulator":true}"#,
         )
         .unwrap();
         assert!(enabled.check_root && enabled.check_hooking && enabled.check_emulator);
+        assert!(!enabled.check_overlay && !enabled.check_vpn);
+
+        let screen: IntegrityChecks = serde_json::from_str(
+            r#"{"checkOverlay":true,"checkAccessibility":true,"checkScreenCapture":true,"checkAppClone":true,"checkDeveloperOptions":true,"checkVpn":true,"accessibilityAllowlist":["com.example.reader"]}"#,
+        )
+        .unwrap();
+        assert!(
+            screen.check_overlay
+                && screen.check_accessibility
+                && screen.check_screen_capture
+                && screen.check_app_clone
+                && screen.check_developer_options
+                && screen.check_vpn
+        );
+        assert_eq!(screen.accessibility_allowlist, vec!["com.example.reader"]);
     }
 }

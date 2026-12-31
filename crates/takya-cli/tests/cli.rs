@@ -797,6 +797,64 @@ fn protect_pins_opt_in_environment_checks() {
 }
 
 #[test]
+fn protect_pins_opt_in_on_screen_checks() {
+    let dex = app_dex();
+    let input = temp_path("integrity-screen-in.apk");
+    let output = temp_path("integrity-screen-out.apk");
+    write_zip(
+        &input,
+        &[
+            ("classes.dex", &dex, CompressionMethod::Deflated),
+            (
+                "AndroidManifest.xml",
+                b"apk-manifest",
+                CompressionMethod::Stored,
+            ),
+        ],
+    );
+    let protect = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--integrity",
+        "--expected-cert-sha256",
+        "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91",
+        "--check-overlay",
+        "true",
+        "--check-accessibility",
+        "true",
+        "--check-screen-capture",
+        "true",
+        "--check-app-clone",
+        "true",
+        "--check-developer-options",
+        "true",
+        "--check-vpn",
+        "true",
+        "--accessibility-allowlist",
+        "com.example.reader",
+    ]);
+    assert!(protect.status.success(), "{protect:?}");
+    let pin = pinned_config(&output);
+    assert!(
+        pin.check_overlay
+            && pin.check_accessibility
+            && pin.check_screen_capture
+            && pin.check_app_clone
+            && pin.check_developer_options
+            && pin.check_vpn
+    );
+    assert_eq!(pin.accessibility_allowlist, vec!["com.example.reader"]);
+    let manifest = String::from_utf8(zip_entry(&output, "assets/takya-integrity.json")).unwrap();
+    assert!(manifest.contains("\"checkOverlay\":true"));
+    assert!(manifest.contains("\"checkVpn\":true"));
+    let verify = run(&["verify-integrity", output.to_str().unwrap()]);
+    assert!(verify.status.success(), "{verify:?}");
+}
+
+#[test]
 fn cli_verify_attestation_accepts_valid_chain_and_rejects_bad_challenge() {
     let generated = takya_attestation::fixtures::generate_chain(
         &takya_attestation::fixtures::FixtureSpec::default(),

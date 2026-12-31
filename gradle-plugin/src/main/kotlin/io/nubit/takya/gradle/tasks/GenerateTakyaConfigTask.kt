@@ -74,6 +74,27 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     abstract val checkEmulator: Property<Boolean>
 
     @get:Input
+    abstract val checkOverlay: Property<Boolean>
+
+    @get:Input
+    abstract val checkAccessibility: Property<Boolean>
+
+    @get:Input
+    abstract val checkScreenCapture: Property<Boolean>
+
+    @get:Input
+    abstract val checkAppClone: Property<Boolean>
+
+    @get:Input
+    abstract val checkDeveloperOptions: Property<Boolean>
+
+    @get:Input
+    abstract val checkVpn: Property<Boolean>
+
+    @get:Input
+    abstract val accessibilityAllowlist: ListProperty<String>
+
+    @get:Input
     abstract val vaultMode: Property<String>
 
     @get:Input
@@ -125,6 +146,13 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 checkRoot = checkRoot.get(),
                 checkHooking = checkHooking.get(),
                 checkEmulator = checkEmulator.get(),
+                checkOverlay = checkOverlay.get(),
+                checkAccessibility = checkAccessibility.get(),
+                checkScreenCapture = checkScreenCapture.get(),
+                checkAppClone = checkAppClone.get(),
+                checkDeveloperOptions = checkDeveloperOptions.get(),
+                checkVpn = checkVpn.get(),
+                accessibilityAllowlist = accessibilityAllowlist.get(),
                 vaultMode = vaultMode.get(),
                 enumInitializers = enumInitializers.get(),
                 flattenEnabled = flattenEnabled.get(),

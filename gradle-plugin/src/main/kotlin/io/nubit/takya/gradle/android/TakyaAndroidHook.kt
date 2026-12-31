@@ -98,6 +98,15 @@ object TakyaAndroidHook {
                 task.checkRoot.set(integrity?.checkRoot ?: project.provider { false })
                 task.checkHooking.set(integrity?.checkHooking ?: project.provider { false })
                 task.checkEmulator.set(integrity?.checkEmulator ?: project.provider { false })
+                task.checkOverlay.set(integrity?.checkOverlay ?: project.provider { false })
+                task.checkAccessibility.set(integrity?.checkAccessibility ?: project.provider { false })
+                task.checkScreenCapture.set(integrity?.checkScreenCapture ?: project.provider { false })
+                task.checkAppClone.set(integrity?.checkAppClone ?: project.provider { false })
+                task.checkDeveloperOptions.set(integrity?.checkDeveloperOptions ?: project.provider { false })
+                task.checkVpn.set(integrity?.checkVpn ?: project.provider { false })
+                task.accessibilityAllowlist.set(
+                    integrity?.accessibilityAllowlist ?: project.provider { emptyList() },
+                )
                 task.configFile.set(
                     project.layout.buildDirectory.file("takya/${variant.name}/takya-config.json"),
                 )

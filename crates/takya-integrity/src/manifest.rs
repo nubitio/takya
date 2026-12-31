@@ -87,6 +87,12 @@ mod tests {
         assert!(json.contains("\"checkRoot\":false"));
         assert!(json.contains("\"checkHooking\":false"));
         assert!(json.contains("\"checkEmulator\":false"));
+        assert!(json.contains("\"checkOverlay\":false"));
+        assert!(json.contains("\"checkAccessibility\":false"));
+        assert!(json.contains("\"checkScreenCapture\":false"));
+        assert!(json.contains("\"checkAppClone\":false"));
+        assert!(json.contains("\"checkDeveloperOptions\":false"));
+        assert!(json.contains("\"checkVpn\":false"));
     }
 
     #[test]
@@ -98,6 +104,13 @@ mod tests {
             !parsed.checks.check_root
                 && !parsed.checks.check_hooking
                 && !parsed.checks.check_emulator
+                && !parsed.checks.check_overlay
+                && !parsed.checks.check_accessibility
+                && !parsed.checks.check_screen_capture
+                && !parsed.checks.check_app_clone
+                && !parsed.checks.check_developer_options
+                && !parsed.checks.check_vpn
         );
+        assert!(parsed.checks.accessibility_allowlist.is_empty());
     }
 }

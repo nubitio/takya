@@ -1,12 +1,21 @@
 package io.nubit.takya.runtime;
 
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.hardware.display.DisplayManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Debug;
+import android.os.Process;
+import android.provider.Settings;
+import android.view.Display;
+import android.view.accessibility.AccessibilityManager;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -29,6 +38,9 @@ import java.util.zip.ZipFile;
  * and, when the native library is packaged, {@code TracerPid} / {@code /proc/self/maps}.
  * Optional {@code checkRoot}, {@code checkHooking} and {@code checkEmulator} flags
  * (pinned in the DEX, default off) add environment heuristics with Java fallbacks.
+ * Optional on-screen checks ({@code checkOverlay}, {@code checkAccessibility},
+ * {@code checkScreenCapture}, {@code checkAppClone}, {@code checkDeveloperOptions},
+ * {@code checkVpn}) are also default-off and never require {@code QUERY_ALL_PACKAGES}.
  *
  * <p>These controls raise the cost of casual repackaging. They do not replace
  * Play Integrity API or server-side authorization.
@@ -77,9 +89,21 @@ public final class TakyaIntegrity {
         boolean rootDetected = false;
         boolean hookingDetected = false;
         boolean emulatorDetected = false;
+        boolean overlayDetected = false;
+        boolean accessibilityDetected = false;
+        boolean screenCaptureDetected = false;
+        boolean appCloneDetected = false;
+        boolean developerOptionsDetected = false;
+        boolean vpnDetected = false;
         int rootSignals = 0;
         int hookingSignals = 0;
         int emulatorSignals = 0;
+        int overlaySignals = 0;
+        int accessibilitySignals = 0;
+        int screenCaptureSignals = 0;
+        int appCloneSignals = 0;
+        int developerOptionsSignals = 0;
+        int vpnSignals = 0;
 
         if (config == null) {
             findings.add("integrity settings are not pinned in the DEX (takya protect --integrity)");
@@ -147,13 +171,55 @@ public final class TakyaIntegrity {
             emulatorDetected = emu.bits != 0;
             TakyaIntegritySignals.appendEmulatorFindings(emu.bits, emu.detail, findings);
         }
+        if (config.checkOverlay) {
+            Signal overlay = collectOverlay();
+            overlaySignals = overlay.bits;
+            overlayDetected = overlay.bits != 0;
+            TakyaScreenSignals.appendOverlayFindings(overlay.bits, overlay.detail, findings);
+        }
+        if (config.checkAccessibility) {
+            Signal a11y = collectAccessibility(context, config.accessibilityAllowlist);
+            accessibilitySignals = a11y.bits;
+            accessibilityDetected = a11y.bits != 0;
+            TakyaScreenSignals.appendAccessibilityFindings(a11y.bits, a11y.detail, findings);
+        }
+        if (config.checkScreenCapture) {
+            Signal capture = collectScreenCapture(context);
+            screenCaptureSignals = capture.bits;
+            screenCaptureDetected = capture.bits != 0;
+            TakyaScreenSignals.appendScreenCaptureFindings(capture.bits, capture.detail, findings);
+        }
+        if (config.checkAppClone) {
+            Signal clone = collectAppClone(context);
+            appCloneSignals = clone.bits;
+            appCloneDetected = clone.bits != 0;
+            TakyaScreenSignals.appendCloneFindings(clone.bits, clone.detail, findings);
+        }
+        if (config.checkDeveloperOptions) {
+            Signal dev = collectDeveloperOptions(context);
+            developerOptionsSignals = dev.bits;
+            developerOptionsDetected = dev.bits != 0;
+            TakyaScreenSignals.appendDeveloperFindings(dev.bits, dev.detail, findings);
+        }
+        if (config.checkVpn) {
+            Signal vpn = collectVpn(context);
+            vpnSignals = vpn.bits;
+            vpnDetected = vpn.bits != 0;
+            TakyaScreenSignals.appendVpnFindings(vpn.bits, vpn.detail, findings);
+        }
 
         boolean debugClean = !config.checkDebug || (!debuggable && !debuggerAttached
                 && !nativeTracerDetected && !suspiciousMapsDetected && !libraryTamperDetected);
         boolean environmentClean = (!config.checkRoot || !rootDetected)
                 && (!config.checkHooking || !hookingDetected)
                 && (!config.checkEmulator || !emulatorDetected);
-        boolean valid = signatureMatches && dexMatches && debugClean && environmentClean;
+        boolean screenClean = (!config.checkOverlay || !overlayDetected)
+                && (!config.checkAccessibility || !accessibilityDetected)
+                && (!config.checkScreenCapture || !screenCaptureDetected)
+                && (!config.checkAppClone || !appCloneDetected)
+                && (!config.checkDeveloperOptions || !developerOptionsDetected)
+                && (!config.checkVpn || !vpnDetected);
+        boolean valid = signatureMatches && dexMatches && debugClean && environmentClean && screenClean;
         return new TakyaIntegrityResult(
                 valid,
                 signatureMatches,
@@ -166,9 +232,21 @@ public final class TakyaIntegrity {
                 rootDetected,
                 hookingDetected,
                 emulatorDetected,
+                overlayDetected,
+                accessibilityDetected,
+                screenCaptureDetected,
+                appCloneDetected,
+                developerOptionsDetected,
+                vpnDetected,
                 rootSignals,
                 hookingSignals,
                 emulatorSignals,
+                overlaySignals,
+                accessibilitySignals,
+                screenCaptureSignals,
+                appCloneSignals,
+                developerOptionsSignals,
+                vpnSignals,
                 findings);
     }
 
@@ -328,6 +406,290 @@ public final class TakyaIntegrity {
             }
         } catch (Throwable ignored) {
             // Ignore class-loader inspection failures.
+        }
+        return bits;
+    }
+
+    private static Signal collectOverlay() {
+        int bits = 0;
+        StringBuilder detail = new StringBuilder();
+        try {
+            bits |= TakyaScreenSignals.overlayBitsFromFlags(TakyaScreenGuard.lastTouchFlags());
+            if (bits != 0) {
+                appendDetail(detail, "touch:obscured");
+            }
+        } catch (Throwable ignored) {
+            // Heuristics must never crash report_only hosts.
+        }
+        return new Signal(bits, detail.toString());
+    }
+
+    private static Signal collectAccessibility(Context context, String[] extraAllowlist) {
+        int bits = 0;
+        StringBuilder detail = new StringBuilder();
+        try {
+            bits |= accessibilityBits(context, extraAllowlist, detail);
+        } catch (Throwable ignored) {
+            // Heuristics must never crash report_only hosts.
+        }
+        return new Signal(bits, detail.toString());
+    }
+
+    private static Signal collectScreenCapture(Context context) {
+        int bits = 0;
+        StringBuilder detail = new StringBuilder();
+        try {
+            if (TakyaScreenGuard.screenCaptured()) {
+                bits |= TakyaScreenSignals.CAPTURE_CALLBACK;
+                appendDetail(detail, "callback:screen_captured");
+            }
+            bits |= displayCaptureBits(context, detail);
+        } catch (Throwable ignored) {
+            // Heuristics must never crash report_only hosts.
+        }
+        return new Signal(bits, detail.toString());
+    }
+
+    private static Signal collectAppClone(Context context) {
+        int bits = 0;
+        StringBuilder detail = new StringBuilder();
+        try {
+            bits |= cloneBits(context, detail);
+        } catch (Throwable ignored) {
+            // Heuristics must never crash report_only hosts.
+        }
+        return new Signal(bits, detail.toString());
+    }
+
+    private static Signal collectDeveloperOptions(Context context) {
+        int bits = 0;
+        StringBuilder detail = new StringBuilder();
+        try {
+            bits |= developerBits(context, detail);
+        } catch (Throwable ignored) {
+            // Heuristics must never crash report_only hosts.
+        }
+        return new Signal(bits, detail.toString());
+    }
+
+    private static Signal collectVpn(Context context) {
+        int bits = 0;
+        StringBuilder detail = new StringBuilder();
+        try {
+            bits |= vpnBits(context, detail);
+        } catch (Throwable ignored) {
+            // Heuristics must never crash report_only hosts.
+        }
+        return new Signal(bits, detail.toString());
+    }
+
+    private static int accessibilityBits(Context context, String[] extraAllowlist, StringBuilder detail) {
+        int bits = 0;
+        PackageManager pm = context.getPackageManager();
+        try {
+            AccessibilityManager manager =
+                    (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
+            if (manager != null) {
+                List<AccessibilityServiceInfo> enabled =
+                        manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+                if (enabled != null) {
+                    for (int i = 0; i < enabled.size(); i++) {
+                        bits |= flagAccessibilityService(pm, enabled.get(i), extraAllowlist, detail);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // Fall through to Settings.Secure.
+        }
+        try {
+            String setting =
+                    Settings.Secure.getString(
+                            context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            String[] packages = TakyaScreenSignals.packagesFromEnabledServices(setting);
+            for (int i = 0; i < packages.length; i++) {
+                bits |= flagAccessibilityPackage(pm, packages[i], extraAllowlist, false, detail);
+            }
+        } catch (Throwable ignored) {
+            // Settings may be unavailable.
+        }
+        return bits;
+    }
+
+    private static int flagAccessibilityService(
+            PackageManager pm,
+            AccessibilityServiceInfo info,
+            String[] extraAllowlist,
+            StringBuilder detail) {
+        if (info == null || info.getResolveInfo() == null || info.getResolveInfo().serviceInfo == null) {
+            return 0;
+        }
+        String pkg = info.getResolveInfo().serviceInfo.packageName;
+        boolean tool = false;
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                tool = info.isAccessibilityTool();
+            } catch (Throwable ignored) {
+                tool = false;
+            }
+        }
+        return flagAccessibilityPackage(pm, pkg, extraAllowlist, tool, detail);
+    }
+
+    private static int flagAccessibilityPackage(
+            PackageManager pm,
+            String pkg,
+            String[] extraAllowlist,
+            boolean accessibilityTool,
+            StringBuilder detail) {
+        if (pkg == null || pkg.isEmpty()) {
+            return 0;
+        }
+        if (TakyaScreenSignals.packageAllowlisted(pkg, extraAllowlist)) {
+            return 0;
+        }
+        try {
+            ApplicationInfo app = pm.getApplicationInfo(pkg, 0);
+            if (app != null && (app.flags & ApplicationInfo.FLAG_SYSTEM) != 0) {
+                return 0;
+            }
+        } catch (Throwable ignored) {
+            // Package visibility can hide the app; still flag the enabled service id.
+        }
+        int bits = TakyaScreenSignals.A11Y_UNTRUSTED;
+        appendDetail(detail, "a11y:" + pkg);
+        if (Build.VERSION.SDK_INT >= 31 && !accessibilityTool) {
+            bits |= TakyaScreenSignals.A11Y_NOT_TOOL;
+            appendDetail(detail, "not_tool:" + pkg);
+        }
+        return bits;
+    }
+
+    private static int displayCaptureBits(Context context, StringBuilder detail) {
+        int bits = 0;
+        try {
+            DisplayManager displays = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
+            if (displays == null) {
+                return 0;
+            }
+            Display[] all = displays.getDisplays();
+            if (all == null) {
+                return 0;
+            }
+            for (int i = 0; i < all.length; i++) {
+                Display display = all[i];
+                if (display == null) {
+                    continue;
+                }
+                if (TakyaScreenSignals.displayLooksCaptured(
+                        display.getDisplayId(),
+                        Display.DEFAULT_DISPLAY,
+                        display.getFlags(),
+                        display.getName())) {
+                    bits |= TakyaScreenSignals.CAPTURE_DISPLAY;
+                    appendDetail(detail, "display:" + display.getDisplayId());
+                }
+            }
+        } catch (Throwable ignored) {
+            return bits;
+        }
+        return bits;
+    }
+
+    private static int cloneBits(Context context, StringBuilder detail) {
+        int bits = 0;
+        ApplicationInfo info = context.getApplicationInfo();
+        String dataDir = info != null ? info.dataDir : null;
+        String pkg = context.getPackageName();
+        int uid = Process.myUid();
+        if (TakyaScreenSignals.dataDirLooksCloned(dataDir, pkg, uid)) {
+            bits |= TakyaScreenSignals.CLONE_DATADIR;
+            appendDetail(detail, "datadir:" + dataDir);
+        }
+        Integer pathUser = TakyaScreenSignals.userIdFromDataDir(dataDir);
+        if (pathUser != null && pathUser.intValue() != TakyaScreenSignals.userIdFromUid(uid)) {
+            bits |= TakyaScreenSignals.CLONE_UID;
+            appendDetail(detail, "uid_user_mismatch");
+        }
+        String maps = readFile("/proc/self/maps");
+        String marker = TakyaScreenSignals.firstCloneMapMarker(maps);
+        if (marker != null) {
+            bits |= TakyaScreenSignals.CLONE_MAPS;
+            appendDetail(detail, "maps:" + marker);
+        }
+        PackageManager pm = context.getPackageManager();
+        for (int i = 0; i < TakyaScreenSignals.KNOWN_CLONER_PACKAGES.length; i++) {
+            String cloner = TakyaScreenSignals.KNOWN_CLONER_PACKAGES[i];
+            try {
+                pm.getPackageInfo(cloner, 0);
+                bits |= TakyaScreenSignals.CLONE_PACKAGE;
+                appendDetail(detail, "pkg:" + cloner);
+            } catch (Throwable ignored) {
+                // Not installed or not visible without <queries>; QUERY_ALL_PACKAGES is not used.
+            }
+        }
+        return bits;
+    }
+
+    private static int developerBits(Context context, StringBuilder detail) {
+        int bits = 0;
+        try {
+            if (Settings.Global.getInt(context.getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0)
+                    != 0) {
+                bits |= TakyaScreenSignals.DEV_OPTIONS;
+                appendDetail(detail, "development_settings");
+            }
+        } catch (Throwable ignored) {
+            // ignore
+        }
+        try {
+            if (Settings.Global.getInt(context.getContentResolver(), Settings.Global.ADB_ENABLED, 0) != 0) {
+                bits |= TakyaScreenSignals.DEV_ADB;
+                appendDetail(detail, "adb_enabled");
+            }
+        } catch (Throwable ignored) {
+            // ignore
+        }
+        return bits;
+    }
+
+    private static int vpnBits(Context context, StringBuilder detail) {
+        int bits = 0;
+        try {
+            ConnectivityManager cm =
+                    (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null && Build.VERSION.SDK_INT >= 23) {
+                Network[] networks = cm.getAllNetworks();
+                if (networks != null) {
+                    for (int i = 0; i < networks.length; i++) {
+                        NetworkCapabilities caps = cm.getNetworkCapabilities(networks[i]);
+                        if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                            bits |= TakyaScreenSignals.VPN_TRANSPORT;
+                            appendDetail(detail, "transport_vpn");
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // ignore
+        }
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> ifaces =
+                    java.net.NetworkInterface.getNetworkInterfaces();
+            if (ifaces != null) {
+                while (ifaces.hasMoreElements()) {
+                    java.net.NetworkInterface iface = ifaces.nextElement();
+                    if (iface != null
+                            && iface.isUp()
+                            && TakyaScreenSignals.vpnInterfaceName(iface.getName())) {
+                        bits |= TakyaScreenSignals.VPN_IFACE;
+                        appendDetail(detail, "iface:" + iface.getName());
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // ignore
         }
         return bits;
     }

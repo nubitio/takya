@@ -1,6 +1,7 @@
 package io.nubit.takya.gradle.specs
 
 import org.gradle.api.model.ObjectFactory
+import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Optional
@@ -37,4 +38,26 @@ abstract class IntegritySpec @Inject constructor(objects: ObjectFactory) {
 
     @get:Input
     val checkEmulator: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    @get:Input
+    val checkOverlay: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    @get:Input
+    val checkAccessibility: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    @get:Input
+    val checkScreenCapture: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    @get:Input
+    val checkAppClone: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    @get:Input
+    val checkDeveloperOptions: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    @get:Input
+    val checkVpn: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    @get:Input
+    val accessibilityAllowlist: ListProperty<String> =
+        objects.listProperty(String::class.java).convention(emptyList())
 }

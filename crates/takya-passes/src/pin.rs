@@ -3,7 +3,10 @@
 //! The runtime reads the policy, the checks and the expected certificate from here and never from
 //! the JSON asset, which anyone repackaging the app can rewrite without touching any code.
 //!
-//! Blob (38 bytes): `TKI1 | policy:u8 | flags:u8 | cert_sha256:[u8; 32]`.
+//! Legacy blob (38 bytes): `TKI1 | policy:u8 | flags:u8 | cert_sha256:[u8; 32]`.
+//! Overlay uses the next free bit of that flags byte (bit 7). Remaining on-screen checks live in
+//! an optional extension: `flags2:u8 | reserved:u8 | allowlist_len:u16le | allowlist_utf8`, padded
+//! to an even length. A 38-byte pin from 1.0.x still decodes; the new checks stay off.
 //!
 //! The pin class keeps its canonical name after R8 and after the per-build synthetic rename of
 //! the string decoder/vault, so `takya protect --integrity` can still find and patch it.
@@ -15,7 +18,9 @@ use crate::error::{PassError, Result};
 pub const PIN_CLASS: &str = "Lio/nubit/takya/runtime/TakyaIntegrityPin;";
 
 const MAGIC: &[u8; 4] = b"TKI1";
-const LEN: usize = 38;
+const LEGACY_LEN: usize = 38;
+const EXT_HEADER: usize = 42;
+const MAX_ALLOWLIST_BYTES: usize = 1024;
 /// `const/16`, `new-array`, `fill-array-data`, `sput-object`, `return-void`; the payload follows.
 const PAYLOAD_AT: usize = 10;
 
@@ -36,10 +41,28 @@ pub struct PinConfig {
     pub check_root: bool,
     pub check_hooking: bool,
     pub check_emulator: bool,
+    /// Bit 7 of the original flags byte. Default off.
+    pub check_overlay: bool,
+    pub check_accessibility: bool,
+    pub check_screen_capture: bool,
+    pub check_app_clone: bool,
+    pub check_developer_options: bool,
+    pub check_vpn: bool,
+    /// Extra accessibility packages pinned with the flags. Empty by default.
+    pub accessibility_allowlist: Vec<String>,
     pub cert_sha256: Option<[u8; 32]>,
 }
 
 impl PinConfig {
+    fn needs_extension(&self) -> bool {
+        self.check_accessibility
+            || self.check_screen_capture
+            || self.check_app_clone
+            || self.check_developer_options
+            || self.check_vpn
+            || !self.accessibility_allowlist.is_empty()
+    }
+
     pub fn encode(&self) -> Vec<u8> {
         let flags = u8::from(self.check_signature)
             | u8::from(self.check_dex) << 1
@@ -47,20 +70,39 @@ impl PinConfig {
             | u8::from(self.enable_jni) << 3
             | u8::from(self.check_root) << 4
             | u8::from(self.check_hooking) << 5
-            | u8::from(self.check_emulator) << 6;
+            | u8::from(self.check_emulator) << 6
+            | u8::from(self.check_overlay) << 7;
         let mut out = MAGIC.to_vec();
         out.extend_from_slice(&[self.policy, flags]);
         out.extend_from_slice(&self.cert_sha256.unwrap_or_default());
+        if !self.needs_extension() {
+            return out;
+        }
+        let flags2 = u8::from(self.check_accessibility)
+            | u8::from(self.check_screen_capture) << 1
+            | u8::from(self.check_app_clone) << 2
+            | u8::from(self.check_developer_options) << 3
+            | u8::from(self.check_vpn) << 4;
+        out.push(flags2);
+        out.push(0);
+        let allow = self.accessibility_allowlist.join(",");
+        let bytes = allow.as_bytes();
+        let len = u16::try_from(bytes.len()).unwrap_or(u16::MAX);
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&bytes[..usize::from(len)]);
+        if out.len() % 2 == 1 {
+            out.push(0);
+        }
         out
     }
 
     pub fn decode(blob: &[u8]) -> Option<Self> {
-        if blob.len() != LEN || &blob[..4] != MAGIC || blob[4] > 2 {
+        if blob.len() < LEGACY_LEN || &blob[..4] != MAGIC || blob[4] > 2 {
             return None;
         }
         let flags = blob[5];
-        let cert: [u8; 32] = blob[6..].try_into().ok()?;
-        Some(Self {
+        let cert: [u8; 32] = blob[6..LEGACY_LEN].try_into().ok()?;
+        let mut config = Self {
             policy: blob[4],
             check_signature: flags & 1 != 0,
             check_dex: flags & 2 != 0,
@@ -69,8 +111,41 @@ impl PinConfig {
             check_root: flags & 16 != 0,
             check_hooking: flags & 32 != 0,
             check_emulator: flags & 64 != 0,
+            check_overlay: flags & 128 != 0,
             cert_sha256: (cert != [0u8; 32]).then_some(cert),
-        })
+            ..Self::default()
+        };
+        if blob.len() == LEGACY_LEN {
+            return Some(config);
+        }
+        if blob.len() < EXT_HEADER || blob.len() % 2 == 1 {
+            return None;
+        }
+        let flags2 = blob[38];
+        config.check_accessibility = flags2 & 1 != 0;
+        config.check_screen_capture = flags2 & 2 != 0;
+        config.check_app_clone = flags2 & 4 != 0;
+        config.check_developer_options = flags2 & 8 != 0;
+        config.check_vpn = flags2 & 16 != 0;
+        let allow_len = u16::from_le_bytes([blob[40], blob[41]]) as usize;
+        if allow_len > MAX_ALLOWLIST_BYTES || EXT_HEADER - 2 + 2 + allow_len > blob.len() {
+            return None;
+        }
+        let start = EXT_HEADER;
+        let end = start + allow_len;
+        if end > blob.len() {
+            return None;
+        }
+        if allow_len > 0 {
+            let text = std::str::from_utf8(&blob[start..end]).ok()?;
+            config.accessibility_allowlist = text
+                .split(',')
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .map(ToOwned::to_owned)
+                .collect();
+        }
+        Some(config)
     }
 }
 
@@ -94,9 +169,12 @@ pub fn install_pin(dex: &mut DexFile, config: &PinConfig) -> Result<()> {
     };
 
     let blob = config.encode();
+    let len = u16::try_from(blob.len()).map_err(|_| {
+        PassError::Message("TakyaIntegrityPin.CONFIG blob exceeds const/16 range".into())
+    })?;
     let mut insns = vec![
         0x0013,
-        LEN as u16,
+        len,
         0x0023,
         array_type,
         0x0026,
@@ -107,13 +185,13 @@ pub fn install_pin(dex: &mut DexFile, config: &PinConfig) -> Result<()> {
         0x000e,
         0x0300,
         1,
-        LEN as u16,
+        len,
         0,
     ];
-    insns.extend(
-        blob.chunks(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]])),
-    );
+    insns.extend(blob.chunks(2).map(|pair| {
+        let hi = pair.get(1).copied().unwrap_or(0);
+        u16::from_le_bytes([pair[0], hi])
+    }));
 
     let code = |registers_size, ins_size, outs_size, insns| CodeItem {
         registers_size,
@@ -177,15 +255,20 @@ pub fn read_pin(dex: &DexFile) -> Option<PinConfig> {
         .filter_map(|method| method.code.as_ref())
         .find_map(|code| {
             let payload = code.insns.get(PAYLOAD_AT..)?;
-            if payload.get(..4)? != [0x0300, 1, LEN as u16, 0] {
+            if payload.first().copied()? != 0x0300 || payload.get(1).copied()? != 1 {
                 return None;
             }
-            let blob: Vec<u8> = payload
-                .get(4..4 + LEN / 2)?
+            let size = usize::from(*payload.get(2)?) | (usize::from(*payload.get(3)?) << 16);
+            if size < LEGACY_LEN {
+                return None;
+            }
+            let units = size.div_ceil(2);
+            let raw: Vec<u8> = payload
+                .get(4..4 + units)?
                 .iter()
                 .flat_map(|unit| unit.to_le_bytes())
                 .collect();
-            PinConfig::decode(&blob)
+            PinConfig::decode(raw.get(..size)?)
         })
 }
 
@@ -205,6 +288,7 @@ mod tests {
             check_hooking: false,
             check_emulator: false,
             cert_sha256: Some([0xab; 32]),
+            ..PinConfig::default()
         }
     }
 
@@ -218,6 +302,7 @@ mod tests {
         assert_eq!(PinConfig::decode(&expected), Some(config()));
         // Bits 4–6 stay clear on the historical vector so older pins remain valid.
         assert_eq!(expected[5] & 0b0111_0000, 0);
+        assert_eq!(expected.len(), LEGACY_LEN);
     }
 
     #[test]
@@ -228,6 +313,7 @@ mod tests {
         pinned.check_emulator = true;
         let blob = pinned.encode();
         assert_eq!(blob[5], 0b0111_1011);
+        assert_eq!(blob.len(), LEGACY_LEN);
         assert_eq!(PinConfig::decode(&blob), Some(pinned));
         // A pre-extension pin (only bits 0–3) decodes the new checks as off.
         let mut legacy = b"TKI1".to_vec();
@@ -235,7 +321,32 @@ mod tests {
         legacy.extend_from_slice(&[0xab; 32]);
         let decoded = PinConfig::decode(&legacy).unwrap();
         assert!(!decoded.check_root && !decoded.check_hooking && !decoded.check_emulator);
+        assert!(!decoded.check_overlay && !decoded.check_accessibility);
         assert!(decoded.check_signature && decoded.check_dex && decoded.enable_jni);
+    }
+
+    #[test]
+    fn encoding_pins_on_screen_checks_and_allowlist() {
+        let mut pinned = config();
+        pinned.check_overlay = true;
+        pinned.check_accessibility = true;
+        pinned.check_screen_capture = true;
+        pinned.check_app_clone = true;
+        pinned.check_developer_options = true;
+        pinned.check_vpn = true;
+        pinned.accessibility_allowlist = vec!["com.example.reader".into()];
+        let blob = pinned.encode();
+        assert_eq!(blob[5] & 0b1000_0000, 0b1000_0000);
+        assert!(blob.len() > LEGACY_LEN);
+        assert_eq!(blob.len() % 2, 0);
+        assert_eq!(PinConfig::decode(&blob), Some(pinned.clone()));
+
+        let mut overlay_only = config();
+        overlay_only.check_overlay = true;
+        let overlay_blob = overlay_only.encode();
+        assert_eq!(overlay_blob.len(), LEGACY_LEN);
+        assert_eq!(overlay_blob[5] & 0b1000_0000, 0b1000_0000);
+        assert_eq!(PinConfig::decode(&overlay_blob), Some(overlay_only));
     }
 
     #[test]
@@ -246,6 +357,9 @@ mod tests {
         let other = PinConfig {
             policy: 0,
             cert_sha256: None,
+            check_overlay: true,
+            check_vpn: true,
+            accessibility_allowlist: vec!["com.android.talkback".into()],
             ..config()
         };
         for expected in [config(), other] {

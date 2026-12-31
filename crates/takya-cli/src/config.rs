@@ -129,6 +129,20 @@ pub struct IntegrityConfig {
     pub check_hooking: bool,
     #[serde(default)]
     pub check_emulator: bool,
+    #[serde(default)]
+    pub check_overlay: bool,
+    #[serde(default)]
+    pub check_accessibility: bool,
+    #[serde(default)]
+    pub check_screen_capture: bool,
+    #[serde(default)]
+    pub check_app_clone: bool,
+    #[serde(default)]
+    pub check_developer_options: bool,
+    #[serde(default)]
+    pub check_vpn: bool,
+    #[serde(default)]
+    pub accessibility_allowlist: Vec<String>,
 }
 
 impl Default for IntegrityConfig {
@@ -144,6 +158,13 @@ impl Default for IntegrityConfig {
             check_root: false,
             check_hooking: false,
             check_emulator: false,
+            check_overlay: false,
+            check_accessibility: false,
+            check_screen_capture: false,
+            check_app_clone: false,
+            check_developer_options: false,
+            check_vpn: false,
+            accessibility_allowlist: Vec::new(),
         }
     }
 }
@@ -246,6 +267,13 @@ pub struct ProtectOverrides {
     pub check_root: Option<bool>,
     pub check_hooking: Option<bool>,
     pub check_emulator: Option<bool>,
+    pub check_overlay: Option<bool>,
+    pub check_accessibility: Option<bool>,
+    pub check_screen_capture: Option<bool>,
+    pub check_app_clone: Option<bool>,
+    pub check_developer_options: Option<bool>,
+    pub check_vpn: Option<bool>,
+    pub accessibility_allowlist: Vec<String>,
 }
 
 /// Effective protect settings after merging config and CLI flags.
@@ -343,6 +371,27 @@ pub fn resolve_protect(
     if let Some(value) = overrides.check_emulator {
         base.integrity.check_emulator = value;
     }
+    if let Some(value) = overrides.check_overlay {
+        base.integrity.check_overlay = value;
+    }
+    if let Some(value) = overrides.check_accessibility {
+        base.integrity.check_accessibility = value;
+    }
+    if let Some(value) = overrides.check_screen_capture {
+        base.integrity.check_screen_capture = value;
+    }
+    if let Some(value) = overrides.check_app_clone {
+        base.integrity.check_app_clone = value;
+    }
+    if let Some(value) = overrides.check_developer_options {
+        base.integrity.check_developer_options = value;
+    }
+    if let Some(value) = overrides.check_vpn {
+        base.integrity.check_vpn = value;
+    }
+    if !overrides.accessibility_allowlist.is_empty() {
+        base.integrity.accessibility_allowlist = overrides.accessibility_allowlist;
+    }
     ResolvedProtect {
         mapping: base.mapping,
         report: base.report,
@@ -391,6 +440,10 @@ mod tests {
         assert!(!config.integrity.check_root);
         assert!(!config.integrity.check_hooking);
         assert!(!config.integrity.check_emulator);
+        assert!(!config.integrity.check_overlay);
+        assert!(!config.integrity.check_accessibility);
+        assert!(!config.integrity.check_vpn);
+        assert!(config.integrity.accessibility_allowlist.is_empty());
         assert!(config.integrity.check_signature);
     }
 
@@ -422,6 +475,48 @@ mod tests {
         assert!(!resolved.integrity.check_root);
         assert!(resolved.integrity.check_hooking);
         assert!(resolved.integrity.check_emulator);
+    }
+
+    #[test]
+    fn parses_opt_in_on_screen_checks_and_cli_overrides() {
+        let json = r#"{
+            "schema": "takya-config/v1",
+            "integrity": {
+                "enabled": true,
+                "checkOverlay": true,
+                "checkAccessibility": true,
+                "checkScreenCapture": false,
+                "accessibilityAllowlist": ["com.example.reader"]
+            }
+        }"#;
+        let config: TakyaConfig = serde_json::from_str(json).unwrap();
+        assert!(config.integrity.check_overlay);
+        assert!(config.integrity.check_accessibility);
+        assert!(!config.integrity.check_screen_capture);
+        assert!(!config.integrity.check_app_clone);
+        assert_eq!(
+            config.integrity.accessibility_allowlist,
+            vec!["com.example.reader"]
+        );
+
+        let resolved = resolve_protect(
+            Some(config),
+            ProtectOverrides {
+                check_screen_capture: Some(true),
+                check_overlay: Some(false),
+                check_vpn: Some(true),
+                accessibility_allowlist: vec!["com.example.other".into()],
+                ..ProtectOverrides::default()
+            },
+        );
+        assert!(!resolved.integrity.check_overlay);
+        assert!(resolved.integrity.check_accessibility);
+        assert!(resolved.integrity.check_screen_capture);
+        assert!(resolved.integrity.check_vpn);
+        assert_eq!(
+            resolved.integrity.accessibility_allowlist,
+            vec!["com.example.other"]
+        );
     }
 
     #[test]

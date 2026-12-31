@@ -144,6 +144,27 @@ struct ProtectArgs {
     /// Override integrity.checkEmulator
     #[arg(long = "check-emulator")]
     check_emulator: Option<bool>,
+    /// Override integrity.checkOverlay
+    #[arg(long = "check-overlay")]
+    check_overlay: Option<bool>,
+    /// Override integrity.checkAccessibility
+    #[arg(long = "check-accessibility")]
+    check_accessibility: Option<bool>,
+    /// Override integrity.checkScreenCapture
+    #[arg(long = "check-screen-capture")]
+    check_screen_capture: Option<bool>,
+    /// Override integrity.checkAppClone
+    #[arg(long = "check-app-clone")]
+    check_app_clone: Option<bool>,
+    /// Override integrity.checkDeveloperOptions
+    #[arg(long = "check-developer-options")]
+    check_developer_options: Option<bool>,
+    /// Override integrity.checkVpn
+    #[arg(long = "check-vpn")]
+    check_vpn: Option<bool>,
+    /// Extra accessibility package treated as legitimate (repeatable)
+    #[arg(long = "accessibility-allowlist")]
+    accessibility_allowlist: Vec<String>,
     /// Write takya-metrics/v1 JSON with stage timings and size deltas
     #[arg(long)]
     metrics: Option<PathBuf>,
@@ -254,6 +275,13 @@ fn run(cli: Cli) -> CliResult<()> {
                 check_root: args.check_root,
                 check_hooking: args.check_hooking,
                 check_emulator: args.check_emulator,
+                check_overlay: args.check_overlay,
+                check_accessibility: args.check_accessibility,
+                check_screen_capture: args.check_screen_capture,
+                check_app_clone: args.check_app_clone,
+                check_developer_options: args.check_developer_options,
+                check_vpn: args.check_vpn,
+                accessibility_allowlist: args.accessibility_allowlist,
             },
         ),
         Commands::VerifyIntegrity {
@@ -744,6 +772,13 @@ fn apply_integrity(
             check_root: resolved.integrity.check_root,
             check_hooking: resolved.integrity.check_hooking,
             check_emulator: resolved.integrity.check_emulator,
+            check_overlay: resolved.integrity.check_overlay,
+            check_accessibility: resolved.integrity.check_accessibility,
+            check_screen_capture: resolved.integrity.check_screen_capture,
+            check_app_clone: resolved.integrity.check_app_clone,
+            check_developer_options: resolved.integrity.check_developer_options,
+            check_vpn: resolved.integrity.check_vpn,
+            accessibility_allowlist: resolved.integrity.accessibility_allowlist.clone(),
         },
     };
     let integrity_kind = match kind {
@@ -781,6 +816,12 @@ fn apply_integrity(
         check_root: integrity_report.checks.check_root,
         check_hooking: integrity_report.checks.check_hooking,
         check_emulator: integrity_report.checks.check_emulator,
+        check_overlay: integrity_report.checks.check_overlay,
+        check_accessibility: integrity_report.checks.check_accessibility,
+        check_screen_capture: integrity_report.checks.check_screen_capture,
+        check_app_clone: integrity_report.checks.check_app_clone,
+        check_developer_options: integrity_report.checks.check_developer_options,
+        check_vpn: integrity_report.checks.check_vpn,
         manifest_path: integrity_report.manifest_path,
         warnings: integrity_report.warnings.clone(),
     };

@@ -113,9 +113,10 @@ Con eso, `plugins { id("io.nubit.takya") version "<version>" }` y `implementatio
 
 Takya no sustituye a R8. Deja `minifyEnabled true` (Full Mode). Las reglas `-keep` necesarias las genera `takya keep-rules` (opción A, vuélcalas a tu `proguard-rules.pro`) o las inyecta el plugin automáticamente (opción B). Conservan:
 
-- `TakyaStrings.d(int, int)`, `TakyaStringVault.KEY` / `PAYLOAD` (R8 ve los nombres canónicos; `takya protect` los sustituye por nombres sintéticos derivados de la semilla)
+- `TakyaStrings.d(int, int)`, `TakyaStringVault.KEY` / `PAYLOAD` / `BIND` (R8 ve los nombres canónicos; `takya protect` los sustituye por nombres sintéticos derivados de la semilla) y `TakyaSignature`
 - `TakyaKeep`, `TakyaFlatten`, `TakyaEncrypt`
 - `TakyaIntegrity*`, `TakyaIntegrityPin.CONFIG` y `TakyaNativeBridge` con sus métodos `native`
+- `TakyaScreenGuard` y `TakyaScreenSignals`
 - `TakyaKeyAttestation`, `TakyaAttestationOptions` y `TakyaAttestationResult`
 
 Pasa `mapping.txt` al CLI (`--mapping`) o deja que el plugin lo entregue (lee `SingleArtifact.OBFUSCATION_MAPPING_FILE`). El mapping permite aplicar `includePackages` y la selección de métodos sobre los nombres originales después del renombrado.
@@ -174,6 +175,52 @@ El CLI acepta `--check-root`, `--check-hooking` y `--check-emulator`. Los tres f
 En runtime, `TakyaIntegrity.check` combina sondas Java (`Build.TAGS`, `Build.FINGERPRINT`, rutas `su`, `/proc/self/maps`, clases Xposed) con el motor nativo cuando `libtakya_runtime_jni.so` está empaquetado. Si el `.so` no carga, las sondas Java siguen corriendo. Los hallazgos usan códigos `ROOT_DETECTED`, `HOOKING_DETECTED` y `EMULATOR_DETECTED` más un detalle, y respetan `report_only` / `callback` / `fail_fast`. En `report_only` un falso positivo no aborta el proceso.
 
 **Límites honestos.** Magisk Hide / Zygisk, un Frida renombrado o un emulador con propiedades de dispositivo físico pueden evadir estas señales. Al revés: `test-keys`, `ro.debuggable=1`, `gmain`/`gdbus` (hilos de GLib, no solo Frida), ROMs de usuario y granjas de emuladores corporativos pueden marcar un dispositivo legítimo. No sustituyen Play Integrity ni una decisión de autorización en el servidor. Empieza en `report_only` y mide telemetría antes de pasar a `fail_fast`.
+
+### Malware en pantalla (opt-in, 1.1)
+
+`checkOverlay`, `checkAccessibility`, `checkScreenCapture`, `checkAppClone`, `checkDeveloperOptions` y `checkVpn` están **apagados por defecto**. Un `takya.json` 1.0 sigue siendo válido. Detalle del modelo: [ADR-012](adr/ADR-012-defensas-malware-en-pantalla.md).
+
+```json
+"integrity": {
+  "enabled": true,
+  "policy": "report_only",
+  "checkOverlay": true,
+  "checkAccessibility": true,
+  "checkScreenCapture": true,
+  "checkAppClone": true,
+  "checkDeveloperOptions": false,
+  "checkVpn": false,
+  "accessibilityAllowlist": ["com.example.reader"]
+}
+```
+
+```kotlin
+integrity {
+    enabled.set(true)
+    checkOverlay.set(true)
+    checkAccessibility.set(true)
+    checkScreenCapture.set(true)
+    checkAppClone.set(true)
+    checkDeveloperOptions.set(false)
+    checkVpn.set(false)
+    accessibilityAllowlist.add("com.example.reader")
+}
+```
+
+El CLI acepta `--check-overlay`, `--check-accessibility`, `--check-screen-capture`, `--check-app-clone`, `--check-developer-options`, `--check-vpn` y `--accessibility-allowlist` (repetible). Overlay usa el bit 7 del pin TKI1; el resto va en una extensión. Un pin de 38 bytes de 1.0.x deja estos chequeos apagados.
+
+En las pantallas de PIN, OTP o desembolso la app host debe llamar a los helpers; activar el flag no endurece la ventana solo:
+
+```java
+TakyaScreenGuard.protectActivity(this);
+TakyaScreenGuard.protectView(pinView);
+TakyaScreenGuard.markAccessibilityDataSensitive(pinView); // API 34+
+TakyaScreenGuard.observeTouch(event); // desde dispatchTouchEvent
+```
+
+`Window.setHideOverlayWindows(true)` (API 31+) exige `android.permission.HIDE_OVERLAY_WINDOWS` en el manifiesto de **tu** app. El AAR no declara ese permiso ni `QUERY_ALL_PACKAGES`. El AAR sí declara `<queries>` para clonadores conocidos.
+
+Los hallazgos usan `OVERLAY_DETECTED`, `ACCESSIBILITY_DETECTED`, `SCREEN_CAPTURE_DETECTED`, `APP_CLONE_DETECTED`, `DEVELOPER_OPTIONS_DETECTED` y `VPN_DETECTED`. En `report_only` un falso positivo (TalkBack fuera de la allowlist, DeX, VPN corporativa, ADB de QA) no aborta el proceso.
 
 En instalaciones con split APKs, `TakyaIntegrity` recorre `sourceDir` y `splitSourceDirs` al verificar hashes DEX y el certificado.
 

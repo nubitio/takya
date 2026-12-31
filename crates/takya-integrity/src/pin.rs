@@ -32,6 +32,13 @@ pub(crate) fn pin_config(
         check_root: checks.check_root,
         check_hooking: checks.check_hooking,
         check_emulator: checks.check_emulator,
+        check_overlay: checks.check_overlay,
+        check_accessibility: checks.check_accessibility,
+        check_screen_capture: checks.check_screen_capture,
+        check_app_clone: checks.check_app_clone,
+        check_developer_options: checks.check_developer_options,
+        check_vpn: checks.check_vpn,
+        accessibility_allowlist: checks.accessibility_allowlist.clone(),
         cert_sha256: expected_cert_sha256.map(decode_sha256_hex).transpose()?,
     })
 }
