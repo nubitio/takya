@@ -6,11 +6,36 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Añadido
+
+- Cadenas reales de Key Attestation (software, TEE, StrongBox, Keymaster 3/4,
+  KeyMint 3/4/5, RSA/EC, RKP y raíz ECDSA de 2026) en
+  `crates/takya-attestation/testdata/real/`, con origen y licencia Apache-2.0.
+- Servidor de referencia `examples/attestation-server`: nonce de un solo uso,
+  verificación, lista de revocación con caché/`ETag`/instantánea offline y
+  Play Integrity opcional (`decodeIntegrityToken`). Política `allow` /
+  `step_up` / `deny`. Sin secretos en el repositorio.
+- `TakyaServerNonce` en el AAR. Play Integrity queda en
+  `runtime/takya-play-integrity/`, fuera del AAR.
+- [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md), guía de
+  producción y mapeo MASVS actualizados.
+
+### Corregido
+
+- Verificación ECDSA cuando un emisor P-384 firma con SHA-256 (cadenas Pixel
+  de fábrica).
+- PEM con `END` y `BEGIN` en la misma línea.
+- Certificados de atestación Keymaster 3 con `BasicConstraints CA:FALSE`.
+- Caducidad ignorada en cadenas de fábrica (claves no rotables); RKP sigue
+  exigiendo vigencia. No se exige vigencia de la hoja.
+
 ### Cambiado
 
 - El plugin registra los checksums del CLI **1.1.0** (archivos de
   `SHA256SUMS.txt` de la release v1.1.0 y SHA-256 de cada binario extraído) y
   pasa `cliVersion` / `runtimeVersion` por defecto a **1.1.0**.
+- Las raíces hardware embebidas incluyen RSA de fábrica y
+  `CN=Key Attestation CA1`. Origen: `https://android.googleapis.com/attestation/root`.
 
 ## [1.1.0] - 2026-12-31
 

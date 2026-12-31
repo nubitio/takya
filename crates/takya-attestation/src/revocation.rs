@@ -34,6 +34,48 @@ pub struct RevocationList {
     pub entries: BTreeMap<String, RevocationEntry>,
 }
 
+/// How a backend should behave when the revocation list cannot be refreshed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RevocationFailureMode {
+    /// Reject attestation when the list is missing or stale.
+    #[default]
+    FailClosed,
+    /// Continue without a list and record a finding. Unsafe for production fintech.
+    FailOpen,
+}
+
+/// Cache metadata for Google's attestation status document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RevocationCacheMeta {
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+    pub fetched_at: u64,
+    pub max_age_secs: u64,
+}
+
+impl RevocationCacheMeta {
+    /// Google currently publishes `Cache-Control: public, max-age=86400`.
+    pub const DEFAULT_MAX_AGE_SECS: u64 = 86_400;
+
+    pub fn is_fresh(&self, now: u64) -> bool {
+        now.saturating_sub(self.fetched_at) < self.max_age_secs
+    }
+}
+
+/// Parse `max-age` from a `Cache-Control` header. Unknown directives are ignored.
+pub fn cache_control_max_age(header: &str) -> Option<u64> {
+    for part in header.split(',') {
+        let part = part.trim();
+        if let Some(value) = part.strip_prefix("max-age=") {
+            return value.trim().parse().ok();
+        }
+        if let Some(value) = part.strip_prefix("max-age =") {
+            return value.trim().parse().ok();
+        }
+    }
+    None
+}
+
 #[derive(Deserialize)]
 struct RawRevocationList {
     entries: BTreeMap<String, RevocationEntry>,
@@ -112,5 +154,18 @@ mod tests {
             .unwrap();
         assert_eq!(suspended.status, RevocationStatus::Suspended);
         assert!(list.lookup(&[0x01, 0x02]).is_none());
+    }
+
+    #[test]
+    fn cache_control_max_age_parses_google_header() {
+        assert_eq!(cache_control_max_age("public, max-age=86400"), Some(86_400));
+        let meta = RevocationCacheMeta {
+            etag: Some("\"abc\"".into()),
+            last_modified: None,
+            fetched_at: 1_000,
+            max_age_secs: 60,
+        };
+        assert!(meta.is_fresh(1_059));
+        assert!(!meta.is_fresh(1_060));
     }
 }

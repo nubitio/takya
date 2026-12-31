@@ -22,7 +22,7 @@ plugin, no incluye `takya-runtime-android` cuando hace falta, o no invoca
 
 | Control | Enunciado | Estado | Qué aporta Takya | Qué falta |
 |---|---|---|---|---|
-| [MASVS-RESILIENCE-1](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-1/) | La app valida la integridad de la plataforma. | **parcial** | `checkRoot`, `checkHooking` y `checkEmulator` (opt-in, default `false`); Key Attestation con `RootOfTrust` (`deviceLocked`, arranque `Verified`) verificable en backend. Chequeos opt-in de overlay, accesibilidad, captura, clon, ADB y VPN ([ADR-012](adr/ADR-012-defensas-malware-en-pantalla.md)). | Heurísticas de cliente, evadibles y con falsos positivos. No hay Play Integrity. La atestación es experimental y no se ha contrastado con cadenas de un dispositivo real. Overlay y captura no se han medido en hardware. |
+| [MASVS-RESILIENCE-1](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-1/) | La app valida la integridad de la plataforma. | **parcial** | `checkRoot`, `checkHooking` y `checkEmulator` (opt-in, default `false`); Key Attestation con `RootOfTrust` verificable en backend, contrastada con cadenas reales de fábrica/RKP y la raíz de 2026 ([ADR-013](adr/ADR-013-key-attestation-produccion.md)). El servidor de referencia combina atestación y Play Integrity (`allow` / `step_up` / `deny`). Chequeos opt-in de overlay, accesibilidad, captura, clon, ADB y VPN ([ADR-012](adr/ADR-012-defensas-malware-en-pantalla.md)). | Heurísticas de cliente, evadibles y con falsos positivos. Play Integrity exige proyecto Cloud, cuenta de servicio y vínculo con Play Console; no va en el AAR. Un *keybox* filtrado puede atestar hasta la revocación. Overlay y captura no se han medido en hardware. El flujo app → nonce → token no se ha ejecutado en un dispositivo físico en este árbol. |
 | [MASVS-RESILIENCE-2](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-2/) | La app implementa anti-tampering. | **parcial** | Pin de política/certificado en `TakyaIntegrityPin.CONFIG`; hashes de `classes*.dex`; verificación de firma; `takya verify-integrity`; políticas `report_only` / `callback` / `fail_fast`. Opt-in `stringEncryption.signatureBinding` (ADR-011, modo `dex`): la clave del vault se envuelve con la huella del certificado; una re-firma no descifra strings y no hay un booleano que parchear. | Un atacante con el APK puede reescribir el DEX (el formato del pin es público). Las `.so` no se hashean. El binding es opt-in, solo en modo `dex`, y la huella es pública: quien lee el APK original puede recuperar la clave offline. Sin `checkSignature` los hashes se pueden regenerar. |
 | [MASVS-RESILIENCE-3](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-3/) | La app implementa anti-análisis estático. | **parcial** | Cifrado de strings, polimorfismo por build, ofuscación de recursos, `@TakyaFlatten` opt-in, recorte de `SourceFile`. R8 sigue siendo quien renombra identificadores. | No hay ofuscación nativa del `.so`, ni cifrado de clases, ni virtualización. Literales excluidos (reflexión, enums por defecto, `min_length`) siguen en claro. Un analista con el APK puede extraer strings en runtime. |
 | [MASVS-RESILIENCE-4](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-4/) | La app implementa anti-análisis dinámico. | **parcial** | Detección de debug (`debuggable`, debugger, `TracerPid`); hooking opt-in (Frida/Xposed/maps); probe conservador de trampolines en `libtakya_runtime_jni`. | No hay anti-debug continuo, ni detección de todos los instrumentadores, ni respuesta RASP más allá de la política configurada. Magisk Hide / Frida renombrado pueden no verse. |
@@ -39,7 +39,7 @@ mecanismo; no significa que un laboratorio no pueda saltárselo.
 | [MASTG-TEST-0325](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0325/) Runtime Use of Root Detection Techniques | RESILIENCE-1 | **parcial** | Igual: hay que activarlo y llamar a `TakyaIntegrity.check`. |
 | [MASTG-TEST-0351](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0351/) Runtime Use of Emulator Detection Techniques | RESILIENCE-1 | **parcial** | `checkEmulator` mira propiedades y nodos QEMU (`qemu_pipe`, `goldfish`). Default `false` para no romper CI ni granjas. |
 | [MASTG-TEST-0367](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0367/) Runtime Use of Virtual Device Detection Techniques | RESILIENCE-1 | **parcial** | Misma señal de emulador; no hay un detector aparte de “virtual device”. |
-| Key Attestation (`RootOfTrust`) | RESILIENCE-1 | **parcial** | `TakyaKeyAttestation` + `takya verify-attestation`. El backend debe emitir un nonce de un solo uso y comprobar paquete/certificado. No es Play Integrity. |
+| Key Attestation (`RootOfTrust`) | RESILIENCE-1 | **parcial** | `TakyaKeyAttestation` + `TakyaServerNonce` + `takya verify-attestation` / `examples/attestation-server`. Nonce de un solo uso, paquete/certificado, CRL y raíces RSA + CA1. Play Integrity es un módulo aparte. La atestación no sustituye a Play Integrity ni al revés. |
 | [MASTG-TEST-0224](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0224/) Usage of Insecure APK Signature Version | RESILIENCE-2 | **no cubre** | Takya no elige el esquema de firma. Tras `protect` hay que realinear y firmar con `apksigner` (v2/v3). |
 | [MASTG-TEST-0225](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0225/) Usage of Insecure APK Signature Key Size | RESILIENCE-2 | **no cubre** | La clave es del publicador. |
 | Integridad de `classes*.dex` y certificado (sucesor práctico de las comprobaciones de [MASTG-TEST-0047](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0047/), hoy deprecada) | RESILIENCE-2 | **parcial** | Hashes DEX + pin en el DEX + `PackageManager` / certificado esperado. Con `signatureBinding` el descifrado de strings también depende del certificado instalado. [MASTG-TEST-0338](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0338/) habla de integridad de *almacenamiento* (HMAC de prefs/ficheros): Takya **no cubre** eso. |
@@ -54,8 +54,10 @@ mecanismo; no significa que un laboratorio no pueda saltárselo.
 
 Almacenamiento seguro, criptografía de la app, autenticación, red, privacidad,
 código y plataforma (salvo las señales de resiliencia anteriores) siguen
-siendo responsabilidad de la app y de su backend. Play Integrity, certificate
-pinning y la lógica de autorización no forman parte de Takya.
+siendo responsabilidad de la app y de su backend. El servidor de referencia
+puede decodificar Play Integrity, pero la cuenta de servicio, el veredicto de
+negocio y el *certificate pinning* siguen siendo del operador. La lógica de
+autorización no forma parte de Takya.
 
 ## Cómo usar este mapeo
 
@@ -68,4 +70,5 @@ Referencias internas: [ADR-006](adr/ADR-006-integridad-runtime-y-modelo-de-amena
 [ADR-010](adr/ADR-010-key-attestation.md),
 [ADR-011](adr/ADR-011-cifrado-ligado-a-la-firma.md),
 [ADR-012](adr/ADR-012-defensas-malware-en-pantalla.md),
+[ADR-013](adr/ADR-013-key-attestation-produccion.md),
 [production-guide.md](production-guide.md).

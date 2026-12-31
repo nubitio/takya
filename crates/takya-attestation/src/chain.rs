@@ -19,6 +19,17 @@ pub struct ChainVerifyOptions {
     pub revocation_list: Option<RevocationList>,
 }
 
+/// How the attestation keys in a chain were provisioned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProvisioningMethod {
+    /// Factory-injected batch keys. Google cannot rotate these, so expiry is ignored.
+    Factory,
+    /// Remote Key Provisioning. Intermediate certificates are short-lived.
+    Remote,
+    /// Software attestation, or a chain that matches neither hardware pattern.
+    Unknown,
+}
+
 /// Successfully parsed attestation chain.
 #[derive(Clone, Debug)]
 pub struct VerifiedChain {
@@ -26,6 +37,7 @@ pub struct VerifiedChain {
     pub key_description: KeyDescription,
     pub leaf_spki_der: Vec<u8>,
     pub attestation_cert_index: usize,
+    pub provisioning: ProvisioningMethod,
 }
 
 /// Verify leaf → intermediate(s) → root and extract the Key Attestation extension.
@@ -43,7 +55,8 @@ pub fn verify_certificate_chain(
     let now = options.check_validity_at.unwrap_or_else(unix_now);
 
     verify_signatures(&parsed, &anchors)?;
-    verify_validity(&parsed, &anchors, now)?;
+    let provisioning = provisioning_method(&parsed);
+    verify_validity(&parsed, &anchors, now, provisioning)?;
     verify_basic_constraints(&parsed)?;
     if let Some(list) = &options.revocation_list {
         verify_revocation(&parsed, list)?;
@@ -64,7 +77,28 @@ pub fn verify_certificate_chain(
         key_description,
         leaf_spki_der,
         attestation_cert_index,
+        provisioning,
     })
+}
+
+/// Classify a leaf-first chain. RKP intermediates are named `Droid CA2` /
+/// `Droid CA3`. Factory chains terminate at a Google RSA root whose subject
+/// carries `SERIALNUMBER=f92009e853b6b045`.
+pub fn provisioning_method(chain: &[X509Certificate<'_>]) -> ProvisioningMethod {
+    let rkp = chain.iter().any(|cert| {
+        let subject = cert.subject().to_string().to_ascii_lowercase();
+        subject.contains("droid ca2") || subject.contains("droid ca3")
+    });
+    if rkp {
+        return ProvisioningMethod::Remote;
+    }
+    if chain
+        .last()
+        .is_some_and(|root| has_factory_google_rsa_subject(root))
+    {
+        return ProvisioningMethod::Factory;
+    }
+    ProvisioningMethod::Unknown
 }
 
 fn parse_chain(chain: &[Vec<u8>]) -> Result<Vec<X509Certificate<'_>>> {
@@ -143,16 +177,18 @@ fn anchor_matches(cert: &X509Certificate<'_>, anchors: &[Vec<u8>]) -> Result<boo
     Ok(false)
 }
 
-fn verify_validity(chain: &[X509Certificate<'_>], anchors: &[Vec<u8>], now: u64) -> Result<()> {
+fn verify_validity(
+    chain: &[X509Certificate<'_>],
+    anchors: &[Vec<u8>],
+    now: u64,
+    provisioning: ProvisioningMethod,
+) -> Result<()> {
     let now_i = i64::try_from(now).unwrap_or(i64::MAX);
-    let root_index = chain.len() - 1;
+    let last = chain.len().saturating_sub(1);
     for (i, cert) in chain.iter().enumerate() {
-        // Factory attestation roots issued before 2021 remain trustworthy after
-        // certificate expiry unless they appear on the revocation list. The
-        // exemption is for a trust anchor only: an app chooses the subject of its
-        // own leaf, so the subject alone must never switch the check off.
-        if i == root_index && has_factory_google_rsa_subject(cert) && anchor_matches(cert, anchors)?
-        {
+        // Google: do not check the validity of the leaf. The device sets that
+        // period, so it is subject to tampering and clock skew.
+        if i == 0 {
             continue;
         }
         let not_before = cert.validity().not_before.timestamp();
@@ -163,6 +199,15 @@ fn verify_validity(chain: &[X509Certificate<'_>], anchors: &[Vec<u8>], now: u64)
             )));
         }
         if now_i > not_after {
+            // Factory-provisioned keys cannot be rotated. Google's verifier
+            // ignores expiry on those chains; RKP intermediates stay strict.
+            // The factory-root exemption still requires a matching trust anchor
+            // so a leaf cannot opt out by copying the subject.
+            let factory_root =
+                i == last && has_factory_google_rsa_subject(cert) && anchor_matches(cert, anchors)?;
+            if provisioning == ProvisioningMethod::Factory || factory_root {
+                continue;
+            }
             return Err(AttestationError::msg(format!(
                 "certificate {i} is expired (notAfter={not_after}, now={now})"
             )));
@@ -186,11 +231,20 @@ fn verify_basic_constraints(chain: &[X509Certificate<'_>]) -> Result<()> {
         match cert.basic_constraints() {
             Ok(Some(bc)) if bc.value.ca => {}
             Ok(Some(_)) => {
+                // Keymaster 3 factory batch certificates (Pixel 2 / Xperia and
+                // similar) sign the leaf with CA:FALSE. Google's verifier
+                // accepts that attestation certificate; CAs above it stay strict.
+                if i == 1 {
+                    continue;
+                }
                 return Err(AttestationError::msg(format!(
                     "certificate {i} is not a CA but issued another certificate"
                 )));
             }
             Ok(None) => {
+                if i == 1 {
+                    continue;
+                }
                 return Err(AttestationError::msg(format!(
                     "certificate {i} is missing BasicConstraints CA:TRUE"
                 )));
