@@ -1,2 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Package visibility for known cloners. QUERY_ALL_PACKAGES is not declared. -->
+    <queries>
+        <package android:name="com.lbe.parallel" />
+        <package android:name="com.lbe.parallel.intl" />
+        <package android:name="com.excelliance.dualaid" />
+        <package android:name="com.excelliance.multiaccounts" />
+        <package android:name="com.parallel.space.lite" />
+        <package android:name="com.parallel.space.pro" />
+        <package android:name="com.ludashi.dualspace" />
+        <package android:name="com.qihoo.magic" />
+        <package android:name="info.red.virtual" />
+        <package android:name="com.polestar.super.clone" />
+        <package android:name="com.applisto.appcloner" />
+        <package android:name="com.jumobile.multiapp" />
+        <package android:name="com.trigtech.privateme" />
+        <package android:name="com.bly.dkplat" />
+        <package android:name="com.lody.virtual" />
+        <package android:name="io.va.exposed" />
+        <package android:name="com.pengyou.cloneapp" />
+        <package android:name="com.cloneapp.parallelspace.dualspace" />
+        <package android:name="com.dual.dualspace" />
+        <package android:name="com.jiubang.commerce.gomultiple" />
+    </queries>
+</manifest>

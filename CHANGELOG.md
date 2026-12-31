@@ -4,6 +4,43 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [Versionado Semántico](https://semver.org/lang/es/).
 
+## [Unreleased] — 1.1.0
+
+Defensas opt-in frente a malware en pantalla, pensadas para apps de fintech y
+microcrédito. El motor 1.0.2 no cambia de versión en este árbol.
+
+### Añadido
+
+- Chequeos opt-in `checkOverlay`, `checkAccessibility`, `checkScreenCapture`,
+  `checkAppClone`, `checkDeveloperOptions` y `checkVpn` (por defecto `false`).
+  Se serializan en `takya.json` / el DSL Gradle `integrity { }`, se exponen
+  como banderas CLI y se fijan en `TakyaIntegrityPin.CONFIG`. Overlay usa el
+  bit 7 del blob TKI1; el resto va en una extensión compatible con pines de
+  38 bytes.
+- Allowlist de accesibilidad configurable (`accessibilityAllowlist`), con
+  TalkBack, Switch Access y Voice Access por defecto.
+- Helpers `TakyaScreenGuard`: `setFilterTouchesWhenObscured`, `FLAG_SECURE`,
+  `setHideOverlayWindows` (API 31+, requiere
+  `android.permission.HIDE_OVERLAY_WINDOWS` en la app host),
+  `setAccessibilityDataSensitive` (API 34+) y registro de
+  `ScreenCaptureCallback` (API 34+).
+- Códigos de señal `OVERLAY_DETECTED`, `ACCESSIBILITY_DETECTED`,
+  `SCREEN_CAPTURE_DETECTED`, `APP_CLONE_DETECTED`,
+  `DEVELOPER_OPTIONS_DETECTED` y `VPN_DETECTED`, con las políticas
+  `report_only` / `callback` / `fail_fast`. Las heurísticas no abortan en
+  `report_only`.
+- [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md): modelo de
+  amenazas, falsos positivos y política de Play (`QUERY_ALL_PACKAGES` no se
+  exige; el AAR declara `<queries>` solo para clonadores conocidos).
+
+### Notas
+
+- Estas señales son heurísticas de cliente. Empieza en `report_only`.
+- `HIDE_OVERLAY_WINDOWS` no se declara en el AAR: la app host lo añade si usa
+  el helper.
+- Sin dispositivo no se ha medido overlay OEM, captura real ni
+  `ScreenCaptureCallback` en hardware.
+
 ## [1.0.2] - 2026-12-31
 
 Preparación de distribución y presentación. El motor, el CLI y el AAR no

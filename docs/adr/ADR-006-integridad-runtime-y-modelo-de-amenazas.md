@@ -49,3 +49,5 @@ La política, los chequeos y el certificado esperado se leían de `assets/takya-
 ## Enmienda (2026-12-26): root, hooking y emulador como chequeos opt-in
 
 Stage 5 admite tres flags adicionales, apagados por defecto para no romper configuraciones existentes: `checkRoot`, `checkHooking` y `checkEmulator`. Se serializan en `takya.json` / el DSL Gradle, se fijan en los bits 4–6 de `TakyaIntegrityPin.CONFIG` y el runtime combina fallbacks Java con detectores nativos registrados por `JNI_OnLoad`. Siguen siendo heurísticas de cliente: un atacante con root o Frida puede ocultarlas, y un dispositivo legítimo (ROM de usuario, GLib, emulador de CI) puede dispararlas. El modelo de amenazas de este ADR no cambia: no sustituyen Play Integrity.
+
+Las defensas opt-in frente a malware en pantalla (overlay, accesibilidad, captura, clon, ADB, VPN) se documentan en [ADR-012](ADR-012-defensas-malware-en-pantalla.md). Overlay usa el bit 7 del mismo pin TKI1.

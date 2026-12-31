@@ -19,6 +19,14 @@ public final class TakyaIntegrityManifestCheck {
         if (manifest.checkRoot || manifest.checkHooking || manifest.checkEmulator) {
             throw new AssertionError("legacy manifests must leave environment checks off");
         }
+        if (manifest.checkOverlay
+                || manifest.checkAccessibility
+                || manifest.checkScreenCapture
+                || manifest.checkAppClone
+                || manifest.checkDeveloperOptions
+                || manifest.checkVpn) {
+            throw new AssertionError("legacy manifests must leave on-screen checks off");
+        }
         TakyaIntegrityManifest enabled =
                 TakyaIntegrityManifest.parse(
                         json.replace(
@@ -26,6 +34,26 @@ public final class TakyaIntegrityManifestCheck {
                                 "\"enableJni\":true,\"checkRoot\":true,\"checkHooking\":true,\"checkEmulator\":true"));
         if (!enabled.checkRoot || !enabled.checkHooking || !enabled.checkEmulator) {
             throw new AssertionError("environment checks not parsed");
+        }
+        TakyaIntegrityManifest screen =
+                TakyaIntegrityManifest.parse(
+                        json.replace(
+                                "\"enableJni\":true",
+                                "\"enableJni\":true,\"checkOverlay\":true,\"checkAccessibility\":true,"
+                                        + "\"checkScreenCapture\":true,\"checkAppClone\":true,"
+                                        + "\"checkDeveloperOptions\":true,\"checkVpn\":true,"
+                                        + "\"accessibilityAllowlist\":[\"com.example.reader\"]"));
+        if (!screen.checkOverlay
+                || !screen.checkAccessibility
+                || !screen.checkScreenCapture
+                || !screen.checkAppClone
+                || !screen.checkDeveloperOptions
+                || !screen.checkVpn) {
+            throw new AssertionError("on-screen checks not parsed");
+        }
+        if (screen.accessibilityAllowlist.size() != 1
+                || !"com.example.reader".equals(screen.accessibilityAllowlist.get(0))) {
+            throw new AssertionError("accessibility allowlist not parsed");
         }
         if (manifest.dexNames.size() != 2) {
             throw new AssertionError("dex count " + manifest.dexNames.size());

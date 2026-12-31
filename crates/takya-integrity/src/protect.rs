@@ -165,5 +165,17 @@ fn honest_warnings(
                 .into(),
         );
     }
+    if options.checks.check_overlay
+        || options.checks.check_accessibility
+        || options.checks.check_screen_capture
+        || options.checks.check_app_clone
+        || options.checks.check_developer_options
+        || options.checks.check_vpn
+    {
+        warnings.push(
+            "On-screen malware checks (overlay, accessibility, screen capture, app clone, developer options, VPN) are client-side heuristics aimed at fintech abuse. They can false-positive on TalkBack-like tools that are not allowlisted, work-profile displays, corporate VPNs and developer devices. QUERY_ALL_PACKAGES is not required. They do not replace Play Integrity."
+                .into(),
+        );
+    }
     warnings
 }

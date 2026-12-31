@@ -413,6 +413,24 @@ fn integrity(out: &mut String, report: &TakyaReport) {
     row(out, "Root check", on_off(integrity.check_root));
     row(out, "Hooking check", on_off(integrity.check_hooking));
     row(out, "Emulator check", on_off(integrity.check_emulator));
+    row(out, "Overlay check", on_off(integrity.check_overlay));
+    row(
+        out,
+        "Accessibility check",
+        on_off(integrity.check_accessibility),
+    );
+    row(
+        out,
+        "Screen capture check",
+        on_off(integrity.check_screen_capture),
+    );
+    row(out, "App clone check", on_off(integrity.check_app_clone));
+    row(
+        out,
+        "Developer options check",
+        on_off(integrity.check_developer_options),
+    );
+    row(out, "VPN check", on_off(integrity.check_vpn));
     row(out, "Native bridge", on_off(integrity.enable_jni));
     row(
         out,

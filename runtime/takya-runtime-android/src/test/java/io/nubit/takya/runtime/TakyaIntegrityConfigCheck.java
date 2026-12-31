@@ -18,6 +18,14 @@ public final class TakyaIntegrityConfigCheck {
         require(
                 !config.checkRoot && !config.checkHooking && !config.checkEmulator,
                 "legacy pin leaves environment checks off");
+        require(
+                !config.checkOverlay
+                        && !config.checkAccessibility
+                        && !config.checkScreenCapture
+                        && !config.checkAppClone
+                        && !config.checkDeveloperOptions
+                        && !config.checkVpn,
+                "legacy pin leaves on-screen checks off");
         require(config.expectedCertSha256.equals(new String(new char[32]).replace("\0", "ab")), "cert");
 
         byte[] envBlob = new byte[38];
@@ -30,7 +38,39 @@ public final class TakyaIntegrityConfigCheck {
         TakyaIntegrityConfig env = TakyaIntegrityConfig.parse(envBlob);
         require(env != null, "environment pin parses");
         require(env.checkRoot && env.checkHooking && env.checkEmulator, "environment flags");
+        require(!env.checkOverlay, "bit 7 stays off on the 0x7f vector");
         require(env.checkSignature && env.checkDex && env.checkDebug && env.enableJni, "legacy flags stay on");
+
+        byte[] overlayBlob = new byte[38];
+        overlayBlob[0] = 'T';
+        overlayBlob[1] = 'K';
+        overlayBlob[2] = 'I';
+        overlayBlob[3] = '1';
+        overlayBlob[4] = 0;
+        overlayBlob[5] = (byte) 0x80;
+        TakyaIntegrityConfig overlay = TakyaIntegrityConfig.parse(overlayBlob);
+        require(overlay != null && overlay.checkOverlay, "overlay uses bit 7 of the flags byte");
+        require(!overlay.checkAccessibility && !overlay.checkVpn, "overlay-only pin has no flags2");
+
+        byte[] extended = new byte[42];
+        extended[0] = 'T';
+        extended[1] = 'K';
+        extended[2] = 'I';
+        extended[3] = '1';
+        extended[4] = 0;
+        extended[5] = (byte) 0x80;
+        extended[38] = 0x1f;
+        TakyaIntegrityConfig screen = TakyaIntegrityConfig.parse(extended);
+        require(screen != null, "extended pin parses");
+        require(
+                screen.checkOverlay
+                        && screen.checkAccessibility
+                        && screen.checkScreenCapture
+                        && screen.checkAppClone
+                        && screen.checkDeveloperOptions
+                        && screen.checkVpn,
+                "on-screen flags");
+
         require(TakyaIntegrityConfig.parse(new byte[0]) == null, "stub is not pinned");
         require(TakyaIntegrityConfig.parse(new byte[38]) == null, "zeros are not pinned");
 

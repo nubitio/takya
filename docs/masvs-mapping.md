@@ -22,7 +22,7 @@ plugin, no incluye `takya-runtime-android` cuando hace falta, o no invoca
 
 | Control | Enunciado | Estado | Qué aporta Takya | Qué falta |
 |---|---|---|---|---|
-| [MASVS-RESILIENCE-1](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-1/) | La app valida la integridad de la plataforma. | **parcial** | `checkRoot`, `checkHooking` y `checkEmulator` (opt-in, default `false`); Key Attestation con `RootOfTrust` (`deviceLocked`, arranque `Verified`) verificable en backend. | Heurísticas de cliente, evadibles y con falsos positivos. No hay Play Integrity. La atestación es experimental y no se ha contrastado con cadenas de un dispositivo real. |
+| [MASVS-RESILIENCE-1](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-1/) | La app valida la integridad de la plataforma. | **parcial** | `checkRoot`, `checkHooking` y `checkEmulator` (opt-in, default `false`); Key Attestation con `RootOfTrust` (`deviceLocked`, arranque `Verified`) verificable en backend. Chequeos opt-in de overlay, accesibilidad, captura, clon, ADB y VPN ([ADR-012](adr/ADR-012-defensas-malware-en-pantalla.md)). | Heurísticas de cliente, evadibles y con falsos positivos. No hay Play Integrity. La atestación es experimental y no se ha contrastado con cadenas de un dispositivo real. Overlay y captura no se han medido en hardware. |
 | [MASVS-RESILIENCE-2](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-2/) | La app implementa anti-tampering. | **parcial** | Pin de política/certificado en `TakyaIntegrityPin.CONFIG`; hashes de `classes*.dex`; verificación de firma; `takya verify-integrity`; políticas `report_only` / `callback` / `fail_fast`. | Un atacante con el APK puede reescribir el DEX (el formato del pin es público). Las `.so` no se hashean. El cifrado de strings aún no está ligado a la firma (ADR-011, propuesto). Sin `checkSignature` los hashes se pueden regenerar. |
 | [MASVS-RESILIENCE-3](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-3/) | La app implementa anti-análisis estático. | **parcial** | Cifrado de strings, polimorfismo por build, ofuscación de recursos, `@TakyaFlatten` opt-in, recorte de `SourceFile`. R8 sigue siendo quien renombra identificadores. | No hay ofuscación nativa del `.so`, ni cifrado de clases, ni virtualización. Literales excluidos (reflexión, enums por defecto, `min_length`) siguen en claro. Un analista con el APK puede extraer strings en runtime. |
 | [MASVS-RESILIENCE-4](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-4/) | La app implementa anti-análisis dinámico. | **parcial** | Detección de debug (`debuggable`, debugger, `TracerPid`); hooking opt-in (Frida/Xposed/maps); probe conservador de trampolines en `libtakya_runtime_jni`. | No hay anti-debug continuo, ni detección de todos los instrumentadores, ni respuesta RASP más allá de la política configurada. Magisk Hide / Frida renombrado pueden no verse. |
@@ -48,6 +48,7 @@ mecanismo; no significa que un laboratorio no pueda saltárselo.
 | [MASTG-TEST-0352](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0352/) References to Debugging Detection APIs | RESILIENCE-4 | **cubre** (si integridad + `checkDebug`) | Java (`Debug.isDebuggerConnected`, `FLAG_DEBUGGABLE`) y nativo (`TracerPid`). |
 | [MASTG-TEST-0353](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0353/) Runtime Use of Debugging Detection APIs | RESILIENCE-4 | **parcial** | Corre cuando la app llama a `TakyaIntegrity.check`. No hay re-chequeo continuo en cada pantalla. |
 | [MASTG-TEST-0341](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0341/) Runtime Use of Hook Detection Techniques | RESILIENCE-4 | **parcial** | `checkHooking` busca artefactos de Frida/Xposed/LSPosed/Zygisk en maps, hilos y clases. No instrumenta cada API sensible ni garantiza abortar el hook. |
+| Overlay / tapjacking, accesibilidad abusiva, captura de pantalla | RESILIENCE-1 / plataforma | **parcial** | Helpers `TakyaScreenGuard` (`filterTouchesWhenObscured`, `FLAG_SECURE`, `HIDE_OVERLAY_WINDOWS`, `ScreenCaptureCallback`) y chequeos opt-in. `QUERY_ALL_PACKAGES` no se usa. La app tiene que llamar a los helpers en las vistas sensibles. |
 
 ## Controles MASVS que Takya no pretende cubrir
 
@@ -59,10 +60,11 @@ pinning y la lógica de autorización no forman parte de Takya.
 ## Cómo usar este mapeo
 
 1. Parte de `report_only` y del informe `takya-report.json` / HTML.
-2. Activa root/hooking/emulador solo si aceptas heurísticas y mides falsos positivos.
+2. Activa root/hooking/emulador y los chequeos de malware en pantalla solo si aceptas heurísticas y mides falsos positivos.
 3. Verifica Key Attestation **en el servidor**, con challenge de un solo uso.
 4. Encarga una prueba MASTG real sobre **tu** APK firmado: este documento no la reemplaza.
 
 Referencias internas: [ADR-006](adr/ADR-006-integridad-runtime-y-modelo-de-amenazas.md),
 [ADR-010](adr/ADR-010-key-attestation.md),
+[ADR-012](adr/ADR-012-defensas-malware-en-pantalla.md),
 [production-guide.md](production-guide.md).

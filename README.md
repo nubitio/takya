@@ -22,6 +22,7 @@ Versión publicada: [v1.0.1](https://github.com/nubitio/takya/releases/tag/v1.0.
 | **Cifrado de strings** | Literales `const-string` elegibles a una bóveda ChaCha20, clave por build, exclusiones para reflexión, enums, Compose y JNI. Modos de bóveda `dex` y `native`. |
 | **Pin de integridad DEX** | Política, chequeos y SHA-256 del certificado esperado quedan en `TakyaIntegrityPin.CONFIG` **antes** de hashear. `assets/takya-integrity.json` solo aporta hashes DEX. |
 | **Root, hooking y emulador** | Chequeos opt-in (`checkRoot`, `checkHooking`, `checkEmulator`), apagados por defecto. Heurísticas de cliente, con fallback Java si el `.so` no carga. |
+| **Malware en pantalla** | Opt-in (`checkOverlay`, `checkAccessibility`, `checkScreenCapture`, `checkAppClone`, `checkDeveloperOptions`, `checkVpn`). Helpers `TakyaScreenGuard` para overlay, `FLAG_SECURE` y captura. Ver [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). |
 | **Key Attestation** | Helper `TakyaKeyAttestation` en el AAR y verificación en backend con `takya verify-attestation` (cadena, challenge, paquete/certificado, revocación). Experimental: ver caveats. |
 | **Políticas** | `report_only`, `callback` y `fail_fast`. La ausencia del manifiesto no degrada `fail_fast` a `report_only`. |
 
@@ -111,7 +112,13 @@ takya verify-attestation --chain chain.pem --challenge "$NONCE" \
     "expectedCertSha256": "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91",
     "checkRoot": false,
     "checkHooking": false,
-    "checkEmulator": false
+    "checkEmulator": false,
+    "checkOverlay": false,
+    "checkAccessibility": false,
+    "checkScreenCapture": false,
+    "checkAppClone": false,
+    "checkDeveloperOptions": false,
+    "checkVpn": false
   }
 }
 ```
@@ -163,6 +170,12 @@ takya {
                 checkRoot.set(false)
                 checkHooking.set(false)
                 checkEmulator.set(false)
+                checkOverlay.set(false)
+                checkAccessibility.set(false)
+                checkScreenCapture.set(false)
+                checkAppClone.set(false)
+                checkDeveloperOptions.set(false)
+                checkVpn.set(false)
             }
         }
     }
@@ -176,7 +189,8 @@ La app host llama:
 ```kotlin
 val result = TakyaIntegrity.check(context)
 // result.valid, signatureMatches, dexMatches, debuggable, findings, nativeAvailable,
-// rootDetected, hookingDetected, emulatorDetected, …
+// rootDetected, hookingDetected, emulatorDetected,
+// overlayDetected, accessibilityDetected, screenCaptureDetected, …
 ```
 
 Resolución desde GitHub Packages (registro interino): [docs/production-guide.md](docs/production-guide.md).
@@ -211,12 +225,15 @@ Takya **no** garantiza, por sí solo:
 - secretos de servidor, pinning gestionado por el backend, ni autorización;
 - equivalencia con Play Integrity API;
 - ausencia de falsos positivos en `checkRoot` / `checkHooking` / `checkEmulator` (ROMs de usuario, `userdebug`, GLib, granjas de emuladores);
+- ausencia de falsos positivos en overlay / accesibilidad / captura / clon / ADB / VPN (TalkBack no allowlisted, DeX, VPN corporativa, dispositivos de QA);
 - Key Attestation en dispositivos sin TEE, ni un verificador ya contrastado con cadenas de hardware real (hoy es experimental y se ha probado con cadenas de test);
 - que el cifrado de strings sea white-box: la clave vive en el APK (modo `dex`) o se recupera en el `.so` (modo `native`).
 
 El pin DEX obliga a tocar código en lugar de reescribir un JSON; el formato es público. Las `.so` no entran en los hashes DEX. Detalle: [ADR-006](docs/adr/ADR-006-integridad-runtime-y-modelo-de-amenazas.md), [ADR-010](docs/adr/ADR-010-key-attestation.md), [docs/masvs-mapping.md](docs/masvs-mapping.md).
 
 La clave del vault **aún no** está ligada a la firma del APK ([ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md), propuesto).
+
+Las defensas frente a malware en pantalla (overlay, accesibilidad, captura, clon) están en [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md).
 
 ## Desarrollo
 

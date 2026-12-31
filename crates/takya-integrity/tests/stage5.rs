@@ -188,6 +188,56 @@ fn pins_opt_in_environment_checks_in_the_dex() {
 }
 
 #[test]
+fn pins_opt_in_on_screen_checks_in_the_dex() {
+    let apk = zip_apk(&[
+        ("AndroidManifest.xml", b"manifest"),
+        ("classes.dex", &app_dex()),
+    ]);
+    let mut opts = options();
+    opts.checks.check_overlay = true;
+    opts.checks.check_accessibility = true;
+    opts.checks.check_screen_capture = true;
+    opts.checks.check_app_clone = true;
+    opts.checks.check_developer_options = true;
+    opts.checks.check_vpn = true;
+    opts.checks.accessibility_allowlist = vec!["com.example.reader".into()];
+    let (protected, report) = protect_integrity_bytes(&apk, ArchiveKind::Apk, &opts).unwrap();
+    assert!(
+        report.checks.check_overlay && report.checks.check_accessibility && report.checks.check_vpn
+    );
+    let pin = pinned_from_apk(&protected);
+    assert!(
+        pin.check_overlay
+            && pin.check_accessibility
+            && pin.check_screen_capture
+            && pin.check_app_clone
+            && pin.check_developer_options
+            && pin.check_vpn
+    );
+    assert_eq!(pin.accessibility_allowlist, vec!["com.example.reader"]);
+    let manifest = String::from_utf8(zip_entry(&protected, "assets/takya-integrity.json")).unwrap();
+    assert!(manifest.contains("\"checkOverlay\":true"));
+    assert!(manifest.contains("\"accessibilityAllowlist\":[\"com.example.reader\"]"));
+    let ok = verify_archive_bytes(&protected, ArchiveKind::Apk, None).unwrap();
+    assert!(ok.is_valid(), "{:?}", ok.findings);
+
+    let forged = manifest.replace("\"checkOverlay\":true", "\"checkOverlay\":false");
+    let tampered = zip_apk(&[
+        ("AndroidManifest.xml", b"manifest"),
+        ("classes.dex", &zip_entry(&protected, "classes.dex")),
+        ("assets/takya-integrity.json", forged.as_bytes()),
+    ]);
+    let bad = verify_archive_bytes(&tampered, ArchiveKind::Apk, None).unwrap();
+    assert!(
+        bad.findings
+            .iter()
+            .any(|f| f.contains("does not match the settings pinned")),
+        "{:?}",
+        bad.findings
+    );
+}
+
+#[test]
 fn rejects_missing_cert_when_signature_check_enabled() {
     let apk = zip_apk(&[("classes.dex", b"dex")]);
     let mut opts = options();

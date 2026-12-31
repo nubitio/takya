@@ -24,6 +24,13 @@ data class TakyaConfigModel(
     val checkRoot: Boolean,
     val checkHooking: Boolean,
     val checkEmulator: Boolean,
+    val checkOverlay: Boolean,
+    val checkAccessibility: Boolean,
+    val checkScreenCapture: Boolean,
+    val checkAppClone: Boolean,
+    val checkDeveloperOptions: Boolean,
+    val checkVpn: Boolean,
+    val accessibilityAllowlist: List<String>,
     val vaultMode: String,
     val enumInitializers: Boolean,
     val flattenEnabled: Boolean,
@@ -72,7 +79,14 @@ object TakyaConfigJson {
         sb.append("    \"enableJni\": ").append(model.enableJni).append(",\n")
         sb.append("    \"checkRoot\": ").append(model.checkRoot).append(",\n")
         sb.append("    \"checkHooking\": ").append(model.checkHooking).append(",\n")
-        sb.append("    \"checkEmulator\": ").append(model.checkEmulator).append("\n")
+        sb.append("    \"checkEmulator\": ").append(model.checkEmulator).append(",\n")
+        sb.append("    \"checkOverlay\": ").append(model.checkOverlay).append(",\n")
+        sb.append("    \"checkAccessibility\": ").append(model.checkAccessibility).append(",\n")
+        sb.append("    \"checkScreenCapture\": ").append(model.checkScreenCapture).append(",\n")
+        sb.append("    \"checkAppClone\": ").append(model.checkAppClone).append(",\n")
+        sb.append("    \"checkDeveloperOptions\": ").append(model.checkDeveloperOptions).append(",\n")
+        sb.append("    \"checkVpn\": ").append(model.checkVpn).append(",\n")
+        sb.append("    \"accessibilityAllowlist\": ").append(stringArray(model.accessibilityAllowlist)).append("\n")
         sb.append("  },\n")
         sb.append("  \"controlFlowFlattening\": {\n")
         sb.append("    \"enabled\": ").append(model.flattenEnabled).append(",\n")

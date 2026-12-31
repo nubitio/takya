@@ -22,9 +22,21 @@ public final class TakyaIntegrityResult {
     public final boolean rootDetected;
     public final boolean hookingDetected;
     public final boolean emulatorDetected;
+    public final boolean overlayDetected;
+    public final boolean accessibilityDetected;
+    public final boolean screenCaptureDetected;
+    public final boolean appCloneDetected;
+    public final boolean developerOptionsDetected;
+    public final boolean vpnDetected;
     public final int rootSignals;
     public final int hookingSignals;
     public final int emulatorSignals;
+    public final int overlaySignals;
+    public final int accessibilitySignals;
+    public final int screenCaptureSignals;
+    public final int appCloneSignals;
+    public final int developerOptionsSignals;
+    public final int vpnSignals;
     public final List<String> findings;
 
     public TakyaIntegrityResult(
@@ -71,6 +83,64 @@ public final class TakyaIntegrityResult {
             int hookingSignals,
             int emulatorSignals,
             List<String> findings) {
+        this(
+                valid,
+                signatureMatches,
+                dexMatches,
+                debuggable,
+                debuggerAttached,
+                nativeTracerDetected,
+                suspiciousMapsDetected,
+                nativeAvailable,
+                rootDetected,
+                hookingDetected,
+                emulatorDetected,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                rootSignals,
+                hookingSignals,
+                emulatorSignals,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                findings);
+    }
+
+    public TakyaIntegrityResult(
+            boolean valid,
+            boolean signatureMatches,
+            boolean dexMatches,
+            boolean debuggable,
+            boolean debuggerAttached,
+            boolean nativeTracerDetected,
+            boolean suspiciousMapsDetected,
+            boolean nativeAvailable,
+            boolean rootDetected,
+            boolean hookingDetected,
+            boolean emulatorDetected,
+            boolean overlayDetected,
+            boolean accessibilityDetected,
+            boolean screenCaptureDetected,
+            boolean appCloneDetected,
+            boolean developerOptionsDetected,
+            boolean vpnDetected,
+            int rootSignals,
+            int hookingSignals,
+            int emulatorSignals,
+            int overlaySignals,
+            int accessibilitySignals,
+            int screenCaptureSignals,
+            int appCloneSignals,
+            int developerOptionsSignals,
+            int vpnSignals,
+            List<String> findings) {
         this.valid = valid;
         this.signatureMatches = signatureMatches;
         this.dexMatches = dexMatches;
@@ -82,9 +152,21 @@ public final class TakyaIntegrityResult {
         this.rootDetected = rootDetected;
         this.hookingDetected = hookingDetected;
         this.emulatorDetected = emulatorDetected;
+        this.overlayDetected = overlayDetected;
+        this.accessibilityDetected = accessibilityDetected;
+        this.screenCaptureDetected = screenCaptureDetected;
+        this.appCloneDetected = appCloneDetected;
+        this.developerOptionsDetected = developerOptionsDetected;
+        this.vpnDetected = vpnDetected;
         this.rootSignals = rootSignals;
         this.hookingSignals = hookingSignals;
         this.emulatorSignals = emulatorSignals;
+        this.overlaySignals = overlaySignals;
+        this.accessibilitySignals = accessibilitySignals;
+        this.screenCaptureSignals = screenCaptureSignals;
+        this.appCloneSignals = appCloneSignals;
+        this.developerOptionsSignals = developerOptionsSignals;
+        this.vpnSignals = vpnSignals;
         this.findings = Collections.unmodifiableList(new ArrayList<String>(findings));
     }
 
@@ -112,12 +194,36 @@ public final class TakyaIntegrityResult {
                 + hookingDetected
                 + ", emulatorDetected="
                 + emulatorDetected
+                + ", overlayDetected="
+                + overlayDetected
+                + ", accessibilityDetected="
+                + accessibilityDetected
+                + ", screenCaptureDetected="
+                + screenCaptureDetected
+                + ", appCloneDetected="
+                + appCloneDetected
+                + ", developerOptionsDetected="
+                + developerOptionsDetected
+                + ", vpnDetected="
+                + vpnDetected
                 + ", rootSignals="
                 + rootSignals
                 + ", hookingSignals="
                 + hookingSignals
                 + ", emulatorSignals="
                 + emulatorSignals
+                + ", overlaySignals="
+                + overlaySignals
+                + ", accessibilitySignals="
+                + accessibilitySignals
+                + ", screenCaptureSignals="
+                + screenCaptureSignals
+                + ", appCloneSignals="
+                + appCloneSignals
+                + ", developerOptionsSignals="
+                + developerOptionsSignals
+                + ", vpnSignals="
+                + vpnSignals
                 + ", findings="
                 + findings
                 + "}";

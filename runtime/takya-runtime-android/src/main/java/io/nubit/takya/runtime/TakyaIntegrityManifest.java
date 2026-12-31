@@ -17,6 +17,13 @@ public final class TakyaIntegrityManifest {
     public final boolean checkRoot;
     public final boolean checkHooking;
     public final boolean checkEmulator;
+    public final boolean checkOverlay;
+    public final boolean checkAccessibility;
+    public final boolean checkScreenCapture;
+    public final boolean checkAppClone;
+    public final boolean checkDeveloperOptions;
+    public final boolean checkVpn;
+    public final List<String> accessibilityAllowlist;
     public final List<String> dexNames;
     public final List<String> dexHashes;
 
@@ -30,6 +37,13 @@ public final class TakyaIntegrityManifest {
             boolean checkRoot,
             boolean checkHooking,
             boolean checkEmulator,
+            boolean checkOverlay,
+            boolean checkAccessibility,
+            boolean checkScreenCapture,
+            boolean checkAppClone,
+            boolean checkDeveloperOptions,
+            boolean checkVpn,
+            List<String> accessibilityAllowlist,
             List<String> dexNames,
             List<String> dexHashes) {
         this.policy = policy;
@@ -41,6 +55,13 @@ public final class TakyaIntegrityManifest {
         this.checkRoot = checkRoot;
         this.checkHooking = checkHooking;
         this.checkEmulator = checkEmulator;
+        this.checkOverlay = checkOverlay;
+        this.checkAccessibility = checkAccessibility;
+        this.checkScreenCapture = checkScreenCapture;
+        this.checkAppClone = checkAppClone;
+        this.checkDeveloperOptions = checkDeveloperOptions;
+        this.checkVpn = checkVpn;
+        this.accessibilityAllowlist = accessibilityAllowlist;
         this.dexNames = dexNames;
         this.dexHashes = dexHashes;
     }
@@ -59,6 +80,13 @@ public final class TakyaIntegrityManifest {
         boolean checkRoot = boolField(json, "checkRoot", false);
         boolean checkHooking = boolField(json, "checkHooking", false);
         boolean checkEmulator = boolField(json, "checkEmulator", false);
+        boolean checkOverlay = boolField(json, "checkOverlay", false);
+        boolean checkAccessibility = boolField(json, "checkAccessibility", false);
+        boolean checkScreenCapture = boolField(json, "checkScreenCapture", false);
+        boolean checkAppClone = boolField(json, "checkAppClone", false);
+        boolean checkDeveloperOptions = boolField(json, "checkDeveloperOptions", false);
+        boolean checkVpn = boolField(json, "checkVpn", false);
+        List<String> allowlist = stringArrayField(json, "accessibilityAllowlist");
         List<String> names = new ArrayList<String>();
         List<String> hashes = new ArrayList<String>();
         parseDexArray(json, names, hashes);
@@ -72,6 +100,13 @@ public final class TakyaIntegrityManifest {
                 checkRoot,
                 checkHooking,
                 checkEmulator,
+                checkOverlay,
+                checkAccessibility,
+                checkScreenCapture,
+                checkAppClone,
+                checkDeveloperOptions,
+                checkVpn,
+                allowlist,
                 names,
                 hashes);
     }
@@ -173,6 +208,34 @@ public final class TakyaIntegrityManifest {
             return false;
         }
         return fallback;
+    }
+
+    private static List<String> stringArrayField(String json, String key) {
+        List<String> values = new ArrayList<String>();
+        int idx = json.indexOf("\"" + key + "\"");
+        if (idx < 0) {
+            return values;
+        }
+        int bracket = json.indexOf('[', idx);
+        int end = json.indexOf(']', bracket + 1);
+        if (bracket < 0 || end < 0) {
+            return values;
+        }
+        String array = json.substring(bracket + 1, end);
+        int cursor = 0;
+        while (true) {
+            int first = array.indexOf('"', cursor);
+            if (first < 0) {
+                break;
+            }
+            int second = array.indexOf('"', first + 1);
+            if (second < 0) {
+                break;
+            }
+            values.add(array.substring(first + 1, second));
+            cursor = second + 1;
+        }
+        return values;
     }
 
     private static String quotedAfter(String json, int keyIndex) {
