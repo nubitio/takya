@@ -4,7 +4,15 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [Versionado Semántico](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [1.1.0] - 2026-12-31
+
+Cifrado de strings ligado a la firma (ADR-011) y defensas opt-in frente a
+malware en pantalla (ADR-012). Los flags nuevos están apagados por defecto: un
+`takya.json` o un pin de 1.0.x sigue siendo válido.
+
+La 1.0.2 se preparó en el árbol (documentación, checksums del CLI 1.0.1 y
+preparación de registros públicos) pero **no se etiquetó ni publicó**. 1.1.0 es
+la siguiente versión publicable después de 1.0.1 e incluye esos cambios.
 
 ### Añadido
 
@@ -38,19 +46,40 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   amenazas, falsos positivos y política de Play (`QUERY_ALL_PACKAGES` no se
   exige; el AAR declara `<queries>` solo para clonadores conocidos).
 
-### Notas
+### Notas de actualización
 
+- Los flags nuevos son **opt-in** y valen `false` si se omiten:
+  `stringEncryption.signatureBinding` / `--bind-to-signature`, y
+  `checkOverlay`, `checkAccessibility`, `checkScreenCapture`, `checkAppClone`,
+  `checkDeveloperOptions`, `checkVpn`. Un config 1.0 sigue cifrando strings y
+  verificando integridad como antes.
+- `signatureBinding` exige el AAR `takya-runtime-android` **1.1.0** (campo
+  `BIND` y `TakyaSignature`). El CLI y el AAR deben ser de la misma versión
+  cuando hay `--integrity` o binding. Hoy no se combina con
+  `vaultMode = "native"`.
+- Un pin TKI1 de 38 bytes de 1.0.x sigue decodificando: los chequeos nuevos
+  quedan apagados. Overlay ocupa el bit 7; accesibilidad, captura, clon,
+  desarrollador y VPN van en la extensión. Reescribir
+  `assets/takya-integrity.json` no apaga los flags.
+- `android.permission.HIDE_OVERLAY_WINDOWS` **no** se declara en el AAR. La app
+  host lo añade si usa `TakyaScreenGuard.setHideOverlayWindows` (API 31+).
+  Activar `checkOverlay` no endurece la ventana solo: hay que llamar a los
+  helpers en las pantallas sensibles.
 - Estas señales de malware en pantalla son heurísticas de cliente. Empieza en
   `report_only`.
-- `HIDE_OVERLAY_WINDOWS` no se declara en el AAR: la app host lo añade si usa
-  el helper.
 - Sin dispositivo no se ha medido overlay OEM, captura real ni
   `ScreenCaptureCallback` en hardware.
+- El plugin 1.1.0, cuando se publique, descargará el CLI **1.0.1**: no hay
+  release v1.0.2, y un release no puede llevar los checksums de sí mismo. Los
+  checksums de 1.1.0 se registrarán después. Hasta entonces, para las
+  capacidades de 1.1.0 usa el CLI y el AAR 1.1.0 (o `localBinaryPath`).
 
 ## [1.0.2] - 2026-12-31
 
 Preparación de distribución y presentación. El motor, el CLI y el AAR no
-cambian de comportamiento respecto a 1.0.1.
+cambian de comportamiento respecto a 1.0.1. Esta versión se documentó en el
+árbol y **no se etiquetó ni publicó**; el contenido llega a consumidores en
+1.1.0.
 
 ### Añadido
 
@@ -192,6 +221,7 @@ Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
 - `stringEncryption.enabled` es `true` por defecto: un config que lo omita sigue
   cifrando strings.
 
+[1.1.0]: https://github.com/nubitio/takya/compare/v1.0.1...HEAD
 [1.0.2]: https://github.com/nubitio/takya/compare/v1.0.1...HEAD
 [1.0.1]: https://github.com/nubitio/takya/releases/tag/v1.0.1
 [1.0.0]: https://github.com/nubitio/takya/releases/tag/v1.0.0

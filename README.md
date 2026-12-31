@@ -9,7 +9,7 @@
 
 El nombre viene del quechua *takyay*: firmeza, solidez. El posicionamiento está en [ADR-001](docs/adr/ADR-001-nombre-y-posicionamiento.md). Takya **complementa** a R8: R8 ya hace shrinking, inlining, desugaring y el renombrado base. Takya reescribe el DEX ya optimizado y añade las capas que R8 no cubre.
 
-Versión publicada: [v1.0.1](https://github.com/nubitio/takya/releases/tag/v1.0.1). El árbol de `main` avanza hacia 1.0.2 (documentación, checksums del CLI 1.0.1 y preparación de registros públicos). El detalle de cambios está en [CHANGELOG.md](CHANGELOG.md).
+Versión publicada: [v1.0.1](https://github.com/nubitio/takya/releases/tag/v1.0.1). El árbol de `main` avanza hacia 1.1.0 (cifrado ligado a la firma, defensas frente a malware en pantalla). La 1.0.2 se preparó en el árbol y no se publicó. El detalle de cambios está en [CHANGELOG.md](CHANGELOG.md).
 
 ## Qué hace hoy
 
@@ -142,8 +142,10 @@ dependencies {
 takya {
     enabled.set(true)
     // Sin localBinaryPath el plugin descarga el CLI publicado y verifica su SHA-256.
-    // cliVersion / runtimeVersion por defecto: 1.0.0 en el plugin 1.0.1 ya publicado;
-    // el árbol 1.0.2 apunta a 1.0.1. En este repo los samples usan un binario local.
+    // cliVersion / runtimeVersion por defecto: 1.0.1 (última versión publicada
+    // con checksums). El árbol 1.1.0 sigue apuntando a 1.0.1: un release no
+    // puede llevar los checksums de sí mismo. En este repo los samples usan
+    // un binario local.
     variants {
         register("release") {
             stringEncryption {
