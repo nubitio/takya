@@ -42,6 +42,12 @@ pub struct PassConfig {
     pub vault_mode: VaultMode,
     /// `0` selects the automatic shard count (`> 1` when the vault is large enough).
     pub vault_shards: u32,
+    /// Bind the vault key to the signing certificate (ADR-011). Off by default.
+    pub signature_binding: bool,
+    /// Accepted signing-certificate SHA-256 fingerprints (32 bytes each) when
+    /// `signature_binding` is set. An app signed with any of these recovers the
+    /// key; any other signature breaks string decryption.
+    pub bind_certs: Vec<[u8; 32]>,
     /// Also encrypt the literals in the static initialiser of enum classes: constant names
     /// and constructor arguments. Off by default (ADR-004).
     pub enum_initializers: bool,
@@ -65,6 +71,8 @@ impl Default for PassConfig {
             seed_source_osrng: false,
             vault_mode: VaultMode::Dex,
             vault_shards: 0,
+            signature_binding: false,
+            bind_certs: Vec::new(),
             enum_initializers: false,
             flatten_enabled: false,
             flatten_methods: Vec::new(),

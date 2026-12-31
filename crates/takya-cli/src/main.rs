@@ -113,6 +113,13 @@ struct ProtectArgs {
     /// Expected APK signing certificate SHA-256 (hex or colon-separated)
     #[arg(long = "expected-cert-sha256")]
     expected_cert_sha256: Option<String>,
+    /// Bind the string-vault key to the signing certificate (ADR-011)
+    #[arg(long = "bind-to-signature")]
+    bind_to_signature: bool,
+    /// Accepted signing-certificate SHA-256 for binding (repeatable; hex or
+    /// colon-separated). Defaults to --expected-cert-sha256 when omitted.
+    #[arg(long = "bind-cert-sha256")]
+    bind_cert_sha256: Vec<String>,
     /// Integrity policy: report_only, callback, fail_fast
     #[arg(long = "integrity-policy")]
     integrity_policy: Option<String>,
@@ -233,6 +240,12 @@ fn run(cli: Cli) -> CliResult<()> {
                 resource_dry_run: args.resource_dry_run,
                 integrity: args.integrity,
                 expected_cert_sha256: args.expected_cert_sha256,
+                signature_binding: if args.bind_to_signature {
+                    Some(true)
+                } else {
+                    None
+                },
+                bind_cert_sha256: args.bind_cert_sha256,
                 integrity_policy: args.integrity_policy,
                 check_signature: args.check_signature,
                 check_dex: args.check_dex,
@@ -463,6 +476,7 @@ fn protect_path(
         BuildSeed::resolve(seed_bytes.as_deref()).map_err(|e| CliError::protect(format!("{e}")))?;
     let vault_mode = VaultMode::parse(&resolved.string_encryption.vault_mode)
         .map_err(|e| CliError::config(format!("{e}")))?;
+    let bind_certs = resolve_bind_certs(&resolved, vault_mode)?;
     let pass_config = PassConfig {
         string_encryption_enabled: resolved.string_encryption.enabled,
         include_packages: resolved.string_encryption.include_packages.clone(),
@@ -473,6 +487,8 @@ fn protect_path(
         seed_source_osrng: matches!(build.source, takya_passes::SeedSource::OsRng),
         vault_mode,
         vault_shards: resolved.string_encryption.vault_shards,
+        signature_binding: resolved.signature_binding,
+        bind_certs,
         enum_initializers: resolved.string_encryption.enum_initializers,
         flatten_enabled: resolved.control_flow_flattening.enabled,
         flatten_methods: resolved.control_flow_flattening.methods.clone(),
@@ -860,6 +876,45 @@ fn run_benchmark(output_dir: &Path) -> CliResult<()> {
 }
 
 /// `--seed` / config seed wins; otherwise `TAKYA_BUILD_SEED`. Never logs the value.
+/// Resolve the accepted signing-certificate fingerprints for signature binding
+/// (ADR-011), or an empty vector when binding is off. Enforces the current
+/// limits: binding needs at least one fingerprint and does not yet support
+/// `vaultMode = "native"`.
+fn resolve_bind_certs(
+    resolved: &ResolvedProtect,
+    vault_mode: VaultMode,
+) -> CliResult<Vec<[u8; 32]>> {
+    if !resolved.signature_binding {
+        return Ok(Vec::new());
+    }
+    if vault_mode.is_native() {
+        return Err(CliError::config(
+            "stringEncryption.signatureBinding is not yet supported with vaultMode=native; \
+             use vaultMode=dex (ADR-011)",
+        ));
+    }
+    if resolved.bind_cert_sha256.is_empty() {
+        return Err(CliError::config(
+            "stringEncryption.signatureBinding needs at least one accepted certificate; \
+             pass --bind-cert-sha256 <hex> (repeatable) or --expected-cert-sha256",
+        ));
+    }
+    let mut certs = Vec::with_capacity(resolved.bind_cert_sha256.len());
+    for raw in &resolved.bind_cert_sha256 {
+        let normalized = takya_integrity::normalize_cert_sha256(raw)
+            .map_err(|e| CliError::config(format!("--bind-cert-sha256: {e}")))?;
+        let mut bytes = [0u8; 32];
+        for (i, slot) in bytes.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(&normalized[i * 2..i * 2 + 2], 16)
+                .map_err(|e| CliError::config(format!("--bind-cert-sha256: {e}")))?;
+        }
+        if !certs.contains(&bytes) {
+            certs.push(bytes);
+        }
+    }
+    Ok(certs)
+}
+
 fn resolve_explicit_seed(config_or_flag: Option<&str>) -> CliResult<Option<Vec<u8>>> {
     if let Some(seed) = config_or_flag {
         return Ok(Some(

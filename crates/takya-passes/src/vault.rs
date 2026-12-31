@@ -45,6 +45,7 @@ pub struct StringVault {
     payload: Option<VaultPayload>,
     native_mode: bool,
     shard_count_cfg: u32,
+    bind_certs: Vec<[u8; 32]>,
     finalized: bool,
 }
 
@@ -61,12 +62,23 @@ impl StringVault {
             payload: None,
             native_mode,
             shard_count_cfg: shard_count,
+            bind_certs: Vec::new(),
             finalized: false,
         }
     }
 
     pub fn master(&self) -> &[u8; 32] {
         &self.master
+    }
+
+    /// Bind the vault key to one or more signing-certificate SHA-256 fingerprints
+    /// (ADR-011). With an empty list the key stays stored as usual.
+    pub fn bind_to_signatures(&mut self, certs: Vec<[u8; 32]>) {
+        self.bind_certs = certs;
+    }
+
+    pub fn is_signature_bound(&self) -> bool {
+        !self.bind_certs.is_empty()
     }
 
     /// Record a call-site. Returns the logical index used until [`Self::finalize_layout`].
@@ -175,6 +187,7 @@ impl StringVault {
             &self.master,
             &encode_payload(payload),
             self.native_mode,
+            &self.bind_certs,
         )
     }
 }
@@ -215,12 +228,13 @@ pub fn site_salt(
     call_site_salt(master, &format!("{dex_name}|{class_desc}|{method}|{pc}"))
 }
 
-/// Install vault bytecode that materializes `KEY` and `PAYLOAD` in `<clinit>`.
+/// Install vault bytecode that materializes `KEY`, `PAYLOAD` and `BIND` in `<clinit>`.
 fn install_vault(
     dex: &mut DexFile,
     key: &[u8; 32],
     payload: &[u8],
     native_mode: bool,
+    bind_certs: &[[u8; 32]],
 ) -> Result<()> {
     let class_idx = dex.intern_type(VAULT_CLASS);
     let object_idx = dex.intern_type("Ljava/lang/Object;");
@@ -230,6 +244,7 @@ fn install_vault(
     let key_field = dex.intern_field(VAULT_CLASS, "KEY", "[B");
     let payload_field = dex.intern_field(VAULT_CLASS, "PAYLOAD", "[B");
     let nonce_field = dex.intern_field(VAULT_CLASS, "NONCE", "[B");
+    let bind_field = dex.intern_field(VAULT_CLASS, "BIND", "[B");
     let mode_field = dex.intern_field(VAULT_CLASS, "MODE", "I");
     let byte_array_type = dex.intern_type("[B") as u16;
 
@@ -238,7 +253,12 @@ fn install_vault(
             "method_ids overflow while injecting TakyaStringVault".into(),
         ));
     }
-    if key_field > 0xffff || payload_field > 0xffff || nonce_field > 0xffff || mode_field > 0xffff {
+    if key_field > 0xffff
+        || payload_field > 0xffff
+        || nonce_field > 0xffff
+        || bind_field > 0xffff
+        || mode_field > 0xffff
+    {
         return Err(PassError::Message(
             "field_ids overflow while injecting TakyaStringVault".into(),
         ));
@@ -249,6 +269,16 @@ fn install_vault(
     } else {
         (*key, [0u8; 32])
     };
+
+    // When bound, the stored key is not kept in KEY: the runtime recovers it
+    // from BIND using the installed app's signing certificate (ADR-011).
+    let bound = !bind_certs.is_empty();
+    let bind_table = if bound {
+        crate::sig_bind::build_bind_table(&stored_key, bind_certs)
+    } else {
+        Vec::new()
+    };
+    let key_bytes: &[u8] = if bound { &[] } else { &stored_key };
 
     let init_code = CodeItem {
         registers_size: 1,
@@ -264,11 +294,14 @@ fn install_vault(
         key_field as u16,
         payload_field as u16,
         nonce_field as u16,
+        bind_field as u16,
         mode_field as u16,
         native_mode,
-        &stored_key,
+        bound,
+        key_bytes,
         payload,
         &nonce,
+        &bind_table,
     )?;
 
     let class_data = ClassData {
@@ -283,6 +316,10 @@ fn install_vault(
             },
             EncodedField {
                 field_idx: nonce_field,
+                access_flags: ACC_PUBLIC | ACC_STATIC,
+            },
+            EncodedField {
+                field_idx: bind_field,
                 access_flags: ACC_PUBLIC | ACC_STATIC,
             },
             EncodedField {
@@ -334,18 +371,23 @@ fn build_vault_clinit(
     key_field: u16,
     payload_field: u16,
     nonce_field: u16,
+    bind_field: u16,
     mode_field: u16,
     native_mode: bool,
+    bound: bool,
     key: &[u8],
     payload: &[u8],
     nonce: &[u8],
+    bind_table: &[u8],
 ) -> Result<CodeItem> {
     let mut prefix = Vec::new();
     let mut arrays = Vec::new();
-    let mode_nibble = if native_mode { 1u16 } else { 0u16 };
+    // MODE bit 0 = native cipher, bit 1 = signature-bound (ADR-011).
+    let mode_nibble = (if native_mode { 1u16 } else { 0 }) | (if bound { 2u16 } else { 0 });
     prefix.push(0x0012 | (mode_nibble << 12));
     prefix.push(0x0067);
     prefix.push(mode_field);
+    // KEY is empty when bound; the runtime recovers it from BIND.
     emit_array_prefix(&mut prefix, byte_array_type, key_field, key, &mut arrays)?;
     emit_array_prefix(
         &mut prefix,
@@ -363,6 +405,15 @@ fn build_vault_clinit(
             &mut arrays,
         )?;
     }
+    // BIND is always materialized (empty when not bound) so the class shape is
+    // stable and TakyaStrings can read the field unconditionally.
+    emit_array_prefix(
+        &mut prefix,
+        byte_array_type,
+        bind_field,
+        bind_table,
+        &mut arrays,
+    )?;
     prefix.push(0x000e);
     if prefix.len() % 2 == 1 {
         prefix.push(0x0000);
@@ -421,6 +472,13 @@ fn emit_array_prefix(
     }
     insns.push(0x0023);
     insns.push(byte_array_type);
+    // An empty array needs no fill-array-data payload (a zero-length table is
+    // the not-bound case, and a zero-size payload is an awkward construct).
+    if data.is_empty() {
+        insns.push(0x0069);
+        insns.push(field_idx);
+        return Ok(());
+    }
     let fill_pc = insns.len();
     insns.push(0x0026);
     insns.push(0);
@@ -447,7 +505,9 @@ mod tests {
         let key = vec![0xabu8; 31];
         let payload = vec![0xcdu8; 17];
         let nonce = vec![0x5au8; 12];
-        let code = build_vault_clinit(7, 1, 2, 3, 4, true, &key, &payload, &nonce).unwrap();
+        let bind = vec![0x3cu8; 95];
+        let code = build_vault_clinit(7, 1, 2, 3, 4, 5, true, true, &key, &payload, &nonce, &bind)
+            .unwrap();
         let decoded = walk_instructions(&code.insns).unwrap();
         let mut payloads = 0;
         for insn in &decoded {
@@ -463,6 +523,25 @@ mod tests {
                 payloads += 1;
             }
         }
-        assert_eq!(payloads, 3, "key, payload and nonce payloads expected");
+        assert_eq!(
+            payloads, 4,
+            "key, payload, nonce and bind payloads expected"
+        );
+    }
+
+    // A not-bound vault must still verify: KEY carries the key, BIND is empty
+    // (no fill-array-data payload), and only three payloads are emitted.
+    #[test]
+    fn unbound_vault_emits_an_empty_bind_without_payload() {
+        let key = vec![0xabu8; 32];
+        let payload = vec![0xcdu8; 20];
+        let code =
+            build_vault_clinit(7, 1, 2, 3, 4, 5, false, false, &key, &payload, &[], &[]).unwrap();
+        let decoded = walk_instructions(&code.insns).unwrap();
+        let payloads = decoded.iter().filter(|i| i.opcode == 0x26).count();
+        assert_eq!(
+            payloads, 2,
+            "key and payload only; bind is empty, nonce absent"
+        );
     }
 }

@@ -219,7 +219,9 @@ Si la app falla al arrancar con `IllegalStateException: Takya vault key is missi
 2. `resourceObfuscation.dryRun = true`.
 3. Revisar `takya-report.json` y probar el APK firmado.
 4. Desactivar dry-run, fijar `expectedCertSha256` de Play, repetir la prueba.
-5. Activar pases opt-in (`stringEncryption.enumInitializers`, `vaultMode = "native"`, `@TakyaFlatten`, `@TakyaEncrypt`, `stripSourceFile`) solo en el código que lo necesite. La selección por anotación requiere la opción B; con la opción A, lista los métodos en `controlFlowFlattening.methods` del `takya.json`.
+5. Activar pases opt-in (`stringEncryption.enumInitializers`, `stringEncryption.signatureBinding`, `vaultMode = "native"`, `@TakyaFlatten`, `@TakyaEncrypt`, `stripSourceFile`) solo en el código que lo necesite. La selección por anotación requiere la opción B; con la opción A, lista los métodos en `controlFlowFlattening.methods` del `takya.json`.
+
+`stringEncryption.signatureBinding` (ADR-011, modo `dex`) liga la clave del vault a la firma: la clave no se guarda, sino envuelta por cada huella aceptada, y el runtime la recupera del certificado de la app instalada. Una app re-firmada no descifra sus strings, sin un chequeo booleano que parchear. Pasa las huellas con `--bind-cert-sha256` (repetible) o deja que tome `--expected-cert-sha256`; incluye la *App Signing Key* de Play y, si pruebas el APK de CI, también esa clave. Hoy no se combina con `vaultMode = "native"`.
 
 `@TakyaFlatten` reescribe métodos con `try`/`catch` y `packed-switch` / `sparse-switch`. Se omiten constructores, `fill-array-data` y frames cerca de 255 registros; el motivo queda en `warnings` de `takya-report.json`. `vaultMode = "native"` exige `libtakya_runtime_jni.so` y guarda la clave enmascarada.
 

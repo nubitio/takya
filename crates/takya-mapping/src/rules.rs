@@ -17,8 +17,11 @@ pub fn generate_keep_rules() -> String {
     public static byte[] KEY;
     public static byte[] PAYLOAD;
     public static byte[] NONCE;
+    public static byte[] BIND;
     public static int MODE;
 }
+# Signature-bound key recovery (ADR-011).
+-keep class io.nubit.takya.runtime.TakyaSignature { *; }
 -keep @interface io.nubit.takya.runtime.TakyaKeep
 -keep @interface io.nubit.takya.runtime.TakyaFlatten
 -keep @interface io.nubit.takya.runtime.TakyaEncrypt
