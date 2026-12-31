@@ -39,6 +39,8 @@ jobs:
         run: |
           cargo install cargo-deny --locked --version 0.18.9
           cargo deny check
+      - name: crates.io packaging dry-run
+        run: bash scripts/publish-dry-run.sh
       - name: JNI host harness
         run: |
           cargo build -p takya-runtime-jni
@@ -94,7 +96,7 @@ jobs:
         run: cargo build -p takya-cli
       - name: unit and TestKit tests
         working-directory: gradle-plugin
-        run: ./gradlew test functionalTest --no-configuration-cache -PtakyaCliBinary=../target/debug/takya
+        run: ./gradlew test functionalTest publishToMavenLocal --no-configuration-cache -PtakyaCliBinary=../target/debug/takya
 
   benchmark:
     name: protect benchmark

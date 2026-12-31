@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+categories = ["command-line-utilities", "development-tools"]
 
 [[bin]]
 name = "takya"

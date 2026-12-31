@@ -24,17 +24,56 @@ release.
 
 ## Publishing to the public registries (manual, not reversible)
 
-These steps need credentials and cannot be taken back, so they are deliberately left out of the
-workflow. Run them from a reviewed tag once the GitHub release looks right.
+These steps need credentials and cannot be taken back. They are **not** part of `release.yml`.
+[`.github/workflows/publish.yml`](.github/workflows/publish.yml) is `workflow_dispatch` only: it never
+runs on push, pull request or tag. Each registry stays off unless its boolean input is true **and**
+`confirm` equals `version`.
 
-- **crates.io** — the Rust crates, in dependency order:
-  `takya-dex`, `takya-mapping`, `takya-passes`, `takya-res`, `takya-integrity`, `takya-attestation`, `takya-cli`.
-  `cargo publish -p <crate>` for each, with `CARGO_REGISTRY_TOKEN` set.
-- **Maven Central** — `takya-runtime-android`. Stage `runtime/takya-runtime-android/build/dist-repository`
-  to a Sonatype OSSRH staging repo, verify, then release. The artifacts are already signed-checksummed;
-  Central also requires GPG signatures and `sources`/`javadoc` jars.
-- **Gradle Plugin Portal** — `io.nubit.takya`. `./gradlew publishPlugins` from `gradle-plugin/` with the
-  portal key/secret.
+Do not run that workflow until the GitHub release looks right **and** the accounts below exist.
+
+### Owner setup (once)
+
+1. **crates.io** — create a token and store it as the GitHub Actions secret `CARGO_REGISTRY_TOKEN`.
+   Confirm the crate names `takya-dex`, `takya-mapping`, `takya-passes`, `takya-res`,
+   `takya-integrity`, `takya-attestation` and `takya-cli` are available (or already owned).
+2. **Maven Central / Sonatype Central Portal** — register the namespace `io.nubit` (DNS or GitHub
+   verification). Create a Portal user token (`CENTRAL_USERNAME`, `CENTRAL_TOKEN`). Create a GPG key,
+   publish the public key to a public keyserver, and store the ASCII-armored private key as
+   `MAVEN_GPG_PRIVATE_KEY`, the key id as `MAVEN_GPG_KEY_ID`, and the passphrase as
+   `MAVEN_GPG_PASSPHRASE`.
+3. **Gradle Plugin Portal** — register an account, claim the plugin id `io.nubit.takya` on first
+   publication, and store `GRADLE_PUBLISH_KEY` and `GRADLE_PUBLISH_SECRET`.
+
+Until those namespaces and secrets exist, consumers keep using GitHub Releases and GitHub Packages.
+
+### What each registry publishes
+
+- **crates.io** — in dependency order:
+  `takya-dex`, `takya-mapping`, `takya-res`, `takya-attestation`, `takya-passes`, `takya-integrity`,
+  `takya-cli`. `takya-runtime-jni` has `publish = false` (it ships inside the AAR). `fuzz/` is not a
+  workspace member for publication.
+- **Maven Central** — `io.nubit.takya:takya-runtime-android`. The AAR build signs publications when
+  the in-memory GPG properties are set, attaches sources and an empty javadoc jar, and
+  `./gradlew :centralPortalBundle` zips `build/dist-repository`. The workflow uploads that bundle to
+  the Central Portal with `publishingType=USER_MANAGED`, so a human still clicks Publish after
+  validation.
+- **Gradle Plugin Portal** — `io.nubit.takya`. `./gradlew publishPlugins` from `gradle-plugin/` with
+  `GRADLE_PUBLISH_KEY` / `GRADLE_PUBLISH_SECRET`. Metadata (`website`, `vcsUrl`, tags) lives in
+  `gradle-plugin/build.gradle.kts`.
+
+Local checks that do **not** publish:
+
+```bash
+bash scripts/publish-dry-run.sh
+cd gradle-plugin && ./gradlew publishToMavenLocal
+# publishPlugins --validate-only talks to the Plugin Portal and needs API keys;
+# do not run it from CI.
+# AAR (needs Android SDK):
+cd runtime/takya-runtime-android && ./gradlew publishToMavenLocal
+```
+
+`cargo publish --dry-run` works for crates whose Takya dependencies are already on crates.io. Until
+the first crates.io release, dependent crates are checked with `cargo package --locked --no-verify`.
 
 After publishing the CLI, record checksums in
 `gradle-plugin/src/main/resources/takya-cli-checksums.properties`:

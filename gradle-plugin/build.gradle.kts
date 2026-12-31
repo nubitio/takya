@@ -1,9 +1,11 @@
+import org.gradle.plugin.compatibility.compatibility
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     kotlin("jvm") version "2.0.21"
-    `java-gradle-plugin`
+    id("com.gradle.plugin-publish") version "2.2.1"
     `maven-publish`
+    signing
 }
 
 group = "io.nubit.takya"
@@ -53,6 +55,28 @@ publishing {
     }
 }
 
+signing {
+    val inMemoryKey =
+        providers.gradleProperty("signingInMemoryKey")
+            .orElse(providers.environmentVariable("ORG_GRADLE_PROJECT_signingInMemoryKey"))
+            .orNull
+    val inMemoryKeyId =
+        providers.gradleProperty("signingInMemoryKeyId")
+            .orElse(providers.environmentVariable("ORG_GRADLE_PROJECT_signingInMemoryKeyId"))
+            .orNull
+    val inMemoryKeyPassword =
+        providers.gradleProperty("signingInMemoryKeyPassword")
+            .orElse(providers.environmentVariable("ORG_GRADLE_PROJECT_signingInMemoryKeyPassword"))
+            .orNull
+    if (!inMemoryKey.isNullOrBlank()) {
+        useInMemoryPgpKeys(inMemoryKeyId, inMemoryKey, inMemoryKeyPassword)
+        sign(publishing.publications)
+    } else {
+        // plugin-publish wires signing tasks; without a key they must stay idle.
+        isRequired = false
+    }
+}
+
 dependencies {
     compileOnly("com.android.tools.build:gradle-api:8.7.3")
     testImplementation(kotlin("test"))
@@ -71,12 +95,20 @@ configurations["functionalTestImplementation"].extendsFrom(configurations["testI
 configurations["functionalTestRuntimeOnly"].extendsFrom(configurations["testRuntimeOnly"])
 
 gradlePlugin {
+    website.set("https://github.com/nubitio/takya")
+    vcsUrl.set("https://github.com/nubitio/takya.git")
     plugins {
         create("takya") {
             id = "io.nubit.takya"
             implementationClass = "io.nubit.takya.gradle.TakyaPlugin"
             displayName = "Takya Android hardening"
             description = "Post-R8 APK/AAB hardening via the Takya Rust CLI"
+            tags.set(listOf("android", "takya", "obfuscation", "hardening", "r8"))
+            compatibility {
+                features {
+                    configurationCache = true
+                }
+            }
         }
     }
     testSourceSets(sourceSets["functionalTest"])

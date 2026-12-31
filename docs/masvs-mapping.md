@@ -1,0 +1,68 @@
+# Mapeo de Takya a OWASP MASVS v2 (RESILIENCE) y MASTG
+
+Este documento relaciona las capacidades **actuales** de Takya con
+[MASVS-RESILIENCE](https://mas.owasp.org/MASVS/11-MASVS-RESILIENCE/) y con las
+pruebas Android de [MASTG](https://mas.owasp.org/MASTG/tests/). No es una
+certificación ni un informe de pentest. MASVS trata la resiliencia como
+defensa en profundidad: su ausencia no es, por sí sola, una vulnerabilidad, y
+estos controles **no sustituyen** el resto de MASVS (almacenamiento, cripto,
+red, autenticación) ni la validación en servidor.
+
+Leyenda:
+
+- **cubre**: Takya aporta el mecanismo; la app tiene que activarlo y llamarlo.
+- **parcial**: hay señal o endurecimiento, con huecos explícitos.
+- **no cubre**: fuera de alcance o no implementado.
+
+Takya no endurece una app si el integrador no ejecuta `takya protect` / el
+plugin, no incluye `takya-runtime-android` cuando hace falta, o no invoca
+`TakyaIntegrity.check` / no verifica la atestación en el backend.
+
+## Controles MASVS-RESILIENCE
+
+| Control | Enunciado | Estado | Qué aporta Takya | Qué falta |
+|---|---|---|---|---|
+| [MASVS-RESILIENCE-1](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-1/) | La app valida la integridad de la plataforma. | **parcial** | `checkRoot`, `checkHooking` y `checkEmulator` (opt-in, default `false`); Key Attestation con `RootOfTrust` (`deviceLocked`, arranque `Verified`) verificable en backend. | Heurísticas de cliente, evadibles y con falsos positivos. No hay Play Integrity. La atestación es experimental y no se ha contrastado con cadenas de un dispositivo real. |
+| [MASVS-RESILIENCE-2](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-2/) | La app implementa anti-tampering. | **parcial** | Pin de política/certificado en `TakyaIntegrityPin.CONFIG`; hashes de `classes*.dex`; verificación de firma; `takya verify-integrity`; políticas `report_only` / `callback` / `fail_fast`. | Un atacante con el APK puede reescribir el DEX (el formato del pin es público). Las `.so` no se hashean. El cifrado de strings aún no está ligado a la firma (ADR-011, propuesto). Sin `checkSignature` los hashes se pueden regenerar. |
+| [MASVS-RESILIENCE-3](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-3/) | La app implementa anti-análisis estático. | **parcial** | Cifrado de strings, polimorfismo por build, ofuscación de recursos, `@TakyaFlatten` opt-in, recorte de `SourceFile`. R8 sigue siendo quien renombra identificadores. | No hay ofuscación nativa del `.so`, ni cifrado de clases, ni virtualización. Literales excluidos (reflexión, enums por defecto, `min_length`) siguen en claro. Un analista con el APK puede extraer strings en runtime. |
+| [MASVS-RESILIENCE-4](https://mas.owasp.org/MASVS/controls/MASVS-RESILIENCE-4/) | La app implementa anti-análisis dinámico. | **parcial** | Detección de debug (`debuggable`, debugger, `TracerPid`); hooking opt-in (Frida/Xposed/maps); probe conservador de trampolines en `libtakya_runtime_jni`. | No hay anti-debug continuo, ni detección de todos los instrumentadores, ni respuesta RASP más allá de la política configurada. Magisk Hide / Frida renombrado pueden no verse. |
+
+## Pruebas MASTG (Android)
+
+Las pruebas MASTG miden **presencia** de mecanismos, no su robustez. Un
+“cubre” aquí significa que una app integrada con Takya puede presentar el
+mecanismo; no significa que un laboratorio no pueda saltárselo.
+
+| Prueba | Relación | Estado | Notas |
+|---|---|---|---|
+| [MASTG-TEST-0324](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0324/) References to Root Detection Mechanisms | RESILIENCE-1 | **parcial** | Solo si `checkRoot=true`. Busca rutas `su`/Magisk/KernelSU, montajes y propiedades. Apagado por defecto. |
+| [MASTG-TEST-0325](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0325/) Runtime Use of Root Detection Techniques | RESILIENCE-1 | **parcial** | Igual: hay que activarlo y llamar a `TakyaIntegrity.check`. |
+| [MASTG-TEST-0351](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0351/) Runtime Use of Emulator Detection Techniques | RESILIENCE-1 | **parcial** | `checkEmulator` mira propiedades y nodos QEMU (`qemu_pipe`, `goldfish`). Default `false` para no romper CI ni granjas. |
+| [MASTG-TEST-0367](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0367/) Runtime Use of Virtual Device Detection Techniques | RESILIENCE-1 | **parcial** | Misma señal de emulador; no hay un detector aparte de “virtual device”. |
+| Key Attestation (`RootOfTrust`) | RESILIENCE-1 | **parcial** | `TakyaKeyAttestation` + `takya verify-attestation`. El backend debe emitir un nonce de un solo uso y comprobar paquete/certificado. No es Play Integrity. |
+| [MASTG-TEST-0224](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0224/) Usage of Insecure APK Signature Version | RESILIENCE-2 | **no cubre** | Takya no elige el esquema de firma. Tras `protect` hay que realinear y firmar con `apksigner` (v2/v3). |
+| [MASTG-TEST-0225](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0225/) Usage of Insecure APK Signature Key Size | RESILIENCE-2 | **no cubre** | La clave es del publicador. |
+| Integridad de `classes*.dex` y certificado (sucesor práctico de las comprobaciones de [MASTG-TEST-0047](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0047/), hoy deprecada) | RESILIENCE-2 | **parcial** | Hashes DEX + pin en el DEX + `PackageManager` / certificado esperado. [MASTG-TEST-0338](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0338/) habla de integridad de *almacenamiento* (HMAC de prefs/ficheros): Takya **no cubre** eso. |
+| [MASTG-TEST-0368](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0368/) Insufficient Obfuscation of Security-Relevant Java/Kotlin Code | RESILIENCE-3 | **parcial** | Strings cifrados, flatten opt-in, recursos ofuscados. El renombrado de clases/métodos lo hace R8, no Takya. El runtime `io.nubit.takya.runtime` se conserva a propósito (`-keep`). |
+| [MASTG-TEST-0369](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0369/) Insufficient Obfuscation of Security-Relevant Native Code | RESILIENCE-3 | **parcial** | El `.so` registra JNI desde `JNI_OnLoad` (sin `Java_io_nubit_takya_*` en `.dynsym`) y el vault `native` enmascara la clave. Sigue habiendo literales y lógica de detección analizables. |
+| [MASTG-TEST-0352](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0352/) References to Debugging Detection APIs | RESILIENCE-4 | **cubre** (si integridad + `checkDebug`) | Java (`Debug.isDebuggerConnected`, `FLAG_DEBUGGABLE`) y nativo (`TracerPid`). |
+| [MASTG-TEST-0353](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0353/) Runtime Use of Debugging Detection APIs | RESILIENCE-4 | **parcial** | Corre cuando la app llama a `TakyaIntegrity.check`. No hay re-chequeo continuo en cada pantalla. |
+| [MASTG-TEST-0341](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0341/) Runtime Use of Hook Detection Techniques | RESILIENCE-4 | **parcial** | `checkHooking` busca artefactos de Frida/Xposed/LSPosed/Zygisk en maps, hilos y clases. No instrumenta cada API sensible ni garantiza abortar el hook. |
+
+## Controles MASVS que Takya no pretende cubrir
+
+Almacenamiento seguro, criptografía de la app, autenticación, red, privacidad,
+código y plataforma (salvo las señales de resiliencia anteriores) siguen
+siendo responsabilidad de la app y de su backend. Play Integrity, certificate
+pinning y la lógica de autorización no forman parte de Takya.
+
+## Cómo usar este mapeo
+
+1. Parte de `report_only` y del informe `takya-report.json` / HTML.
+2. Activa root/hooking/emulador solo si aceptas heurísticas y mides falsos positivos.
+3. Verifica Key Attestation **en el servidor**, con challenge de un solo uso.
+4. Encarga una prueba MASTG real sobre **tu** APK firmado: este documento no la reemplaza.
+
+Referencias internas: [ADR-006](adr/ADR-006-integridad-runtime-y-modelo-de-amenazas.md),
+[ADR-010](adr/ADR-010-key-attestation.md),
+[production-guide.md](production-guide.md).

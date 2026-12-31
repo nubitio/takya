@@ -20,7 +20,8 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build -p takya-cli
-cd gradle-plugin && ./gradlew test functionalTest -PtakyaCliBinary=../target/debug/takya
+bash scripts/publish-dry-run.sh
+cd gradle-plugin && ./gradlew test functionalTest publishToMavenLocal -PtakyaCliBinary=../target/debug/takya
 ```
 
 4. No publiques crates en crates.io desde un PR de contribución salvo acuerdo explícito de los maintainers.
