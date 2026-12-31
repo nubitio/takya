@@ -4,6 +4,14 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [Versionado Semántico](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Cambiado
+
+- El plugin registra los checksums del CLI **1.1.0** (archivos de
+  `SHA256SUMS.txt` de la release v1.1.0 y SHA-256 de cada binario extraído) y
+  pasa `cliVersion` / `runtimeVersion` por defecto a **1.1.0**.
+
 ## [1.1.0] - 2026-12-31
 
 Cifrado de strings ligado a la firma (ADR-011) y defensas opt-in frente a
@@ -221,7 +229,8 @@ Mode)**, operando sobre el DEX ya optimizado; no reemplaza a R8, lo complementa.
 - `stringEncryption.enabled` es `true` por defecto: un config que lo omita sigue
   cifrando strings.
 
-[1.1.0]: https://github.com/nubitio/takya/compare/v1.0.1...HEAD
+[Sin publicar]: https://github.com/nubitio/takya/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/nubitio/takya/compare/v1.0.1...v1.1.0
 [1.0.2]: https://github.com/nubitio/takya/compare/v1.0.1...HEAD
 [1.0.1]: https://github.com/nubitio/takya/releases/tag/v1.0.1
 [1.0.0]: https://github.com/nubitio/takya/releases/tag/v1.0.0

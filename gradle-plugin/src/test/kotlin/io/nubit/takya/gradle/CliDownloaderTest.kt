@@ -102,7 +102,7 @@ class CliDownloaderTest {
     }
 
     @Test
-    fun publishedCliChecksumsCover101ForEveryClassifier() {
+    fun publishedCliChecksumsCover110ForEveryClassifier() {
         val checksums = Properties()
         BinaryResolver::class.java.classLoader
             .getResourceAsStream("takya-cli-checksums.properties")
@@ -117,14 +117,14 @@ class CliDownloaderTest {
                 "windows-aarch64",
             )
         for (classifier in classifiers) {
-            val binary = checksums.getProperty("1.0.1.$classifier")
-            val archive = checksums.getProperty("1.0.1.$classifier.archive")
+            val binary = checksums.getProperty("1.1.0.$classifier")
+            val archive = checksums.getProperty("1.1.0.$classifier.archive")
             assertTrue(binary != null && binary.matches(Regex("[0-9a-f]{64}")), classifier)
             assertTrue(archive != null && archive.matches(Regex("[0-9a-f]{64}")), classifier)
         }
         assertEquals(
-            "29593f32aefc395f1b26bfa651c8f2ec7811f782421110f05aa959b92cd04947",
-            checksums.getProperty("1.0.1.linux-x86_64.archive"),
+            "b2af9503b9ead669bcf1af088a7606b650ee674bb0300d59f389f6c7acc52d7e",
+            checksums.getProperty("1.1.0.linux-x86_64.archive"),
         )
     }
 
