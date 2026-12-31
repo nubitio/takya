@@ -9,7 +9,7 @@
 
 El nombre viene del quechua *takyay*: firmeza, solidez. El posicionamiento está en [ADR-001](docs/adr/ADR-001-nombre-y-posicionamiento.md). Takya **complementa** a R8: R8 ya hace shrinking, inlining, desugaring y el renombrado base. Takya reescribe el DEX ya optimizado y añade las capas que R8 no cubre.
 
-Versión publicada: [v1.0.1](https://github.com/nubitio/takya/releases/tag/v1.0.1). El árbol de `main` avanza hacia 1.1.0 (cifrado ligado a la firma, defensas frente a malware en pantalla). La 1.0.2 se preparó en el árbol y no se publicó. El detalle de cambios está en [CHANGELOG.md](CHANGELOG.md).
+Versión publicada: [v1.1.0](https://github.com/nubitio/takya/releases/tag/v1.1.0). El detalle de cambios está en [CHANGELOG.md](CHANGELOG.md).
 
 ## Qué hace hoy
 
@@ -37,12 +37,12 @@ La app endurecida necesita el AAR `takya-runtime-android` cuando hay cifrado de 
 Descarga el archivo de tu plataforma desde [GitHub Releases](https://github.com/nubitio/takya/releases) y verifica el SHA-256 contra `SHA256SUMS.txt` **antes** de ejecutarlo:
 
 ```bash
-# Ejemplo: Linux x86_64, v1.0.1
-curl -LO https://github.com/nubitio/takya/releases/download/v1.0.1/takya-v1.0.1-linux-x86_64.tar.gz
-curl -LO https://github.com/nubitio/takya/releases/download/v1.0.1/SHA256SUMS.txt
-grep ' takya-v1.0.1-linux-x86_64.tar.gz$' SHA256SUMS.txt | sha256sum -c
-tar -xzf takya-v1.0.1-linux-x86_64.tar.gz
-sudo install takya-v1.0.1-linux-x86_64/takya /usr/local/bin/takya
+# Ejemplo: Linux x86_64, v1.1.0
+curl -LO https://github.com/nubitio/takya/releases/download/v1.1.0/takya-v1.1.0-linux-x86_64.tar.gz
+curl -LO https://github.com/nubitio/takya/releases/download/v1.1.0/SHA256SUMS.txt
+grep ' takya-v1.1.0-linux-x86_64.tar.gz$' SHA256SUMS.txt | sha256sum -c
+tar -xzf takya-v1.1.0-linux-x86_64.tar.gz
+sudo install takya-v1.1.0-linux-x86_64/takya /usr/local/bin/takya
 takya --version
 ```
 
@@ -59,15 +59,15 @@ cargo install --path crates/takya-cli --locked
 
 Hasta que el AAR esté en Maven Central, las coordenadas Maven viven en GitHub Packages (pide un token `read:packages` incluso para paquetes públicos) o se toma el AAR de Releases:
 
-- Maven: `io.nubit.takya:takya-runtime-android:1.0.1`
-- Release: `takya-runtime-android-v1.0.1.aar`
-- Nativo: `libtakya_runtime_jni-v1.0.1-<abi>.so` (`arm64-v8a`, `armeabi-v7a`, `x86_64`)
+- Maven: `io.nubit.takya:takya-runtime-android:1.1.0`
+- Release: `takya-runtime-android-v1.1.0.aar`
+- Nativo: `libtakya_runtime_jni-v1.1.0-<abi>.so` (`arm64-v8a`, `armeabi-v7a`, `x86_64`)
 
 El CLI y el AAR deben ser de la misma versión cuando usas `--integrity` (hace falta `TakyaIntegrityPin` en el DEX).
 
 ### Plugin Gradle (opcional)
 
-El plugin 1.0.1 está en GitHub Packages. El Gradle Plugin Portal aún no está publicado. Sin `localBinaryPath`, el plugin descarga el CLI cuya versión indica `cliVersion`, verifica SHA-256 y lo cachea en `$GRADLE_USER_HOME/takya/cli`. Esa versión tiene que tener checksums en `takya-cli-checksums.properties`: un release no puede llevar los checksums de sí mismo, así que el valor por defecto va un paso por detrás.
+El plugin 1.1.0 está en GitHub Packages. El Gradle Plugin Portal aún no está publicado. Sin `localBinaryPath`, el plugin descarga el CLI cuya versión indica `cliVersion`, verifica SHA-256 y lo cachea en `$GRADLE_USER_HOME/takya/cli`. Esa versión tiene que tener checksums en `takya-cli-checksums.properties`: un release no puede llevar los checksums de sí mismo, así que el valor por defecto va un paso por detrás. El plugin 1.1.0 publicado usa por defecto el CLI **1.0.1**; este árbol ya registra los checksums de 1.1.0 y apunta `cliVersion` / `runtimeVersion` a **1.1.0**.
 
 ## Inicio rápido — CLI
 
@@ -132,19 +132,18 @@ Otros subcomandos: `inspect`, `verify`, `roundtrip`, `keep-rules`, `benchmark`. 
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.nubit.takya") version "1.0.1"
+    id("io.nubit.takya") version "1.1.0"
 }
 
 dependencies {
-    implementation("io.nubit.takya:takya-runtime-android:1.0.1")
+    implementation("io.nubit.takya:takya-runtime-android:1.1.0")
 }
 
 takya {
     enabled.set(true)
     // Sin localBinaryPath el plugin descarga el CLI publicado y verifica su SHA-256.
-    // cliVersion / runtimeVersion por defecto: 1.0.1 (última versión publicada
-    // con checksums). El árbol 1.1.0 sigue apuntando a 1.0.1: un release no
-    // puede llevar los checksums de sí mismo. En este repo los samples usan
+    // cliVersion / runtimeVersion por defecto: 1.0.1 en el plugin 1.1.0 ya
+    // publicado; este árbol apunta a 1.1.0. En este repo los samples usan
     // un binario local.
     variants {
         register("release") {
