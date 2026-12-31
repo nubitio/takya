@@ -56,6 +56,15 @@ public final class TakyaStrings {
             }
             byte[] loadedKey = TakyaStringVault.KEY;
             byte[] payload = TakyaStringVault.PAYLOAD;
+            if ((TakyaStringVault.MODE & 2) != 0) {
+                // Signature-bound (ADR-011): recover the key from the installed
+                // app's own signing certificate. A re-signed app recovers none.
+                loadedKey = TakyaSignature.recoverKey(TakyaStringVault.BIND);
+                if (loadedKey == null) {
+                    throw new IllegalStateException(
+                            "Takya vault key is not bound to this app's signature");
+                }
+            }
             if (loadedKey == null || loadedKey.length != 32) {
                 throw new IllegalStateException("Takya vault key is missing");
             }
@@ -73,7 +82,7 @@ public final class TakyaStrings {
         if (table == null || loadedMaster == null || physical < 0 || physical >= table.length) {
             throw new IllegalArgumentException("Takya string id out of range: " + physical);
         }
-        if (TakyaStringVault.MODE == 1) {
+        if ((TakyaStringVault.MODE & 1) != 0) {
             return TakyaNativeBridge.decryptString(
                     loadedMaster, TakyaStringVault.NONCE, TakyaStringVault.PAYLOAD, physical, salt);
         }

@@ -54,6 +54,9 @@ fn compile_stage2_dex() -> Option<PathBuf> {
         root.join(
             "runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaNativeBridge.java",
         ),
+        root.join(
+            "runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaSignature.java",
+        ),
         root.join("fixtures/java/Stage2Fixture.java"),
     ];
     let mut javac = Command::new("javac");
@@ -286,6 +289,9 @@ fn cross_language_decrypt_matches_java_runtime() {
         root.join(
             "runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaNativeBridge.java",
         ),
+        root.join(
+            "runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaSignature.java",
+        ),
         root.join("runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaStringsCheck.java"),
     ];
     let mut javac = Command::new("javac");
@@ -327,4 +333,49 @@ fn cross_language_decrypt_matches_java_runtime() {
         "Java decrypt failed: stdout={stdout} stderr={stderr}"
     );
     assert!(stdout.contains("OK decrypted"));
+}
+
+// ADR-011: with signature binding on (dex mode), the raw key must no longer sit
+// in the protected DEX — it is wrapped in the BIND table and recovered at
+// runtime from the signing certificate. Without binding the key is stored as
+// usual. Both artifacts must still verify.
+#[test]
+fn signature_binding_removes_the_raw_key_from_the_dex() {
+    let Some(dex_path) = compile_stage2_dex() else {
+        eprintln!("skipping stage2 integration: javac or d8 unavailable");
+        return;
+    };
+    let original = fs::read(&dex_path).unwrap();
+    let seed = b"integration-seed".to_vec();
+    let master = derive_key(Some(&seed)).unwrap();
+
+    let base = PassConfig {
+        include_packages: vec!["takya.fixtures".into()],
+        seed: Some(seed.clone()),
+        min_length: 1,
+        ..PassConfig::default()
+    };
+
+    // Unbound: the raw key is stored in the vault.
+    let mut report = TakyaReport::new();
+    let unbound = protect_dex(&original, "classes.dex", None, &base, &mut report).unwrap();
+    verify_dex(&unbound).unwrap();
+    assert!(
+        unbound.windows(32).any(|w| w == master),
+        "unbound vault should store the raw key"
+    );
+
+    // Bound: the key is wrapped, so the raw bytes must be absent.
+    let mut report = TakyaReport::new();
+    let bound_config = PassConfig {
+        signature_binding: true,
+        bind_certs: vec![[0x11u8; 32], [0x22u8; 32]],
+        ..base.clone()
+    };
+    let bound = protect_dex(&original, "classes.dex", None, &bound_config, &mut report).unwrap();
+    verify_dex(&bound).unwrap();
+    assert!(
+        !bound.windows(32).any(|w| w == master),
+        "bound vault must not store the raw key"
+    );
 }

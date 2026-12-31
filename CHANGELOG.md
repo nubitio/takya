@@ -4,6 +4,18 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [Versionado Semántico](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Añadido
+
+- **Cifrado de strings ligado a la firma** (`stringEncryption.signatureBinding`,
+  `--bind-to-signature`; ADR-011, modo `dex`). La clave del vault no se guarda:
+  se envuelve con la huella SHA-256 de cada certificado aceptado
+  (`--bind-cert-sha256`, repetible, o `--expected-cert-sha256` por defecto) y el
+  runtime la recupera del certificado de firma de la app instalada. Una app
+  re-firmada no descifra sus strings y no hay un chequeo booleano que parchear.
+  Apagado por defecto; hoy no se combina con `vaultMode = "native"`.
+
 ## [1.0.2] - 2026-12-31
 
 Preparación de distribución y presentación. El motor, el CLI y el AAR no
