@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to publish, e.g. 1.0.2 (no leading v).
+        description: Version to publish, e.g. 1.1.0 (no leading v).
         type: string
         required: true
       confirm:
