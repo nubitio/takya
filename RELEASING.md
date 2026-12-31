@@ -73,7 +73,7 @@ cd runtime/takya-runtime-android && ./gradlew publishToMavenLocal
 ```
 
 `cargo publish --dry-run` works for crates whose Takya dependencies are already on crates.io. Until
-the first crates.io release, dependent crates are checked with `cargo package --locked --no-verify`.
+the first crates.io release, dependent crates are checked with `cargo package --locked --list`.
 
 After publishing the CLI, record checksums in
 `gradle-plugin/src/main/resources/takya-cli-checksums.properties`:
