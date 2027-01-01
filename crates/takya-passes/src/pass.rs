@@ -85,6 +85,17 @@ pub struct PassConfig {
     pub call_hiding_enabled: bool,
     pub call_hiding_methods: Vec<String>,
     pub call_hiding_targets: Vec<String>,
+    /// Encrypt selected classes into a TKC1 payload (ADR-022). Off by default.
+    pub class_encryption_enabled: bool,
+    pub class_encryption_classes: Vec<String>,
+    pub class_encryption_packages: Vec<String>,
+    pub class_encryption_entry_points: Vec<String>,
+    /// `error` (default) or `warn` when a non-encrypted class names an encrypted type.
+    pub class_encryption_on_direct_reference: String,
+    /// When true, the ciphertext is written as an archive asset and the vault payload stays empty.
+    pub class_encryption_payload_asset: bool,
+    /// `refuse` (default): API < 26 cannot load the payload.
+    pub class_encryption_min_sdk_policy: String,
 }
 
 impl Default for PassConfig {
@@ -126,6 +137,13 @@ impl Default for PassConfig {
             call_hiding_enabled: false,
             call_hiding_methods: Vec::new(),
             call_hiding_targets: Vec::new(),
+            class_encryption_enabled: false,
+            class_encryption_classes: Vec::new(),
+            class_encryption_packages: Vec::new(),
+            class_encryption_entry_points: Vec::new(),
+            class_encryption_on_direct_reference: "error".into(),
+            class_encryption_payload_asset: false,
+            class_encryption_min_sdk_policy: "refuse".into(),
         }
     }
 }

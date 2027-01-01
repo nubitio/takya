@@ -239,6 +239,24 @@ struct ProtectArgs {
     /// Sensitive API to hide (repeatable), e.g. `android.telephony.TelephonyManager.getDeviceId`
     #[arg(long = "hide-call")]
     hide_call: Vec<String>,
+    /// Enable opt-in DEX class encryption (ADR-022)
+    #[arg(long = "class-encryption")]
+    class_encryption: Option<bool>,
+    /// Class to encrypt (repeatable): dotted name or `prefix.*`
+    #[arg(long = "encrypt-class")]
+    encrypt_class: Vec<String>,
+    /// Package whose classes are encrypted (repeatable)
+    #[arg(long = "encrypt-class-package")]
+    encrypt_class_package: Vec<String>,
+    /// Class allowed to reference encrypted types (repeatable)
+    #[arg(long = "class-entry-point")]
+    class_entry_point: Vec<String>,
+    /// `error` or `warn` on a direct reference to an encrypted class
+    #[arg(long = "class-on-direct-reference")]
+    class_on_direct_reference: Option<String>,
+    /// `asset` or `dex` payload location
+    #[arg(long = "class-payload-location")]
+    class_payload_location: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -376,6 +394,12 @@ fn run(cli: Cli) -> CliResult<()> {
                 arithmetic_intensity: args.arithmetic_intensity,
                 call_hiding: args.call_hiding,
                 hide_call: args.hide_call,
+                class_encryption: args.class_encryption,
+                encrypt_class: args.encrypt_class,
+                encrypt_class_package: args.encrypt_class_package,
+                class_entry_point: args.class_entry_point,
+                class_on_direct_reference: args.class_on_direct_reference,
+                class_payload_location: args.class_payload_location,
             },
         ),
         Commands::VerifyIntegrity {
@@ -643,6 +667,14 @@ fn protect_path(
         call_hiding_enabled: resolved.call_hiding.enabled,
         call_hiding_methods: resolved.call_hiding.methods.clone(),
         call_hiding_targets: resolved.call_hiding.targets.clone(),
+        class_encryption_enabled: resolved.class_encryption.enabled,
+        class_encryption_classes: resolved.class_encryption.classes.clone(),
+        class_encryption_packages: resolved.class_encryption.packages.clone(),
+        class_encryption_entry_points: resolved.class_encryption.entry_points.clone(),
+        class_encryption_on_direct_reference: resolved.class_encryption.on_direct_reference.clone(),
+        class_encryption_payload_asset: archive_kind(input).is_some()
+            && resolved.class_encryption.payload_location == "asset",
+        class_encryption_min_sdk_policy: resolved.class_encryption.min_sdk_policy.clone(),
     };
     let mut report = TakyaReport::new();
     if let Some(variant) = &resolved.variant {
@@ -663,7 +695,10 @@ fn protect_path(
         || resolved.arithmetic_obfuscation.enabled
         || !resolved.arithmetic_obfuscation.methods.is_empty()
         || resolved.call_hiding.enabled
-        || !resolved.call_hiding.targets.is_empty();
+        || !resolved.call_hiding.targets.is_empty()
+        || resolved.class_encryption.enabled
+        || !resolved.class_encryption.classes.is_empty()
+        || !resolved.class_encryption.packages.is_empty();
     let any_pass = rewrite_dex
         || resolved.resource_obfuscation.enabled
         || resolved.integrity.enabled
@@ -706,6 +741,12 @@ fn protect_path(
             apply_asset_encryption(output, kind, &resolved, &build, &mut report)?;
             clock.mark("assets");
         }
+        if !report.class_encryption_payload.is_empty()
+            && resolved.class_encryption.payload_location == "asset"
+        {
+            apply_class_payload(output, kind, &report)?;
+            clock.mark("class-payload");
+        }
         if resolved.integrity.enabled {
             apply_integrity(output, kind, &resolved, &mut report)?;
             clock.mark("integrity");
@@ -715,6 +756,7 @@ fn protect_path(
             || resolved.integrity.enabled
             || resolved.asset_encryption.enabled
             || resolved.distributed_integrity.enabled
+            || report.classes_encrypted > 0
         {
             match kind {
                 ArchiveKind::Apk => {
@@ -926,6 +968,20 @@ fn apply_asset_encryption(
     Ok(())
 }
 
+fn apply_class_payload(artifact: &Path, kind: ArchiveKind, report: &TakyaReport) -> CliResult<()> {
+    let name = match kind {
+        ArchiveKind::Apk => "assets/takya-classes.tkc",
+        ArchiveKind::Aab => "base/assets/takya-classes.tkc",
+    };
+    let mut changes = std::collections::HashMap::new();
+    changes.insert(
+        name.to_string(),
+        Some(report.class_encryption_payload.clone()),
+    );
+    replace_entries(artifact, &changes)?;
+    Ok(())
+}
+
 fn apply_integrity(
     artifact: &Path,
     kind: ArchiveKind,
@@ -1088,6 +1144,8 @@ fn run_benchmark(output_dir: &Path) -> CliResult<()> {
                 seed: Some("74616b79612d62656e6368".into()),
                 distributed_integrity: Some(true),
                 distributed_integrity_density: Some(100),
+                class_encryption: Some(true),
+                encrypt_class: vec!["takya.fixtures.Helper".into()],
                 ..ProtectOverrides::default()
             },
         )?;

@@ -29,6 +29,7 @@ pub fn generate_keep_rules() -> String {
 -keep @interface io.nubit.takya.runtime.TakyaVirtualize
 -keep @interface io.nubit.takya.runtime.TakyaObfuscateArithmetic
 -keep @interface io.nubit.takya.runtime.TakyaHideCalls
+-keep @interface io.nubit.takya.runtime.TakyaEncryptClass
 -keepattributes RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations,AnnotationDefault
 -keepclassmembers class * {
     @io.nubit.takya.runtime.TakyaKeep *;
@@ -77,6 +78,18 @@ pub fn generate_keep_rules() -> String {
 # MBA arithmetic obfuscation and call hiding (ADR-016).
 -keep class io.nubit.takya.runtime.TakyaCalls { *; }
 -keep class io.nubit.takya.runtime.TakyaCallTrampoline { *; }
+# Class encryption (ADR-022).
+-keep class io.nubit.takya.runtime.TakyaClasses { *; }
+-keep class io.nubit.takya.runtime.TakyaClasses$EncryptedLoader { *; }
+-keep class io.nubit.takya.runtime.TakyaClassVault { *; }
+-keepclassmembers class io.nubit.takya.runtime.TakyaClassVault {
+    public static byte[] PAYLOAD;
+    public static byte[] KEY;
+    public static byte[] BIND;
+    public static byte[] HASH;
+    public static byte[] NAMES;
+    public static int MODE;
+}
 "
     .to_string()
 }
@@ -109,5 +122,8 @@ mod tests {
         assert!(rules.contains("TakyaObfuscateArithmetic"));
         assert!(rules.contains("TakyaHideCalls"));
         assert!(rules.contains("TakyaCalls"));
+        assert!(rules.contains("TakyaEncryptClass"));
+        assert!(rules.contains("TakyaClasses"));
+        assert!(rules.contains("TakyaClassVault"));
     }
 }

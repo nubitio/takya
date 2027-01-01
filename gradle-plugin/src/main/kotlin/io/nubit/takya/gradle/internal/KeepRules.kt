@@ -35,6 +35,7 @@ object KeepRules {
         -keep @interface io.nubit.takya.runtime.TakyaVirtualize
         -keep @interface io.nubit.takya.runtime.TakyaObfuscateArithmetic
         -keep @interface io.nubit.takya.runtime.TakyaHideCalls
+        -keep @interface io.nubit.takya.runtime.TakyaEncryptClass
         -keepattributes RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations,AnnotationDefault
         -keepclassmembers class * {
             @io.nubit.takya.runtime.TakyaKeep *;
@@ -83,6 +84,18 @@ object KeepRules {
         # MBA arithmetic obfuscation and call hiding (ADR-016).
         -keep class io.nubit.takya.runtime.TakyaCalls { *; }
         -keep class io.nubit.takya.runtime.TakyaCallTrampoline { *; }
+        # Class encryption (ADR-022).
+        -keep class io.nubit.takya.runtime.TakyaClasses { *; }
+        -keep class io.nubit.takya.runtime.TakyaClasses${'$'}EncryptedLoader { *; }
+        -keep class io.nubit.takya.runtime.TakyaClassVault { *; }
+        -keepclassmembers class io.nubit.takya.runtime.TakyaClassVault {
+            public static byte[] PAYLOAD;
+            public static byte[] KEY;
+            public static byte[] BIND;
+            public static byte[] HASH;
+            public static byte[] NAMES;
+            public static int MODE;
+        }
 
         """.trimIndent() + "\n"
 }

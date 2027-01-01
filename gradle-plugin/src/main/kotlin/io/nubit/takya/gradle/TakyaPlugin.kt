@@ -85,6 +85,13 @@ class TakyaPlugin : Plugin<Project> {
                 task.callHidingEnabled.convention(false)
                 task.callHidingMethods.convention(emptyList())
                 task.callHidingTargets.convention(emptyList())
+                task.classEncryptionEnabled.convention(false)
+                task.classEncryptionClasses.convention(emptyList())
+                task.classEncryptionPackages.convention(emptyList())
+                task.classEncryptionEntryPoints.convention(emptyList())
+                task.classEncryptionOnDirectReference.convention("error")
+                task.classEncryptionPayloadLocation.convention("asset")
+                task.classEncryptionMinSdkPolicy.convention("refuse")
                 task.configFile.set(project.layout.buildDirectory.file("takya/takya-config.json"))
             }
         project.tasks.register("takyaProtect", TakyaProtectTask::class.java) { task ->
@@ -208,6 +215,13 @@ class TakyaPlugin : Plugin<Project> {
                     task.callHidingEnabled.set(variant.callHiding.enabled)
                     task.callHidingMethods.set(variant.callHiding.methods)
                     task.callHidingTargets.set(variant.callHiding.targets)
+                    task.classEncryptionEnabled.set(variant.classEncryption.enabled)
+                    task.classEncryptionClasses.set(variant.classEncryption.classes)
+                    task.classEncryptionPackages.set(variant.classEncryption.packages)
+                    task.classEncryptionEntryPoints.set(variant.classEncryption.entryPoints)
+                    task.classEncryptionOnDirectReference.set(variant.classEncryption.onDirectReference)
+                    task.classEncryptionPayloadLocation.set(variant.classEncryption.payloadLocation)
+                    task.classEncryptionMinSdkPolicy.set(variant.classEncryption.minSdkPolicy)
                 }
             }
         }

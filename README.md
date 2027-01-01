@@ -16,10 +16,11 @@ Versión publicada: [v1.1.0](https://github.com/nubitio/takya/releases/tag/v1.1.
 | Capacidad | Qué cubre |
 |---|---|
 | **Motor DEX** | Parseo, IR, reescritura y verificación de DEX v035–v041 (incluye contenedor), multidex, Adler-32 y SHA-1. |
-| **Pases DEX** | Cifrado de strings, ofuscación de recursos, integridad embebida, aplanado opt-in, MBA opt-in, ocultación de llamadas, virtualización opt-in y recorte de `SourceFile`. |
+| **Pases DEX** | Cifrado de strings, ofuscación de recursos, integridad embebida, aplanado opt-in, MBA opt-in, ocultación de llamadas, virtualización opt-in, cifrado de clases opt-in y recorte de `SourceFile`. |
 | **Polimorfismo por build** | Semilla `OsRng` por defecto, o `--seed` / `TAKYA_BUILD_SEED` para builds reproducibles. Claves, particiones de bóveda y nombres sintéticos cambian entre builds. La semilla no entra en el APK. Principio de Kerckhoffs: el algoritmo es público. |
 | **`@TakyaFlatten`** | Aplanado de control de flujo opt-in, por anotación (plugin) o por lista/patrón en `controlFlowFlattening.methods`. Un gate de liveness prioriza que el DEX pase el verificador de ART. |
 | **`@TakyaVirtualize`** | Virtualización opt-in (fases 1–2): estáticos e instancia, con objetos, arrays, campos, llamadas y excepciones, pasan a un stub DEX y un intérprete nativo con ISA aleatoria por build. Ver [ADR-017](docs/adr/ADR-017-virtualizacion-de-codigo.md) y [ADR-020](docs/adr/ADR-020-virtualizacion-de-codigo-fase-2.md). |
+| **`@TakyaEncryptClass`** | Cifrado opt-in de clases: el DEX de las clases seleccionadas pasa a un payload `TKC1` empaquetado; el runtime nativo lo descifra y lo carga con `InMemoryDexClassLoader` (API 26+). Ver [ADR-022](docs/adr/ADR-022-cifrado-de-clases.md). |
 | **`@TakyaObfuscateArithmetic`** | MBA y constantes opacas opt-in (`arithmeticObfuscation`). Intensidad `low`/`medium`/`high`. Conserva overflow wrapping y la máscara de desplazamientos. Ver [ADR-016](docs/adr/ADR-016-mba-y-ocultacion-de-llamadas.md). |
 | **`@TakyaHideCalls`** | Ocultación opt-in de `invoke-*` hacia `callHiding.targets`. Trampolines + `TakyaCalls` (vault, caché, `MethodHandle` en API 26+). |
 | **Cifrado de strings** | Literales `const-string` elegibles a una bóveda ChaCha20, clave por build, exclusiones para reflexión, enums, Compose y JNI. Modos de bóveda `dex` y `native`. Opt-in `signatureBinding` / `--bind-to-signature`: la clave se envuelve con la huella del certificado. En modo `native` el `.so` calcula el digest desde el APK Signing Block. Una re-firma no descifra. |
@@ -115,6 +116,7 @@ takya verify-attestation --chain chain.pem --challenge "$NONCE" \
   "resourceObfuscation": { "enabled": true, "dryRun": true },
   "controlFlowFlattening": { "enabled": false },
   "codeVirtualization": { "enabled": false, "methods": [], "onUnsupported": "error" },
+  "classEncryption": { "enabled": false, "classes": [], "packages": [], "entryPoints": [] },
   "integrity": {
     "enabled": true,
     "policy": "report_only",
@@ -167,6 +169,9 @@ takya {
             codeVirtualization {
                 enabled.set(true) // también @TakyaVirtualize en el código
             }
+            classEncryption {
+                enabled.set(true) // también @TakyaEncryptClass; API 26+
+            }
             resourceObfuscation {
                 enabled.set(true)
                 whitelist.add("mipmap/ic_launcher*")
@@ -196,7 +201,7 @@ takya {
 }
 ```
 
-El plugin inyecta reglas `-keep`, genera `takya-config.json` y transforma `SingleArtifact.APK` / `SingleArtifact.BUNDLE`. Es compatible con Configuration Cache. La selección por `@TakyaFlatten` / `@TakyaEncrypt` / `@TakyaObfuscateArithmetic` / `@TakyaHideCalls` requiere el plugin; con el CLI se listan métodos y paquetes en el JSON.
+El plugin inyecta reglas `-keep`, genera `takya-config.json` y transforma `SingleArtifact.APK` / `SingleArtifact.BUNDLE`. Es compatible con Configuration Cache. La selección por `@TakyaFlatten` / `@TakyaEncrypt` / `@TakyaObfuscateArithmetic` / `@TakyaHideCalls` / `@TakyaEncryptClass` requiere el plugin; con el CLI se listan métodos, clases y paquetes en el JSON.
 
 La app host llama:
 
@@ -247,7 +252,7 @@ El pin DEX obliga a tocar código en lugar de reescribir un JSON; el formato es 
 
 `stringEncryption.signatureBinding` ([ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md), [ADR-015](docs/adr/ADR-015-anti-reempaquetado-nativo-integridad-distribuida-y-assets.md), apagado por defecto) envuelve la clave del vault con la huella del certificado: una app re-firmada no descifra sus strings y no hay un chequeo booleano que parchear. Con `vaultMode = "native"` el digest se calcula en el `.so` a partir del APK Signing Block.
 
-Las defensas frente a malware en pantalla (overlay, accesibilidad, captura, clon) están en [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). Key Attestation en producción (nonce, revocación, raíces 2026, Play Integrity) está en [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md). La telemetría de amenazas opt-in y autoalojada está en [ADR-014](docs/adr/ADR-014-telemetria-de-amenazas.md). El soporte iOS (preview, fase 1 sin ofuscación) está en [ADR-018](docs/adr/ADR-018-soporte-ios.md). App Attest está en [ADR-019](docs/adr/ADR-019-app-attest-en-ios.md).
+Las defensas frente a malware en pantalla (overlay, accesibilidad, captura, clon) están en [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). Key Attestation en producción (nonce, revocación, raíces 2026, Play Integrity) está en [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md). La telemetría de amenazas opt-in y autoalojada está en [ADR-014](docs/adr/ADR-014-telemetria-de-amenazas.md). El soporte iOS (preview, fase 1 sin ofuscación) está en [ADR-018](docs/adr/ADR-018-soporte-ios.md). App Attest está en [ADR-019](docs/adr/ADR-019-app-attest-en-ios.md). El cifrado de clases está en [ADR-022](docs/adr/ADR-022-cifrado-de-clases.md).
 
 ## iOS (preview)
 
@@ -298,7 +303,7 @@ takya/
 | [docs/masvs-mapping.md](docs/masvs-mapping.md) | Relación honesta con MASVS v2 RESILIENCE y pruebas MASTG |
 | [RELEASING.md](RELEASING.md) | Artefactos, checksums y publicación (manual) |
 | [ios/README.md](ios/README.md) | Integración SPM de TakyaIOS (preview; fase 1 sin ofuscación, fase 2 App Attest) |
-| [docs/adr/](docs/adr/) | Decisiones de arquitectura (incluye ADR-016 a ADR-019) |
+| [docs/adr/](docs/adr/) | Decisiones de arquitectura (incluye ADR-016 a ADR-022) |
 
 ## Licencia
 

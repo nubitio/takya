@@ -26,6 +26,7 @@ pub use analyze::{InspectReport, inspect_dex, string_literals};
 pub use checksum::{adler32, apply_header_hashes, sha1};
 pub use encoded::{
     AnnotationItem, AnnotationsDirectory, DebugInfo, DebugOp, EncodedAnnotation, EncodedValue,
+    remap_annotations_directory, remap_debug_info, remap_encoded_value,
 };
 pub use error::{DexError, Result};
 pub use fixture::{build_stage1_dex, build_stage1_ir};
@@ -37,7 +38,8 @@ pub use leb128::{read_sleb128, read_uleb128, write_sleb128, write_uleb128};
 pub use mutate::semantically_equivalent;
 pub use mutf8::{DexString, decode_mutf8_to_utf16, encode_mutf8_from_str};
 pub use opcodes::{
-    DecodedInsn, IndexKind, InsnFormat, opcode_info, payload_width, walk_instructions,
+    DecodedInsn, IndexKind, IndexMaps, InsnFormat, opcode_info, payload_width,
+    remap_instruction_indices, walk_instructions,
 };
 pub use parse::{detect_version, parse_container, parse_dex};
 pub use reader::{DexVersion, Header, NO_INDEX};

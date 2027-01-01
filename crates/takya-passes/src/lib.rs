@@ -5,6 +5,7 @@
 mod arithmetic;
 mod assets;
 mod calls;
+mod class_encrypt;
 mod crypto;
 mod distributed;
 mod error;
@@ -27,6 +28,11 @@ pub use assets::{
     should_encrypt_asset,
 };
 pub use calls::{CALLS_CLASS, CallHidingPass, HIDE_CALLS_DESC, TRAMPOLINE_CLASS};
+pub use class_encrypt::{
+    ASSET_NAME as CLASS_PAYLOAD_ASSET, CLASS_VAULT_CLASS, CLASSES_CLASS, ENCRYPT_CLASS_DESC,
+    PAYLOAD_MAGIC as CLASS_PAYLOAD_MAGIC, class_payload_key, decrypt_class_payload,
+    encrypt_class_payload,
+};
 pub use crypto::{
     PayloadEntry, VaultPayload, decode_payload, decrypt_string, derive_key, encode_payload,
     encrypt_string, parse_seed_hex,
@@ -288,6 +294,13 @@ pub fn protect_app(
             }
         }
     }
+    crate::class_encrypt::encrypt_classes_app(
+        &mut containers,
+        mapping,
+        config,
+        &build.master,
+        report,
+    )?;
     let mut out = Vec::with_capacity(files.len());
     for ((name, _), logical) in files.iter().zip(&containers) {
         let written = write_container(logical)?;

@@ -114,8 +114,9 @@ Con eso, `plugins { id("io.nubit.takya") version "<version>" }` y `implementatio
 Takya no sustituye a R8. Deja `minifyEnabled true` (Full Mode). Las reglas `-keep` necesarias las genera `takya keep-rules` (opción A, vuélcalas a tu `proguard-rules.pro`) o las inyecta el plugin automáticamente (opción B). Conservan:
 
 - `TakyaStrings.d(int, int)`, `TakyaStringVault.KEY` / `PAYLOAD` / `BIND` (R8 ve los nombres canónicos; `takya protect` los sustituye por nombres sintéticos derivados de la semilla) y `TakyaSignature`
-- `TakyaKeep`, `TakyaFlatten`, `TakyaEncrypt`, `TakyaVirtualize`
+- `TakyaKeep`, `TakyaFlatten`, `TakyaEncrypt`, `TakyaVirtualize`, `TakyaEncryptClass`
 - `TakyaVm` y `TakyaVmVault` si usas virtualización
+- `TakyaClasses` y `TakyaClassVault` si cifras clases
 - `TakyaIntegrity*`, `TakyaIntegrityPin.CONFIG` y `TakyaNativeBridge` con sus métodos `native`
 - `TakyaScreenGuard` y `TakyaScreenSignals`
 - `TakyaKeyAttestation`, `TakyaAttestationOptions` y `TakyaAttestationResult`
@@ -437,6 +438,33 @@ cargo run -p takya-telemetry-server
 
 Un dispositivo comprometido puede no enviar nada. La ausencia de eventos es
 una señal, no una prueba de limpieza.
+
+## 11. Cifrado de clases (ADR-022)
+
+Opt-in. Marca clases con `@TakyaEncryptClass` o lístalas en
+`classEncryption.classes` / `packages`. El resto de la app solo puede
+alcanzarlas por una interfaz no cifrada o por `TakyaClasses.load`.
+Declara esas fábricas en `classEncryption.entryPoints`.
+
+```json
+"classEncryption": {
+  "enabled": true,
+  "classes": ["com.example.SecretImpl"],
+  "entryPoints": ["com.example.SecretFactory"],
+  "onDirectReference": "error",
+  "payloadLocation": "asset",
+  "minSdkPolicy": "refuse"
+}
+```
+
+Requisitos: AAR, `libtakya_runtime_jni.so` y `minSdk >= 26`. El payload
+viaja dentro del APK/AAB (`assets/takya-classes.tkc`); no se descarga
+código. Un DEX cargado en memoria no entra en la imagen AOT de dex2oat.
+Tras el descifrado, un atacante con root puede volcar el DEX de memoria:
+el pase encarece el análisis estático, no el dinámico.
+
+El orden de pases aplica strings, MBA, call hiding, flatten,
+virtualización y el renombrado del vault **antes** de extraer clases.
 
 ## 10. App Attest en iOS (fase 2)
 

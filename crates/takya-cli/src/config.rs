@@ -51,6 +51,8 @@ pub struct TakyaConfig {
     pub arithmetic_obfuscation: ArithmeticObfuscationConfig,
     #[serde(default)]
     pub call_hiding: CallHidingConfig,
+    #[serde(default)]
+    pub class_encryption: ClassEncryptionConfig,
 }
 
 /// String-encryption pass settings (Stage 2 engine).
@@ -189,6 +191,51 @@ impl Default for ArithmeticObfuscationConfig {
 
 fn default_arithmetic_intensity() -> String {
     "medium".into()
+}
+
+/// Opt-in DEX class encryption (ADR-022).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClassEncryptionConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub classes: Vec<String>,
+    #[serde(default)]
+    pub packages: Vec<String>,
+    #[serde(default)]
+    pub entry_points: Vec<String>,
+    /// `error` (default) or `warn` on a direct reference to an encrypted class.
+    #[serde(default = "default_on_unsupported")]
+    pub on_direct_reference: String,
+    /// `asset` (default for APK/AAB) or `dex`.
+    #[serde(default = "default_payload_location")]
+    pub payload_location: String,
+    /// `refuse` (default): API < 26 cannot load `InMemoryDexClassLoader`.
+    #[serde(default = "default_min_sdk_policy")]
+    pub min_sdk_policy: String,
+}
+
+fn default_payload_location() -> String {
+    "asset".into()
+}
+
+fn default_min_sdk_policy() -> String {
+    "refuse".into()
+}
+
+impl Default for ClassEncryptionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            classes: Vec::new(),
+            packages: Vec::new(),
+            entry_points: Vec::new(),
+            on_direct_reference: default_on_unsupported(),
+            payload_location: default_payload_location(),
+            min_sdk_policy: default_min_sdk_policy(),
+        }
+    }
 }
 
 /// Opt-in call hiding for selected APIs (ADR-016).
@@ -409,6 +456,7 @@ impl Default for TakyaConfig {
             code_virtualization: CodeVirtualizationConfig::default(),
             arithmetic_obfuscation: ArithmeticObfuscationConfig::default(),
             call_hiding: CallHidingConfig::default(),
+            class_encryption: ClassEncryptionConfig::default(),
         }
     }
 }
@@ -475,6 +523,30 @@ pub fn load_config(path: &Path) -> CliResult<TakyaConfig> {
         return Err(CliError::config(
             "callHiding.enabled=true requires at least one callHiding.targets entry",
         ));
+    }
+    match config.class_encryption.on_direct_reference.as_str() {
+        "error" | "warn" => {}
+        other => {
+            return Err(CliError::config(format!(
+                "unsupported classEncryption.onDirectReference '{other}'; expected error or warn"
+            )));
+        }
+    }
+    match config.class_encryption.payload_location.as_str() {
+        "asset" | "dex" => {}
+        other => {
+            return Err(CliError::config(format!(
+                "unsupported classEncryption.payloadLocation '{other}'; expected asset or dex"
+            )));
+        }
+    }
+    match config.class_encryption.min_sdk_policy.as_str() {
+        "refuse" => {}
+        other => {
+            return Err(CliError::config(format!(
+                "unsupported classEncryption.minSdkPolicy '{other}'; expected refuse"
+            )));
+        }
     }
     Ok(config)
 }
@@ -571,6 +643,12 @@ pub struct ProtectOverrides {
     pub arithmetic_intensity: Option<String>,
     pub call_hiding: Option<bool>,
     pub hide_call: Vec<String>,
+    pub class_encryption: Option<bool>,
+    pub encrypt_class: Vec<String>,
+    pub encrypt_class_package: Vec<String>,
+    pub class_entry_point: Vec<String>,
+    pub class_on_direct_reference: Option<String>,
+    pub class_payload_location: Option<String>,
 }
 
 /// Effective protect settings after merging config and CLI flags.
@@ -591,6 +669,7 @@ pub struct ResolvedProtect {
     pub code_virtualization: CodeVirtualizationConfig,
     pub arithmetic_obfuscation: ArithmeticObfuscationConfig,
     pub call_hiding: CallHidingConfig,
+    pub class_encryption: ClassEncryptionConfig,
     pub variant: Option<String>,
     /// Bind the vault key to the signing certificate (ADR-011).
     pub signature_binding: bool,
@@ -768,6 +847,26 @@ pub fn resolve_protect(
         base.call_hiding.targets = overrides.hide_call;
         base.call_hiding.enabled = true;
     }
+    if let Some(value) = overrides.class_encryption {
+        base.class_encryption.enabled = value;
+    }
+    if !overrides.encrypt_class.is_empty() {
+        base.class_encryption.classes = overrides.encrypt_class;
+        base.class_encryption.enabled = true;
+    }
+    if !overrides.encrypt_class_package.is_empty() {
+        base.class_encryption.packages = overrides.encrypt_class_package;
+        base.class_encryption.enabled = true;
+    }
+    if !overrides.class_entry_point.is_empty() {
+        base.class_encryption.entry_points = overrides.class_entry_point;
+    }
+    if let Some(value) = overrides.class_on_direct_reference {
+        base.class_encryption.on_direct_reference = value;
+    }
+    if let Some(value) = overrides.class_payload_location {
+        base.class_encryption.payload_location = value;
+    }
     ResolvedProtect {
         mapping: base.mapping,
         report: base.report,
@@ -784,6 +883,7 @@ pub fn resolve_protect(
         code_virtualization: base.code_virtualization,
         arithmetic_obfuscation: base.arithmetic_obfuscation,
         call_hiding: base.call_hiding,
+        class_encryption: base.class_encryption,
         variant: base.variant,
         signature_binding,
         bind_cert_sha256,
