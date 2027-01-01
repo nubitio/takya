@@ -115,6 +115,7 @@ Takya no sustituye a R8. Deja `minifyEnabled true` (Full Mode). Las reglas `-kee
 
 - `TakyaStrings.d(int, int)`, `TakyaStringVault.KEY` / `PAYLOAD` / `BIND` (R8 ve los nombres canónicos; `takya protect` los sustituye por nombres sintéticos derivados de la semilla) y `TakyaSignature`
 - `TakyaKeep`, `TakyaFlatten`, `TakyaEncrypt`, `TakyaVirtualize`, `TakyaEncryptClass`
+- los métodos anotados con `@TakyaFlatten`, `@TakyaVirtualize`, `@TakyaObfuscateArithmetic`, `@TakyaHideCalls` o `@TakyaIntegrityProbe` como métodos propios y con su anotación (R8 puede renombrarlos y eliminar los que nadie usa, pero no integrarlos en sus llamadores), y las clases `@TakyaEncryptClass` completas y con su nombre
 - `TakyaVm` y `TakyaVmVault` si usas virtualización
 - `TakyaClasses` y `TakyaClassVault` si cifras clases
 - `TakyaIntegrity*`, `TakyaIntegrityPin.CONFIG` y `TakyaNativeBridge` con sus métodos `native`
