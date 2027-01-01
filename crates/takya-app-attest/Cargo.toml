@@ -1,0 +1,37 @@
+[package]
+name = "takya-app-attest"
+description = "Apple App Attest attestation and assertion verification for Takya"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+categories = ["authentication", "development-tools"]
+
+[dependencies]
+thiserror.workspace = true
+sha2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64 = "0.22"
+ciborium = "0.2"
+x509-parser = { version = "0.17", default-features = false }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+base64 = "0.22"
+serde_json.workspace = true
+ciborium = "0.2"
+sha2.workspace = true
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

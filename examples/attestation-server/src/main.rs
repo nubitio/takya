@@ -38,6 +38,18 @@ async fn main() {
     if let Some(client) = google {
         state = state.with_google_integrity(client);
     }
+    let team = std::env::var("TAKYA_IOS_TEAM_ID").unwrap_or_else(|_| "TEAMID1234".into());
+    let bundle = std::env::var("TAKYA_IOS_BUNDLE_ID").unwrap_or_else(|_| "com.example.app".into());
+    let environment = takya_app_attest::Environment::parse(
+        &std::env::var("TAKYA_IOS_APP_ATTEST_ENV").unwrap_or_else(|_| "production".into()),
+    )
+    .unwrap_or(takya_app_attest::Environment::Production);
+    state = state.with_ios(
+        team,
+        bundle,
+        environment,
+        Box::new(takya_attestation_server::UnconfiguredDeviceCheckClient),
+    );
     let addr: SocketAddr = std::env::var("TAKYA_ATTEST_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
         .parse()

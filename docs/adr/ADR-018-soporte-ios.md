@@ -2,7 +2,7 @@
 
 - **Estado:** Aceptado
 - **Fecha:** 2027-01-01
-- **Implementación:** fase 1 en este árbol (SDK RASP de runtime). Fases 2 y 3 quedan planificadas. ADR-017 cubre `@TakyaVirtualize`. ADR-016 cubre MBA y ocultación de llamadas.
+- **Implementación:** fase 1 en este árbol (SDK RASP de runtime). Fase 2 en [ADR-019](ADR-019-app-attest-en-ios.md). Fase 3 (LLVM) queda planificada. ADR-017 cubre `@TakyaVirtualize`. ADR-016 cubre MBA y ocultación de llamadas.
 
 ## Contexto
 
@@ -55,8 +55,8 @@ versión de Xcode/Swift cambie el IR o el ABI de los pases.
   `SIMULATOR_DETECTED`, `DEBUG_DETECTED`, `TAMPER_DETECTED`,
   `SCREEN_CAPTURE_DETECTED`.
 - **Servidor de atestación.** `examples/attestation-server` ya verifica
-  Key Attestation. La fase 2 añadirá App Attest / DeviceCheck **al lado**,
-  sin mezclar raíces ni políticas.
+  Key Attestation. La fase 2 añade App Attest / DeviceCheck **al lado**,
+  sin mezclar raíces ni políticas ([ADR-019](ADR-019-app-attest-en-ios.md)).
 
 ## Decisión: plan en tres fases
 
@@ -71,10 +71,11 @@ versión de Xcode/Swift cambie el IR o el ABI de los pases.
    Bundle ID, presencia de `embedded.mobileprovision` como señal), captura
    (`UIScreen.isCaptured` + helper `TakyaScreenGuard`). Telemetría opcional
    compatible con TKT1. **Sin ofuscación de código.**
-2. **Fase 2 — App Attest / DeviceCheck.** Verificación en
-   `examples/attestation-server` junto a Key Attestation. Nonce de un solo
-   uso, binding de bundle/team, política `allow` / `step_up` / `deny`. El
-   cliente iOS solo obtiene el assertion; el veredicto es del backend.
+2. **Fase 2 — App Attest / DeviceCheck.** Implementada en
+   [ADR-019](ADR-019-app-attest-en-ios.md). Verificación en
+   `examples/attestation-server` junto a Key Attestation. Challenge de un
+   solo uso, binding de bundle/team. El cliente iOS solo obtiene el
+   assertion; el veredicto es del backend.
 3. **Fase 3 — ofuscación en build vía pases LLVM.** Strings, control de
    flujo y símbolos sobre IR de Swift/ObjC. Riesgo explícito: fragilidad
    frente a versiones de Xcode y Swift; un pase que compile hoy puede
@@ -141,5 +142,5 @@ compara cuando el perfil o el integrador aportan el valor.
   el código iOS queda detrás de `cfg`.
 - README, `ios/README.md`, CHANGELOG y el mapeo MASVS documentan que la
   fase 1 **no** incluye ofuscación de código.
-- Seguimiento: fase 2 (App Attest) y fase 3 (LLVM), cada una con su ADR
-  o enmienda cuando se implementen.
+- Seguimiento: fase 2 en [ADR-019](ADR-019-app-attest-en-ios.md). Fase 3
+  (LLVM) cuando se implemente.

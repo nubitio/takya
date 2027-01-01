@@ -95,6 +95,9 @@ public enum TakyaTelemetry {
         if result.screenCaptureDetected {
             events.append(.init(type: "SCREEN_CAPTURE_DETECTED", detail: "captured", bits: 1, timestamp: timestamp))
         }
+        if result.findings.contains(where: { $0.contains("APP_ATTEST") }) {
+            events.append(.init(type: "APP_ATTEST_SIGNAL", detail: firstFinding(result, "APP_ATTEST"), bits: 1, timestamp: timestamp))
+        }
         if !result.valid && events.isEmpty {
             events.append(.init(type: "INTEGRITY_FAILURE", detail: result.findings.joined(separator: ","), bits: 0, timestamp: timestamp))
         }

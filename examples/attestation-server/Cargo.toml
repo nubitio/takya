@@ -1,6 +1,6 @@
 [package]
 name = "takya-attestation-server"
-description = "Reference backend for Takya Key Attestation and optional Play Integrity"
+description = "Reference backend for Takya Key Attestation, App Attest and optional Play Integrity"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 takya-attestation.workspace = true
+takya-app-attest.workspace = true
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync"] }
 serde.workspace = true

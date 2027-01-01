@@ -1,10 +1,10 @@
 # TakyaIOS (preview)
 
-SDK RASP de runtime para iOS 15+, fase 1 de [ADR-018](../docs/adr/ADR-018-soporte-ios.md).
+SDK RASP de runtime para iOS 15+, fase 1 de [ADR-018](../docs/adr/ADR-018-soporte-ios.md),
+más App Attest / DeviceCheck de la fase 2 ([ADR-019](../docs/adr/ADR-019-app-attest-en-ios.md)).
 
 **La fase 1 no incluye ofuscación de código.** No reescribe el Mach-O, no
 cifra literales Swift y no aplica pases LLVM. Eso queda para la fase 3.
-App Attest / DeviceCheck quedan para la fase 2.
 
 Solo APIs públicas. `PT_DENY_ATTACH` está apagado por defecto y no es apto
 para App Store.
@@ -91,3 +91,40 @@ xcodebuild test -scheme TakyaIOS \
 ```
 
 Los tests de host Rust (`cargo test -p takya-ios-core`) corren en Linux.
+
+## App Attest (fase 2)
+
+El veredicto es del backend. El cliente solo obtiene objetos:
+
+```swift
+import TakyaIOS
+
+let transport = TakyaAppAttestHTTPTransport(baseURL: URL(string: "https://attest.example")!)
+if TakyaAppAttest.isSupported {
+    _ = try await TakyaAppAttest.attestIfNeeded(transport: transport)
+    let assertion = try await TakyaAppAttest.assertion(
+        for: requestBody,
+        transport: transport
+    )
+    // enviar assertion.assertion / clientData; el servidor verifica
+} else {
+    // simulador o dispositivo antiguo: DeviceCheck si está disponible
+    _ = try await TakyaAppAttest.attestIfNeeded(transport: transport)
+}
+```
+
+`TakyaAppAttest.prepare` / `attestIfNeeded` guardan el `keyId` en el
+Keychain. El transporte es enchufable (`TakyaAppAttestTransport`).
+
+Hace falta el entitlement
+`com.apple.developer.devicecheck.appattest-environment`
+(`development` o `production`). Un build de desarrollo produce
+`aaguid = appattestdevelop`; App Store usa `appattest` + ceros.
+
+**La verificación real requiere un dispositivo físico.** El simulador
+expone `isSupported == false`. Los tests de CI comprueban ese camino
+unsupported y no fingen una atestación de Apple.
+
+Servidor de referencia: `POST /v1/ios/challenge`, `/v1/ios/attest`,
+`/v1/ios/assert`, `/v1/ios/devicecheck`. Variables:
+`TAKYA_IOS_TEAM_ID`, `TAKYA_IOS_BUNDLE_ID`, `TAKYA_IOS_APP_ATTEST_ENV`.
