@@ -225,6 +225,34 @@ Los hallazgos usan `OVERLAY_DETECTED`, `ACCESSIBILITY_DETECTED`, `SCREEN_CAPTURE
 
 En instalaciones con split APKs, `TakyaIntegrity` recorre `sourceDir` y `splitSourceDirs` al verificar hashes DEX y el certificado.
 
+### Root oculto y malware instalado (opt-in)
+
+`checkRootHiding` y `checkMalware` están **apagados por defecto**. Detalle: [ADR-021](adr/ADR-021-root-oculto-y-malware-instalado.md).
+
+```json
+"integrity": {
+  "enabled": true,
+  "policy": "report_only",
+  "checkRootHiding": true,
+  "checkMalware": true,
+  "rootHidingThreshold": 40,
+  "malwareAllowlist": ["com.example.bank"]
+}
+```
+
+```kotlin
+integrity {
+    enabled.set(true)
+    checkRootHiding.set(true)
+    checkMalware.set(true)
+    malwareAllowlist.add("com.example.bank")
+}
+```
+
+El CLI acepta `--check-root-hiding`, `--check-malware`, `--root-hiding-threshold`, `--malware-list-url` y `--malware-allowlist`. El AAR declara `<queries>` para gestores de root y la lista curada; **no** declara `QUERY_ALL_PACKAGES`. Una app financiera puede justificar ese permiso ante Play si documenta el caso; no es el valor por defecto.
+
+Los hallazgos usan `ROOT_HIDING_DETECTED` y `MALWARE_DETECTED`. Un bootloader desbloqueado de QA puede alcanzar el umbral: empieza en `report_only`. En servidor, contrasta `RootOfTrust` con el `verifiedbootstate` del cliente (`boot_state_cross_check`).
+
 ## 5. dry-run antes de ofuscar recursos
 
 Activa primero el plan sin reescribir nombres ni rutas:

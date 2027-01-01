@@ -79,10 +79,25 @@ pub struct IntegrityChecks {
     /// Opt-in active-VPN heuristic (low severity).
     #[serde(default)]
     pub check_vpn: bool,
+    /// Opt-in hidden-root heuristics (Zygisk / Shamiko / DenyList / KernelSU).
+    #[serde(default)]
+    pub check_root_hiding: bool,
+    /// Opt-in installed-malware / risky-package heuristics.
+    #[serde(default)]
+    pub check_malware: bool,
     /// Extra accessibility packages treated as legitimate. Default empty;
     /// the runtime still allows TalkBack, Switch Access and other built-ins.
     #[serde(default)]
     pub accessibility_allowlist: Vec<String>,
+    /// Score that raises `ROOT_HIDING_DETECTED`. `0` means the default (40).
+    #[serde(default)]
+    pub root_hiding_threshold: u8,
+    /// Optional HTTPS URL of a host-provided malware list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub malware_list_url: Option<String>,
+    /// Packages that must never raise `MALWARE_DETECTED`.
+    #[serde(default)]
+    pub malware_allowlist: Vec<String>,
 }
 
 /// Opt-in, self-hosted threat telemetry written into the integrity manifest and the DEX pin.
@@ -157,7 +172,12 @@ impl Default for IntegrityChecks {
             check_app_clone: false,
             check_developer_options: false,
             check_vpn: false,
+            check_root_hiding: false,
+            check_malware: false,
             accessibility_allowlist: Vec::new(),
+            root_hiding_threshold: 0,
+            malware_list_url: None,
+            malware_allowlist: Vec::new(),
         }
     }
 }
@@ -199,8 +219,11 @@ mod tests {
                 && !checks.check_app_clone
                 && !checks.check_developer_options
                 && !checks.check_vpn
+                && !checks.check_root_hiding
+                && !checks.check_malware
         );
         assert!(checks.accessibility_allowlist.is_empty());
+        assert!(checks.malware_allowlist.is_empty());
 
         let enabled: IntegrityChecks = serde_json::from_str(
             r#"{"checkSignature":true,"checkDex":true,"checkDebug":true,"enableJni":true,"checkRoot":true,"checkHooking":true,"checkEmulator":true}"#,

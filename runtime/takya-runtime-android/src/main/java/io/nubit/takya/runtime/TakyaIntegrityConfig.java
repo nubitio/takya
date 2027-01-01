@@ -6,7 +6,9 @@ package io.nubit.takya.runtime;
  * flags byte. Remaining on-screen checks append
  * {@code flags2 | reserved | allowlist_len:u16le | allowlist_utf8}. Opt-in telemetry
  * appends {@code TKT1 | flags | sampling | batch | reserved | max_queue:u16le |
- * endpoint_len:u16le | endpoint}. Free of Android APIs so host JVM tests can load it.
+ * endpoint_len:u16le | endpoint}. Hidden-root / malware append
+ * {@code TKH1 | flags | threshold | reserved:u16 | list_sha256[32] | url_len:u16le | url |
+ * allow_len:u16le | allow}. Free of Android APIs so host JVM tests can load it.
  */
 final class TakyaIntegrityConfig {
     final TakyaIntegrityPolicy policy;
@@ -23,7 +25,13 @@ final class TakyaIntegrityConfig {
     final boolean checkAppClone;
     final boolean checkDeveloperOptions;
     final boolean checkVpn;
+    final boolean checkRootHiding;
+    final boolean checkMalware;
     final String[] accessibilityAllowlist;
+    final int rootHidingThreshold;
+    final byte[] malwareListSha256;
+    final String malwareListUrl;
+    final String[] malwareAllowlist;
     /** Lowercase hex, empty when no certificate was pinned. */
     final String expectedCertSha256;
     final boolean telemetryEnabled;
@@ -46,7 +54,11 @@ final class TakyaIntegrityConfig {
             int telemetrySampling,
             int telemetryBatchSize,
             int telemetryMaxQueue,
-            String telemetryEndpoint) {
+            String telemetryEndpoint,
+            int rootHidingThreshold,
+            byte[] malwareListSha256,
+            String malwareListUrl,
+            String[] malwareAllowlist) {
         this.policy = policy;
         this.checkSignature = (flags & 1) != 0;
         this.checkDex = (flags & 2) != 0;
@@ -61,7 +73,13 @@ final class TakyaIntegrityConfig {
         this.checkAppClone = (flags2 & 4) != 0;
         this.checkDeveloperOptions = (flags2 & 8) != 0;
         this.checkVpn = (flags2 & 16) != 0;
+        this.checkRootHiding = (flags2 & 32) != 0;
+        this.checkMalware = (flags2 & 64) != 0;
         this.accessibilityAllowlist = allowlist == null ? new String[0] : allowlist;
+        this.rootHidingThreshold = rootHidingThreshold <= 0 ? 40 : rootHidingThreshold;
+        this.malwareListSha256 = malwareListSha256 == null ? new byte[32] : malwareListSha256;
+        this.malwareListUrl = malwareListUrl == null ? "" : malwareListUrl;
+        this.malwareAllowlist = malwareAllowlist == null ? new String[0] : malwareAllowlist;
         this.expectedCertSha256 = cert;
         this.telemetryEnabled = telemetryEnabled;
         this.telemetryIncludeDeviceModel = telemetryIncludeDeviceModel;
@@ -158,6 +176,45 @@ final class TakyaIntegrityConfig {
             if (maxQueue > 256) {
                 maxQueue = 256;
             }
+            cursor = cursor + 12 + endpointLen;
+        }
+        int rootHidingThreshold = 40;
+        byte[] malwareSha = new byte[32];
+        String malwareUrl = "";
+        String[] malwareAllowlist = new String[0];
+        if (cursor + 42 <= blob.length
+                && blob[cursor] == 'T'
+                && blob[cursor + 1] == 'K'
+                && blob[cursor + 2] == 'H'
+                && blob[cursor + 3] == '1') {
+            rootHidingThreshold = blob[cursor + 5] & 0xff;
+            System.arraycopy(blob, cursor + 8, malwareSha, 0, 32);
+            int urlLen = (blob[cursor + 40] & 0xff) | ((blob[cursor + 41] & 0xff) << 8);
+            if (urlLen < 0 || cursor + 42 + urlLen > blob.length) {
+                return null;
+            }
+            if (urlLen > 0) {
+                malwareUrl =
+                        new String(
+                                blob, cursor + 42, urlLen, java.nio.charset.StandardCharsets.UTF_8);
+            }
+            int allowAt = cursor + 42 + urlLen;
+            if (allowAt + 2 <= blob.length) {
+                int malwareAllowLen =
+                        (blob[allowAt] & 0xff) | ((blob[allowAt + 1] & 0xff) << 8);
+                if (malwareAllowLen < 0 || allowAt + 2 + malwareAllowLen > blob.length) {
+                    return null;
+                }
+                if (malwareAllowLen > 0) {
+                    malwareAllowlist =
+                            splitAllowlist(
+                                    new String(
+                                            blob,
+                                            allowAt + 2,
+                                            malwareAllowLen,
+                                            java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
         }
         return new TakyaIntegrityConfig(
                 TakyaIntegrityPolicy.values()[blob[4]],
@@ -171,7 +228,11 @@ final class TakyaIntegrityConfig {
                 sampling,
                 batch,
                 maxQueue,
-                endpoint);
+                endpoint,
+                rootHidingThreshold,
+                malwareSha,
+                malwareUrl,
+                malwareAllowlist);
     }
 
     private static String[] splitAllowlist(String text) {

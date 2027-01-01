@@ -30,7 +30,12 @@ data class TakyaConfigModel(
     val checkAppClone: Boolean,
     val checkDeveloperOptions: Boolean,
     val checkVpn: Boolean,
+    val checkRootHiding: Boolean,
+    val checkMalware: Boolean,
     val accessibilityAllowlist: List<String>,
+    val rootHidingThreshold: Int,
+    val malwareListUrl: String?,
+    val malwareAllowlist: List<String>,
     val telemetryEnabled: Boolean,
     val telemetryEndpoint: String?,
     val telemetrySampling: Int,
@@ -113,7 +118,12 @@ object TakyaConfigJson {
         sb.append("    \"checkAppClone\": ").append(model.checkAppClone).append(",\n")
         sb.append("    \"checkDeveloperOptions\": ").append(model.checkDeveloperOptions).append(",\n")
         sb.append("    \"checkVpn\": ").append(model.checkVpn).append(",\n")
-        sb.append("    \"accessibilityAllowlist\": ").append(stringArray(model.accessibilityAllowlist)).append("\n")
+        sb.append("    \"checkRootHiding\": ").append(model.checkRootHiding).append(",\n")
+        sb.append("    \"checkMalware\": ").append(model.checkMalware).append(",\n")
+        sb.append("    \"accessibilityAllowlist\": ").append(stringArray(model.accessibilityAllowlist)).append(",\n")
+        sb.append("    \"rootHidingThreshold\": ").append(model.rootHidingThreshold).append(",\n")
+        sb.append("    \"malwareListUrl\": ").append(nullable(model.malwareListUrl)).append(",\n")
+        sb.append("    \"malwareAllowlist\": ").append(stringArray(model.malwareAllowlist)).append("\n")
         sb.append("  },\n")
         sb.append("  \"telemetry\": {\n")
         sb.append("    \"enabled\": ").append(model.telemetryEnabled).append(",\n")

@@ -231,6 +231,22 @@ final class TakyaTelemetryCodec {
         if (result.vpnDetected) {
             events.add(new Event("VPN_DETECTED", detailFor(result, "VPN_DETECTED"), result.vpnSignals, timestamp));
         }
+        if (result.rootHidingDetected) {
+            events.add(
+                    new Event(
+                            "ROOT_HIDING_DETECTED",
+                            detailFor(result, "ROOT_HIDING_DETECTED"),
+                            result.rootHidingSignals,
+                            timestamp));
+        }
+        if (result.malwareDetected) {
+            events.add(
+                    new Event(
+                            "MALWARE_DETECTED",
+                            detailFor(result, "MALWARE_DETECTED"),
+                            result.malwareSignals,
+                            timestamp));
+        }
         if (!result.valid && events.isEmpty()) {
             events.add(new Event("INTEGRITY_FAILURE", joinFindings(result), 0, timestamp));
         }

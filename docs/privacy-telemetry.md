@@ -8,7 +8,8 @@ sale tráfico si el desarrollador pinea un endpoint HTTPS propio
 
 | Campo | Por defecto | Notas |
 |---|---|---|
-| Tipo de evento y detalle | sí | Códigos `ROOT_DETECTED`, fallos de integridad, veredicto de atestación, … |
+| Tipo de evento y detalle | sí | Códigos `ROOT_DETECTED`, `ROOT_HIDING_DETECTED`, `MALWARE_DETECTED` (paquete hasheado), fallos de integridad, veredicto de atestación, … |
+| Lista completa de paquetes instalados | nunca | Es dato personal (RGPD / Ley 29733). Solo viaja el SHA-256 de un match. |
 | Versión / build de la app, versión de Takya, política | sí | Sin el nombre de usuario del dispositivo |
 | `sdkInt` | sí | Nivel de API, no el número de serie |
 | Fabricante / modelo | no | Opt-in `includeDeviceModel` |

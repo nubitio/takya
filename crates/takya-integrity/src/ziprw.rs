@@ -44,26 +44,40 @@ pub fn write_zip_with_entry(
     replace_name: &str,
     replace_data: &[u8],
 ) -> Result<Vec<u8>> {
+    write_zip_with_entries(entries, &[(replace_name, replace_data)])
+}
+
+/// Write a ZIP buffer, replacing or inserting every `(name, data)` pair.
+pub fn write_zip_with_entries(
+    entries: &[ZipEntry],
+    replacements: &[(&str, &[u8])],
+) -> Result<Vec<u8>> {
     let mut cursor = Cursor::new(Vec::new());
     {
         let mut writer = zip::ZipWriter::new(&mut cursor);
-        let mut replaced = false;
+        let mut replaced = vec![false; replacements.len()];
         for entry in entries {
-            let (data, method) = if entry.name == replace_name {
-                replaced = true;
-                (replace_data, CompressionMethod::Deflated)
-            } else {
-                (entry.data.as_slice(), entry.compression)
-            };
+            let mut data = entry.data.as_slice();
+            let mut method = entry.compression;
+            for (index, (name, bytes)) in replacements.iter().enumerate() {
+                if entry.name == *name {
+                    replaced[index] = true;
+                    data = bytes;
+                    method = CompressionMethod::Deflated;
+                    break;
+                }
+            }
             let options = SimpleFileOptions::default().compression_method(method);
             writer.start_file(&entry.name, options)?;
             writer.write_all(data)?;
         }
-        if !replaced {
-            let options =
-                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-            writer.start_file(replace_name, options)?;
-            writer.write_all(replace_data)?;
+        for (index, (name, bytes)) in replacements.iter().enumerate() {
+            if !replaced[index] {
+                let options =
+                    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+                writer.start_file(*name, options)?;
+                writer.write_all(bytes)?;
+            }
         }
         writer.finish()?;
     }

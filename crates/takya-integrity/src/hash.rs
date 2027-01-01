@@ -66,6 +66,14 @@ impl ArchiveKind {
             Self::Aab => "base/assets/takya-integrity.json",
         }
     }
+
+    /// Embedded malware / risky-package list written when `checkMalware` is on.
+    pub fn malware_list_entry(self) -> &'static str {
+        match self {
+            Self::Apk => "assets/takya-malware-list.json",
+            Self::Aab => "base/assets/takya-malware-list.json",
+        }
+    }
 }
 
 /// Hash every matching DEX entry. Names are sorted for a deterministic manifest.

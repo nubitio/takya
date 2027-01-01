@@ -39,8 +39,26 @@ pub(crate) fn pin_config(
         check_app_clone: checks.check_app_clone,
         check_developer_options: checks.check_developer_options,
         check_vpn: checks.check_vpn,
+        check_root_hiding: checks.check_root_hiding,
+        check_malware: checks.check_malware,
         accessibility_allowlist: checks.accessibility_allowlist.clone(),
         cert_sha256: expected_cert_sha256.map(decode_sha256_hex).transpose()?,
+        root_hiding_threshold: if checks.check_root_hiding || checks.check_malware {
+            if checks.root_hiding_threshold == 0 {
+                takya_passes::DEFAULT_ROOT_HIDING_THRESHOLD
+            } else {
+                checks.root_hiding_threshold
+            }
+        } else {
+            0
+        },
+        malware_list_sha256: if checks.check_malware {
+            crate::malware_list::bundled_malware_list_sha256()
+        } else {
+            [0u8; 32]
+        },
+        malware_list_url: checks.malware_list_url.clone().unwrap_or_default(),
+        malware_allowlist: checks.malware_allowlist.clone(),
         telemetry: TelemetryPin {
             enabled: telemetry.enabled,
             include_device_model: telemetry.include_device_model,

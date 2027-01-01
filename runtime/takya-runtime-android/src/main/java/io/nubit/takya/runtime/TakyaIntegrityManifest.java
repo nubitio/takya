@@ -23,6 +23,8 @@ public final class TakyaIntegrityManifest {
     public final boolean checkAppClone;
     public final boolean checkDeveloperOptions;
     public final boolean checkVpn;
+    public final boolean checkRootHiding;
+    public final boolean checkMalware;
     public final List<String> accessibilityAllowlist;
     public final List<String> dexNames;
     public final List<String> dexHashes;
@@ -43,6 +45,8 @@ public final class TakyaIntegrityManifest {
             boolean checkAppClone,
             boolean checkDeveloperOptions,
             boolean checkVpn,
+            boolean checkRootHiding,
+            boolean checkMalware,
             List<String> accessibilityAllowlist,
             List<String> dexNames,
             List<String> dexHashes) {
@@ -61,6 +65,8 @@ public final class TakyaIntegrityManifest {
         this.checkAppClone = checkAppClone;
         this.checkDeveloperOptions = checkDeveloperOptions;
         this.checkVpn = checkVpn;
+        this.checkRootHiding = checkRootHiding;
+        this.checkMalware = checkMalware;
         this.accessibilityAllowlist = accessibilityAllowlist;
         this.dexNames = dexNames;
         this.dexHashes = dexHashes;
@@ -86,6 +92,8 @@ public final class TakyaIntegrityManifest {
         boolean checkAppClone = boolField(json, "checkAppClone", false);
         boolean checkDeveloperOptions = boolField(json, "checkDeveloperOptions", false);
         boolean checkVpn = boolField(json, "checkVpn", false);
+        boolean checkRootHiding = boolField(json, "checkRootHiding", false);
+        boolean checkMalware = boolField(json, "checkMalware", false);
         List<String> allowlist = stringArrayField(json, "accessibilityAllowlist");
         List<String> names = new ArrayList<String>();
         List<String> hashes = new ArrayList<String>();
@@ -106,6 +114,8 @@ public final class TakyaIntegrityManifest {
                 checkAppClone,
                 checkDeveloperOptions,
                 checkVpn,
+                checkRootHiding,
+                checkMalware,
                 allowlist,
                 names,
                 hashes);
