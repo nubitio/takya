@@ -183,6 +183,10 @@ class TakyaPlugin : Plugin<Project> {
                     task.distributedIntegrityHotPaths.set(variant.distributedIntegrity.hotPaths)
                     task.assetEncryptionEnabled.set(variant.assetEncryption.enabled)
                     task.assetEncryptionGlobs.set(variant.assetEncryption.globs)
+                    task.codeVirtualizationEnabled.set(variant.codeVirtualization.enabled)
+                    task.codeVirtualizationMethods.set(variant.codeVirtualization.methods)
+                    task.codeVirtualizationOnUnsupported.set(variant.codeVirtualization.onUnsupported)
+                    task.codeVirtualizationEncryptBytecode.set(variant.codeVirtualization.encryptBytecode)
                 }
             }
         }

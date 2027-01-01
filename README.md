@@ -19,6 +19,7 @@ Versión publicada: [v1.1.0](https://github.com/nubitio/takya/releases/tag/v1.1.
 | **Pases DEX** | Cifrado de strings, ofuscación de recursos, integridad embebida, aplanado opt-in y recorte de `SourceFile`. |
 | **Polimorfismo por build** | Semilla `OsRng` por defecto, o `--seed` / `TAKYA_BUILD_SEED` para builds reproducibles. Claves, particiones de bóveda y nombres sintéticos cambian entre builds. La semilla no entra en el APK. Principio de Kerckhoffs: el algoritmo es público. |
 | **`@TakyaFlatten`** | Aplanado de control de flujo opt-in, por anotación (plugin) o por lista/patrón en `controlFlowFlattening.methods`. Un gate de liveness prioriza que el DEX pase el verificador de ART. |
+| **`@TakyaVirtualize`** | Virtualización opt-in (fase 1): métodos estáticos puros pasan a un stub DEX y un intérprete nativo con ISA aleatoria por build. Ver [ADR-016](docs/adr/ADR-016-virtualizacion-de-codigo.md). |
 | **Cifrado de strings** | Literales `const-string` elegibles a una bóveda ChaCha20, clave por build, exclusiones para reflexión, enums, Compose y JNI. Modos de bóveda `dex` y `native`. Opt-in `signatureBinding` / `--bind-to-signature`: la clave se envuelve con la huella del certificado. En modo `native` el `.so` calcula el digest desde el APK Signing Block. Una re-firma no descifra. |
 | **Integridad distribuida** | Opt-in `distributedIntegrity`: probes polimórficos en métodos de la app (densidad, exclusiones, hot paths). `@TakyaIntegrityProbe` fuerza el probe. |
 | **Cifrado de assets** | Opt-in `assetEncryption.globs`. Lectura con `TakyaAssets.open` / `TakyaAssetInputStream`. |
@@ -109,6 +110,7 @@ takya verify-attestation --chain chain.pem --challenge "$NONCE" \
   "stringEncryption": { "enabled": true },
   "resourceObfuscation": { "enabled": true, "dryRun": true },
   "controlFlowFlattening": { "enabled": false },
+  "codeVirtualization": { "enabled": false, "methods": [], "onUnsupported": "error" },
   "integrity": {
     "enabled": true,
     "policy": "report_only",
@@ -157,6 +159,9 @@ takya {
             }
             controlFlowFlattening {
                 enabled.set(true) // también @TakyaFlatten en el código
+            }
+            codeVirtualization {
+                enabled.set(true) // también @TakyaVirtualize en el código
             }
             resourceObfuscation {
                 enabled.set(true)

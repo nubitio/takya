@@ -24,7 +24,7 @@ if missing:
 PY
 
 # Leaf crates (no unpublished Takya dependencies) can dry-run against crates.io.
-for crate in takya-dex takya-mapping takya-res takya-attestation; do
+for crate in takya-dex takya-mapping takya-res takya-attestation takya-vm; do
   cargo publish --dry-run -p "$crate" --locked
 done
 

@@ -167,6 +167,18 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     @get:Input
     abstract val assetEncryptionGlobs: ListProperty<String>
 
+    @get:Input
+    abstract val codeVirtualizationEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val codeVirtualizationMethods: ListProperty<String>
+
+    @get:Input
+    abstract val codeVirtualizationOnUnsupported: Property<String>
+
+    @get:Input
+    abstract val codeVirtualizationEncryptBytecode: Property<Boolean>
+
     @get:OutputFile
     abstract val configFile: RegularFileProperty
 
@@ -226,6 +238,10 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 distributedIntegrityHotPaths = distributedIntegrityHotPaths.get(),
                 assetEncryptionEnabled = assetEncryptionEnabled.get(),
                 assetEncryptionGlobs = assetEncryptionGlobs.get(),
+                codeVirtualizationEnabled = codeVirtualizationEnabled.get(),
+                codeVirtualizationMethods = codeVirtualizationMethods.get(),
+                codeVirtualizationOnUnsupported = codeVirtualizationOnUnsupported.get(),
+                codeVirtualizationEncryptBytecode = codeVirtualizationEncryptBytecode.get(),
             )
         TakyaConfigJson.write(configFile.get().asFile, model)
         logger.lifecycle("Takya: wrote {}", configFile.get().asFile)

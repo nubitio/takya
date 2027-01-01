@@ -26,6 +26,7 @@ pub fn generate_keep_rules() -> String {
 -keep @interface io.nubit.takya.runtime.TakyaFlatten
 -keep @interface io.nubit.takya.runtime.TakyaEncrypt
 -keep @interface io.nubit.takya.runtime.TakyaIntegrityProbe
+-keep @interface io.nubit.takya.runtime.TakyaVirtualize
 -keepattributes RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations,AnnotationDefault
 -keepclassmembers class * {
     @io.nubit.takya.runtime.TakyaKeep *;
@@ -65,6 +66,10 @@ pub fn generate_keep_rules() -> String {
 -keepclassmembers class io.nubit.takya.runtime.TakyaIntegrity {
     public static void probe(int);
 }
+
+# Code virtualization (ADR-016).
+-keep class io.nubit.takya.runtime.TakyaVm { *; }
+-keep class io.nubit.takya.runtime.TakyaVmVault { *; }
 "
     .to_string()
 }

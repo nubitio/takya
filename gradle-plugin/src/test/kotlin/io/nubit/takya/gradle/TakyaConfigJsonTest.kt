@@ -64,6 +64,10 @@ class TakyaConfigJsonTest {
                     distributedIntegrityHotPaths = emptyList(),
                     assetEncryptionEnabled = false,
                     assetEncryptionGlobs = emptyList(),
+                    codeVirtualizationEnabled = false,
+                    codeVirtualizationMethods = emptyList(),
+                    codeVirtualizationOnUnsupported = "error",
+                    codeVirtualizationEncryptBytecode = true,
                 ),
             )
         val expected =
@@ -137,6 +141,12 @@ class TakyaConfigJsonTest {
               "assetEncryption": {
                 "enabled": false,
                 "globs": []
+              },
+              "codeVirtualization": {
+                "enabled": false,
+                "methods": [],
+                "onUnsupported": "error",
+                "encryptBytecode": true
               }
             }
 
@@ -202,6 +212,10 @@ class TakyaConfigJsonTest {
                     distributedIntegrityHotPaths = emptyList(),
                     assetEncryptionEnabled = false,
                     assetEncryptionGlobs = emptyList(),
+                    codeVirtualizationEnabled = false,
+                    codeVirtualizationMethods = emptyList(),
+                    codeVirtualizationOnUnsupported = "error",
+                    codeVirtualizationEncryptBytecode = true,
                 ),
             )
         assertTrue(json.contains("\"enabled\": true"))

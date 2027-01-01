@@ -93,6 +93,11 @@ object TakyaAndroidHook {
                 val assets = variantConfig?.assetEncryption
                 task.assetEncryptionEnabled.set(assets?.enabled ?: project.provider { false })
                 task.assetEncryptionGlobs.set(assets?.globs ?: project.provider { emptyList() })
+                val vm = variantConfig?.codeVirtualization
+                task.codeVirtualizationEnabled.set(vm?.enabled ?: project.provider { false })
+                task.codeVirtualizationMethods.set(vm?.methods ?: project.provider { emptyList() })
+                task.codeVirtualizationOnUnsupported.set(vm?.onUnsupported ?: project.provider { "error" })
+                task.codeVirtualizationEncryptBytecode.set(vm?.encryptBytecode ?: project.provider { true })
                 val resources = variantConfig?.resourceObfuscation
                 task.resourceObfuscationEnabled.set(resources?.enabled ?: project.provider { false })
                 task.resourceWhitelist.set(resources?.whitelist ?: project.provider { emptyList() })

@@ -1,6 +1,7 @@
 package io.nubit.takya.gradle
 
 import io.nubit.takya.gradle.specs.AssetEncryptionSpec
+import io.nubit.takya.gradle.specs.CodeVirtualizationSpec
 import io.nubit.takya.gradle.specs.ControlFlowFlatteningSpec
 import io.nubit.takya.gradle.specs.DistributedIntegritySpec
 import io.nubit.takya.gradle.specs.IntegritySpec
@@ -52,6 +53,10 @@ abstract class TakyaVariantConfig @Inject constructor(
     @get:Nested
     val assetEncryption: AssetEncryptionSpec = objects.newInstance(AssetEncryptionSpec::class.java)
 
+    @get:Nested
+    val codeVirtualization: CodeVirtualizationSpec =
+        objects.newInstance(CodeVirtualizationSpec::class.java)
+
     val stripSourceFile: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
     val stripDebugInfo: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
 
@@ -91,5 +96,9 @@ abstract class TakyaVariantConfig @Inject constructor(
 
     fun assetEncryption(action: Action<in AssetEncryptionSpec>) {
         action.execute(assetEncryption)
+    }
+
+    fun codeVirtualization(action: Action<in CodeVirtualizationSpec>) {
+        action.execute(codeVirtualization)
     }
 }

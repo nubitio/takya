@@ -80,6 +80,9 @@ takya {
             controlFlowFlattening {
                 enabled.set(true)
             }
+            codeVirtualization {
+                enabled.set(true)
+            }
             resourceObfuscation {
                 enabled.set(true)
                 whitelist.add("mipmap/ic_launcher*")

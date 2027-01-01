@@ -1,0 +1,27 @@
+[package]
+name = "takya-vm"
+description = "Per-build randomized bytecode ISA, translator and interpreter for Takya code virtualization"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["translate"]
+translate = ["dep:takya-dex"]
+
+[dependencies]
+sha2.workspace = true
+thiserror.workspace = true
+takya-dex = { workspace = true, optional = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

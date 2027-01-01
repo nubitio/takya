@@ -14,6 +14,7 @@ categories.workspace = true
 [dependencies]
 takya-dex.workspace = true
 takya-mapping.workspace = true
+takya-vm.workspace = true
 thiserror.workspace = true
 sha2.workspace = true
 getrandom.workspace = true

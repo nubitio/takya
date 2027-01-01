@@ -203,6 +203,15 @@ struct ProtectArgs {
     /// Asset glob to encrypt (repeatable), e.g. `secret/**`
     #[arg(long = "asset-glob")]
     asset_glob: Vec<String>,
+    /// Enable opt-in code virtualization (ADR-016)
+    #[arg(long = "code-virtualization")]
+    code_virtualization: Option<bool>,
+    /// Method to virtualize (repeatable): `Class.method` or `prefix.*`
+    #[arg(long = "virtualize-method")]
+    virtualize_method: Vec<String>,
+    /// `error` or `warn` when a selected method is outside phase 1
+    #[arg(long = "virtualize-on-unsupported")]
+    virtualize_on_unsupported: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -328,6 +337,9 @@ fn run(cli: Cli) -> CliResult<()> {
                 distributed_integrity_density: args.distributed_integrity_density,
                 asset_encryption: args.asset_encryption,
                 asset_glob: args.asset_glob,
+                code_virtualization: args.code_virtualization,
+                virtualize_method: args.virtualize_method,
+                virtualize_on_unsupported: args.virtualize_on_unsupported,
             },
         ),
         Commands::VerifyIntegrity {
@@ -585,6 +597,10 @@ fn protect_path(
         distributed_integrity_hot_paths: resolved.distributed_integrity.hot_paths.clone(),
         asset_encryption_enabled: resolved.asset_encryption.enabled,
         asset_encryption_globs: resolved.asset_encryption.globs.clone(),
+        virtualize_enabled: resolved.code_virtualization.enabled,
+        virtualize_methods: resolved.code_virtualization.methods.clone(),
+        virtualize_on_unsupported: resolved.code_virtualization.on_unsupported.clone(),
+        virtualize_encrypt: resolved.code_virtualization.encrypt_bytecode,
     };
     let mut report = TakyaReport::new();
     if let Some(variant) = &resolved.variant {
@@ -599,7 +615,9 @@ fn protect_path(
         || resolved.strip_source_file
         || resolved.strip_debug_info
         || resolved.distributed_integrity.enabled
-        || resolved.asset_encryption.enabled;
+        || resolved.asset_encryption.enabled
+        || resolved.code_virtualization.enabled
+        || !resolved.code_virtualization.methods.is_empty();
     let any_pass = rewrite_dex
         || resolved.resource_obfuscation.enabled
         || resolved.integrity.enabled

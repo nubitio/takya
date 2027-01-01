@@ -8,6 +8,13 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Añadido
 
+- **Virtualización de código, fase 1** ([ADR-016](docs/adr/ADR-016-virtualizacion-de-codigo.md)):
+  `@TakyaVirtualize` o `codeVirtualization.methods` sustituye el cuerpo de
+  métodos estáticos puros por un stub que llama al intérprete nativo.
+  ISA aleatoria por build (opcodes, operandos, handlers), blobs `TKVA`
+  cifrados con ChaCha20 y binding opcional a la firma. `onUnsupported`
+  (`error` por defecto) rechaza métodos fuera del subconjunto. Informe:
+  `methods_virtualized`. Requiere el AAR y `libtakya_runtime_jni.so`.
 - **Anti-reempaquetado nativo** ([ADR-015](docs/adr/ADR-015-anti-reempaquetado-nativo-integridad-distribuida-y-assets.md)):
   `stringEncryption.signatureBinding` se combina con `vaultMode = "native"`.
   `takya-runtime-jni` calcula el SHA-256 del certificado desde el APK Signing

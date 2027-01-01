@@ -13,6 +13,7 @@ mod sig_bind;
 mod strings;
 mod tracer;
 mod vault;
+mod vm;
 mod wipe;
 
 pub use apk_cert::{cert_sha256_from_apk_bytes, cert_sha256_from_apk_path, own_apk_cert_sha256};
@@ -33,8 +34,8 @@ pub use strings::{
 pub use tracer::{is_being_traced, parse_tracer_pid, read_self_tracer_pid};
 pub use vault::unmask_vault_key;
 
-use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{JNI_VERSION_1_6, jboolean, jbyteArray, jint, jstring};
+use jni::objects::{JByteArray, JClass, JLongArray, JString};
+use jni::sys::{JNI_VERSION_1_6, jboolean, jbyteArray, jdouble, jfloat, jint, jlong, jstring};
 use jni::{JNIEnv, JavaVM, NativeMethod};
 
 /// Register natives when the JVM / ART loads `libtakya_runtime_jni`.
@@ -123,6 +124,31 @@ pub extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *mut std::ffi::c_void) 
             name: "nativeDecryptAsset".into(),
             sig: "([BLjava/lang/String;[B[B[BZZ)[B".into(),
             fn_ptr: native_decrypt_asset as *mut _,
+        },
+        NativeMethod {
+            name: "nativeVmInit".into(),
+            sig: "([B[B[B[BI)V".into(),
+            fn_ptr: native_vm_init as *mut _,
+        },
+        NativeMethod {
+            name: "nativeVmExecI".into(),
+            sig: "(I[J)I".into(),
+            fn_ptr: native_vm_exec_i as *mut _,
+        },
+        NativeMethod {
+            name: "nativeVmExecJ".into(),
+            sig: "(I[J)J".into(),
+            fn_ptr: native_vm_exec_j as *mut _,
+        },
+        NativeMethod {
+            name: "nativeVmExecF".into(),
+            sig: "(I[J)F".into(),
+            fn_ptr: native_vm_exec_f as *mut _,
+        },
+        NativeMethod {
+            name: "nativeVmExecD".into(),
+            sig: "(I[J)D".into(),
+            fn_ptr: native_vm_exec_d as *mut _,
         },
     ];
     if env
@@ -321,6 +347,109 @@ extern "system" fn native_decrypt_asset(
         Err(message) => {
             let _ = env.throw_new("java/lang/IllegalStateException", message);
             std::ptr::null_mut()
+        }
+    }
+}
+
+extern "system" fn native_vm_init(
+    mut env: JNIEnv,
+    _class: JClass,
+    blobs: JByteArray,
+    key: JByteArray,
+    isa: JByteArray,
+    bind: JByteArray,
+    mode: jint,
+) {
+    let blobs = env.convert_byte_array(&blobs).unwrap_or_default();
+    let key = env.convert_byte_array(&key).unwrap_or_default();
+    let isa = env.convert_byte_array(&isa).unwrap_or_default();
+    let bind = env.convert_byte_array(&bind).unwrap_or_default();
+    if let Err(message) = vm::init_vault(&blobs, &key, &isa, &bind, mode) {
+        let _ = env.throw_new("java/lang/IllegalStateException", message);
+    }
+}
+
+fn vm_args(env: &mut JNIEnv, args: &JLongArray) -> Vec<i64> {
+    let len = env.get_array_length(args).unwrap_or(0);
+    if len <= 0 {
+        return Vec::new();
+    }
+    let mut buf = vec![0i64; len as usize];
+    let _ = env.get_long_array_region(args, 0, &mut buf);
+    buf
+}
+
+fn vm_fail(env: &mut JNIEnv, err: vm::ExecError) {
+    match err {
+        vm::ExecError::DivByZero => {
+            let _ = env.throw_new("java/lang/ArithmeticException", "/ by zero");
+        }
+        vm::ExecError::State(message) => {
+            let _ = env.throw_new("java/lang/IllegalStateException", message);
+        }
+    }
+}
+
+extern "system" fn native_vm_exec_i(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jint,
+    args: JLongArray,
+) -> jint {
+    let packed = vm_args(&mut env, &args);
+    match vm::exec(id, &packed) {
+        Ok(bits) => bits as i32,
+        Err(err) => {
+            vm_fail(&mut env, err);
+            0
+        }
+    }
+}
+
+extern "system" fn native_vm_exec_j(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jint,
+    args: JLongArray,
+) -> jlong {
+    let packed = vm_args(&mut env, &args);
+    match vm::exec(id, &packed) {
+        Ok(bits) => bits as i64,
+        Err(err) => {
+            vm_fail(&mut env, err);
+            0
+        }
+    }
+}
+
+extern "system" fn native_vm_exec_f(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jint,
+    args: JLongArray,
+) -> jfloat {
+    let packed = vm_args(&mut env, &args);
+    match vm::exec(id, &packed) {
+        Ok(bits) => f32::from_bits(bits as u32),
+        Err(err) => {
+            vm_fail(&mut env, err);
+            0.0
+        }
+    }
+}
+
+extern "system" fn native_vm_exec_d(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jint,
+    args: JLongArray,
+) -> jdouble {
+    let packed = vm_args(&mut env, &args);
+    match vm::exec(id, &packed) {
+        Ok(bits) => f64::from_bits(bits),
+        Err(err) => {
+            vm_fail(&mut env, err);
+            0.0
         }
     }
 }
