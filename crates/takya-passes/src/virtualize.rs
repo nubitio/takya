@@ -410,7 +410,7 @@ fn rewrite_stub(
             }
             Prim::Double => {
                 emit_move_wide_from16(&mut insns, 4, slot);
-                emit_invoke_static_1(&mut insns, double_bits as u16, 4);
+                emit_invoke_static_wide(&mut insns, double_bits as u16, 4);
                 insns.push(0x020b); // move-result-wide v2
             }
             Prim::Float => {
@@ -516,6 +516,34 @@ fn rewrite_object_stub(
             "ids overflow while emitting object VM stub".into(),
         ));
     }
+    // `execO2` returns `Object`: the verifier wants the declared type back before the return.
+    let return_cast = {
+        let data = dex.classes[class_i]
+            .class_data
+            .as_ref()
+            .ok_or_else(|| PassError::Message("missing class_data".into()))?;
+        let method = if direct {
+            &data.direct_methods[method_i]
+        } else {
+            &data.virtual_methods[method_i]
+        };
+        let return_type = dex
+            .methods
+            .get(method.method_idx as usize)
+            .and_then(|id| dex.protos.get(id.proto_idx as usize))
+            .map(|proto| proto.return_type_idx)
+            .ok_or_else(|| PassError::Message("method prototype is missing".into()))?;
+        let is_object = dex.type_descriptor(return_type).as_deref() == Some("Ljava/lang/Object;");
+        if blob.ret != Prim::Object || is_object {
+            None
+        } else if return_type > 0xffff {
+            return Err(PassError::Message(
+                "type_ids overflow for the VM stub return type".into(),
+            ));
+        } else {
+            Some(return_type as u16)
+        }
+    };
     let ins = blob.ins;
     let registers = ins.saturating_add(8);
     if registers > 255 {
@@ -551,18 +579,18 @@ fn rewrite_object_stub(
                 Prim::Long => emit_move_wide_from16(&mut insns, 2, slot),
                 Prim::Double => {
                     emit_move_wide_from16(&mut insns, 2, slot);
-                    emit_invoke_static_1(&mut insns, double_bits as u16, 2);
-                    insns.push(0x020b);
+                    emit_invoke_static_wide(&mut insns, double_bits as u16, 2);
+                    insns.push(0x020b); // move-result-wide v2
                 }
                 Prim::Float => {
                     emit_move_from16(&mut insns, 6, slot);
                     emit_invoke_static_1(&mut insns, float_bits as u16, 6);
-                    insns.push(0x060a);
-                    insns.push(0x2681); // int-to-long v2, v6
+                    insns.push(0x060a); // move-result v6
+                    insns.push(0x6281); // int-to-long v2, v6
                 }
                 _ => {
                     emit_move_from16(&mut insns, 6, slot);
-                    insns.push(0x2681);
+                    insns.push(0x6281); // int-to-long v2, v6
                 }
             }
             emit_const(&mut insns, 4, prim_i);
@@ -576,7 +604,7 @@ fn rewrite_object_stub(
     // invoke-static {v0, v1, v5} exec*2
     insns.push(0x3071);
     insns.push(exec_idx as u16);
-    insns.push(0x0501);
+    insns.push(0x0510); // 35c lists its registers from the low nibble: v0, v1, v5
     match blob.ret {
         Prim::Void => insns.push(0x000e),
         Prim::Long | Prim::Double => {
@@ -584,8 +612,12 @@ fn rewrite_object_stub(
             insns.push(0x0010);
         }
         Prim::Object => {
-            insns.push(0x000c);
-            insns.push(0x0011);
+            insns.push(0x000c); // move-result-object v0
+            if let Some(type_idx) = return_cast {
+                insns.push(0x001f); // check-cast v0, <declared return type>
+                insns.push(type_idx);
+            }
+            insns.push(0x0011); // return-object v0
         }
         Prim::Float => {
             insns.push(0x000a);
@@ -653,6 +685,20 @@ fn emit_invoke_static_1(insns: &mut Vec<u16>, method_idx: u16, arg: u16) {
         insns.push(arg);
     } else {
         insns.push(0x0177);
+        insns.push(method_idx);
+        insns.push(arg);
+    }
+}
+
+/// `invoke-static` of one `long`/`double` argument held in `arg` and `arg + 1`: a wide value
+/// takes both registers of its pair in the argument list.
+fn emit_invoke_static_wide(insns: &mut Vec<u16>, method_idx: u16, arg: u16) {
+    if arg < 15 {
+        insns.push(0x2071);
+        insns.push(method_idx);
+        insns.push(arg | ((arg + 1) << 4));
+    } else {
+        insns.push(0x0277);
         insns.push(method_idx);
         insns.push(arg);
     }

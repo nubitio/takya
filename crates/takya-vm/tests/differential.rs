@@ -194,6 +194,52 @@ fn random_int_pipeline_matches() {
 }
 
 #[test]
+fn a_branch_after_a_two_address_operation_lands_on_its_target() {
+    // int v = (a + b) * 3; v ^= a << 2; return v < 0 ? -v : v;
+    let mix = code(
+        4,
+        2,
+        vec![
+            0x0090, 0x0302, // add-int v0, v2, v3
+            0x00da, 0x0300, // mul-int/lit8 v0, v0, 3
+            0x01e0, 0x0202, // shl-int/lit8 v1, v2, 2
+            0x10b7, // xor-int/2addr v0, v1
+            0x003b, 0x0003, // if-gez v0, +3
+            0x007b, // neg-int v0, v0
+            0x000f, // return v0
+        ],
+    );
+    for a in [-9, -1, 0, 7, 1 << 20, i32::MAX, i32::MIN] {
+        for b in [-5, 0, 3, i32::MAX] {
+            assert_match(&mix, "III", &[a as u32 as u64, b as u32 as u64]);
+        }
+    }
+}
+
+#[test]
+fn a_loop_with_a_two_address_operation_runs_to_its_end() {
+    // int total = 0; for (int i = 0; i < n; i++) total += i; return total;
+    let sum = code(
+        3,
+        1,
+        vec![
+            0x0012, // const/4 v0, 0
+            0x0112, // const/4 v1, 0
+            0x2135, 0x0006, // if-ge v1, v2, +6
+            0x10b0, // add-int/2addr v0, v1
+            0x01d8, 0x0101, // add-int/lit8 v1, v1, 1
+            0xfb28, // goto -5
+            0x000f, // return v0
+        ],
+    );
+    for n in [0u64, 1, 2, 9, 100] {
+        let (vm, dalvik) = run_both(&sum, "II", &[n]);
+        assert_eq!(vm, dalvik, "n={n}");
+        assert_eq!(vm.unwrap(), (0..n).sum::<u64>(), "n={n}");
+    }
+}
+
+#[test]
 fn rejects_invoke_polymorphic() {
     let isa = IsaKeys::from_master(&master());
     let dex = takya_dex::build_stage1_ir();

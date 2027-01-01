@@ -67,17 +67,46 @@ pub fn translate_method(
     };
     let scratch = code.registers_size as u8;
 
+    // Branch targets need the VM offset of every Dalvik instruction before any of them is
+    // written. The width of each one is measured by emitting it, so the layout cannot drift
+    // from the encoder: a width that is off by one byte sends every later branch into the
+    // middle of an instruction. Widths do not depend on the targets, so a map of zeros and an
+    // empty buffer (every offset is then zero) are enough to measure.
+    let zero_map = vec![0i32; code.insns.len() + 1];
     let mut pc_map = vec![0i32; code.insns.len() + 1];
     let mut cursor = 0i32;
+    let mut probe_pool = Pool::default();
+    let mut probe = Vec::new();
     for insn in &decoded {
         pc_map[insn.pc as usize] = cursor;
-        cursor += vm_width(code, insn.pc, insn.opcode, insn.width)? as i32;
+        probe.clear();
+        emit_insn(
+            &mut probe,
+            dex,
+            code,
+            insn.pc,
+            insn.opcode,
+            insn.width,
+            &zero_map,
+            isa,
+            scratch,
+            &mut probe_pool,
+        )?;
+        cursor += probe.len() as i32;
     }
     pc_map[code.insns.len()] = cursor;
 
     let mut pool = Pool::default();
     let mut out = Vec::with_capacity(cursor as usize);
     for insn in &decoded {
+        if out.len() as i32 != pc_map[insn.pc as usize] {
+            return Err(Reject {
+                reason: format!(
+                    "layout of the instruction at {} changed between passes",
+                    insn.pc
+                ),
+            });
+        }
         emit_insn(
             &mut out,
             dex,
@@ -230,60 +259,6 @@ fn is_supported(opcode: u8) -> bool {
             | 0x6e..=0x72
             | 0x74..=0x78
     )
-}
-
-fn vm_width(
-    code: &CodeItem,
-    pc: u32,
-    opcode: u8,
-    dalvik_width: u8,
-) -> std::result::Result<usize, Reject> {
-    Ok(match opcode {
-        0x00 | 0x0e | 0x0a | 0x0b | 0x0c | 0x0d | 0x1d | 0x1e | 0x27 => 1,
-        0x0f..=0x11 => 2,
-        0x07..=0x09 | 0x21 => 3,
-        0x1a | 0x1c | 0x1f | 0x22 => 4,
-        0x1b => 6,
-        0x20 | 0x23 => 5,
-        0x44..=0x51 => 4,
-        0x52..=0x6d => 5,
-        0x6e..=0x72 | 0x74..=0x78 => {
-            let argc = invoke_argc(code, pc, opcode)?;
-            5 + argc
-        }
-        0x24 | 0x25 => {
-            let argc = invoke_argc(code, pc, opcode)?;
-            4 + argc
-        }
-        0x26 => {
-            let payload = fill_payload(code, pc)?;
-            4 + 4 + payload.2.len()
-        }
-        0x01 | 0x02 | 0x03 | 0x04 | 0x05 | 0x06 | 0x7b..=0x8f | 0xb0..=0xcf => 3,
-        0x12..=0x15 => 6,
-        0x16..=0x19 => 10,
-        0x90..=0xaf | 0x2d..=0x31 => 4,
-        0xd0..=0xe2 => {
-            let _ = dalvik_width;
-            10
-        }
-        0x28..=0x2a => 5,
-        0x32..=0x37 => 5,
-        0x38..=0x3d => 4,
-        0x2b => {
-            let payload = switch_payload(&code.insns, pc, opcode)?;
-            12 + payload.targets.len() * 4
-        }
-        0x2c => {
-            let payload = switch_payload(&code.insns, pc, opcode)?;
-            8 + payload.targets.len() * 8
-        }
-        _ => {
-            return Err(Reject {
-                reason: format!("opcode {opcode:#04x} is outside the phase-2 subset"),
-            });
-        }
-    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -829,25 +804,6 @@ fn read_i32(insns: &[u16], pc: usize) -> i32 {
     let lo = insns[pc] as u32;
     let hi = insns[pc + 1] as u32;
     (lo | (hi << 16)) as i32
-}
-
-fn invoke_argc(code: &CodeItem, pc: u32, opcode: u8) -> std::result::Result<usize, Reject> {
-    let at = pc as usize;
-    if matches!(opcode, 0x74..=0x78 | 0x25) {
-        code.insns
-            .get(at)
-            .map(|unit| (unit >> 8) as usize)
-            .ok_or_else(|| Reject {
-                reason: "truncated invoke/range".into(),
-            })
-    } else {
-        code.insns
-            .get(at)
-            .map(|unit| ((unit >> 12) & 0x0f) as usize)
-            .ok_or_else(|| Reject {
-                reason: "truncated invoke".into(),
-            })
-    }
 }
 
 fn fill_payload(code: &CodeItem, pc: u32) -> std::result::Result<(u16, u32, Vec<u8>), Reject> {
