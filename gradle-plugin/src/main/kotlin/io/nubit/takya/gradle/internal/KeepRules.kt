@@ -32,6 +32,7 @@ object KeepRules {
         -keep @interface io.nubit.takya.runtime.TakyaFlatten
         -keep @interface io.nubit.takya.runtime.TakyaEncrypt
         -keep @interface io.nubit.takya.runtime.TakyaIntegrityProbe
+        -keep @interface io.nubit.takya.runtime.TakyaVirtualize
         -keep @interface io.nubit.takya.runtime.TakyaObfuscateArithmetic
         -keep @interface io.nubit.takya.runtime.TakyaHideCalls
         -keepattributes RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations,AnnotationDefault
@@ -74,6 +75,9 @@ object KeepRules {
             public static void probe(int);
         }
 
+        # Code virtualization (ADR-017).
+        -keep class io.nubit.takya.runtime.TakyaVm { *; }
+        -keep class io.nubit.takya.runtime.TakyaVmVault { *; }
         # MBA arithmetic obfuscation and call hiding (ADR-016).
         -keep class io.nubit.takya.runtime.TakyaCalls { *; }
         -keep class io.nubit.takya.runtime.TakyaCallTrampoline { *; }

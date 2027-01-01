@@ -35,6 +35,8 @@ pub struct TakyaReport {
     #[serde(default)]
     pub assets_skipped: u64,
     #[serde(default)]
+    pub methods_virtualized: u64,
+    #[serde(default)]
     pub methods_arithmetic_obfuscated: u64,
     #[serde(default)]
     pub calls_hidden: u64,
@@ -160,6 +162,7 @@ impl TakyaReport {
             integrity_probes_skipped: 0,
             assets_encrypted: 0,
             assets_skipped: 0,
+            methods_virtualized: 0,
             methods_arithmetic_obfuscated: 0,
             calls_hidden: 0,
             polymorphism: PolymorphismStats::default(),

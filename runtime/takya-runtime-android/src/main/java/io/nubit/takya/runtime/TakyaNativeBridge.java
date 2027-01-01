@@ -303,4 +303,39 @@ public final class TakyaNativeBridge {
             byte[] nonce,
             boolean nativeMode,
             boolean signatureBound);
+
+    /** Load the per-build VM vault into the native interpreter. */
+    public static void vmInit(byte[] blobs, byte[] key, byte[] isa, byte[] bind, int mode) {
+        if (!AVAILABLE) {
+            throw new IllegalStateException(
+                    "code virtualization requires libtakya_runtime_jni.so");
+        }
+        nativeVmInit(blobs, key, isa, bind, mode);
+    }
+
+    public static int vmExecI(int id, long[] args) {
+        return nativeVmExecI(id, args);
+    }
+
+    public static long vmExecJ(int id, long[] args) {
+        return nativeVmExecJ(id, args);
+    }
+
+    public static float vmExecF(int id, long[] args) {
+        return nativeVmExecF(id, args);
+    }
+
+    public static double vmExecD(int id, long[] args) {
+        return nativeVmExecD(id, args);
+    }
+
+    static native void nativeVmInit(byte[] blobs, byte[] key, byte[] isa, byte[] bind, int mode);
+
+    static native int nativeVmExecI(int id, long[] args);
+
+    static native long nativeVmExecJ(int id, long[] args);
+
+    static native float nativeVmExecF(int id, long[] args);
+
+    static native double nativeVmExecD(int id, long[] args);
 }

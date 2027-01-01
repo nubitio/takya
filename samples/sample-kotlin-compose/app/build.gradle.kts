@@ -80,6 +80,9 @@ takya {
             controlFlowFlattening {
                 enabled.set(true)
             }
+            codeVirtualization {
+                enabled.set(true)
+            }
             arithmeticObfuscation {
                 enabled.set(true)
                 intensity.set("medium")

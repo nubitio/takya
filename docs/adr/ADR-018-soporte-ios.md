@@ -2,7 +2,7 @@
 
 - **Estado:** Aceptado
 - **Fecha:** 2027-01-01
-- **Implementación:** fase 1 en este árbol (SDK RASP de runtime). Fases 2 y 3 quedan planificadas. ADR-017 está reservado a `@TakyaVirtualize` (PR #42). ADR-016 cubre MBA y ocultación de llamadas.
+- **Implementación:** fase 1 en este árbol (SDK RASP de runtime). Fases 2 y 3 quedan planificadas. ADR-017 cubre `@TakyaVirtualize`. ADR-016 cubre MBA y ocultación de llamadas.
 
 ## Contexto
 

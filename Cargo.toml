@@ -8,6 +8,7 @@ members = [
     "crates/takya-integrity",
     "crates/takya-attestation",
     "crates/takya-cli",
+    "crates/takya-vm",
     "runtime/takya-runtime-jni",
     "runtime/takya-ios-core",
     "examples/attestation-server",
@@ -31,6 +32,7 @@ takya-passes = { path = "crates/takya-passes", version = "1.1.0" }
 takya-res = { path = "crates/takya-res", version = "1.1.0" }
 takya-integrity = { path = "crates/takya-integrity", version = "1.1.0" }
 takya-attestation = { path = "crates/takya-attestation", version = "1.1.0" }
+takya-vm = { path = "crates/takya-vm", version = "1.1.0" }
 thiserror = "2"
 sha1 = "0.10"
 sha2 = "0.10"

@@ -40,6 +40,7 @@ pub struct ProtectMetrics {
     pub static_strings_encrypted: u64,
     pub integrity_probes_injected: u64,
     pub assets_encrypted: u64,
+    pub methods_virtualized: u64,
 }
 
 impl ProtectMetrics {
@@ -70,6 +71,7 @@ impl ProtectMetrics {
             static_strings_encrypted: report.static_strings_encrypted,
             integrity_probes_injected: report.integrity_probes_injected,
             assets_encrypted: report.assets_encrypted,
+            methods_virtualized: report.methods_virtualized,
         })
     }
 
@@ -80,14 +82,15 @@ impl ProtectMetrics {
             self.input, self.input_bytes, self.output, self.output_bytes, self.size_delta_bytes
         ));
         md.push_str(&format!(
-            "- strings encrypted/excluded: {}/{}\n- resources obfuscated: {}\n- methods flattened: {}\n- static strings encrypted: {}\n- integrity probes injected: {}\n- assets encrypted: {}\n\n",
+            "- strings encrypted/excluded: {}/{}\n- resources obfuscated: {}\n- methods flattened: {}\n- static strings encrypted: {}\n- integrity probes injected: {}\n- assets encrypted: {}\n- methods virtualized: {}\n\n",
             self.strings_encrypted,
             self.strings_excluded,
             self.resources_obfuscated,
             self.methods_flattened,
             self.static_strings_encrypted,
             self.integrity_probes_injected,
-            self.assets_encrypted
+            self.assets_encrypted,
+            self.methods_virtualized
         ));
         md.push_str("| stage | ms |\n|---|---:|\n");
         for stage in &self.stages {

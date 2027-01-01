@@ -203,6 +203,15 @@ struct ProtectArgs {
     /// Asset glob to encrypt (repeatable), e.g. `secret/**`
     #[arg(long = "asset-glob")]
     asset_glob: Vec<String>,
+    /// Enable opt-in code virtualization (ADR-017)
+    #[arg(long = "code-virtualization")]
+    code_virtualization: Option<bool>,
+    /// Method to virtualize (repeatable): `Class.method` or `prefix.*`
+    #[arg(long = "virtualize-method")]
+    virtualize_method: Vec<String>,
+    /// `error` or `warn` when a selected method is outside phase 1
+    #[arg(long = "virtualize-on-unsupported")]
+    virtualize_on_unsupported: Option<String>,
     /// Rewrite integer arithmetic with MBA identities (ADR-016)
     #[arg(long = "arithmetic-obfuscation")]
     arithmetic_obfuscation: Option<bool>,
@@ -340,6 +349,9 @@ fn run(cli: Cli) -> CliResult<()> {
                 distributed_integrity_density: args.distributed_integrity_density,
                 asset_encryption: args.asset_encryption,
                 asset_glob: args.asset_glob,
+                code_virtualization: args.code_virtualization,
+                virtualize_method: args.virtualize_method,
+                virtualize_on_unsupported: args.virtualize_on_unsupported,
                 arithmetic_obfuscation: args.arithmetic_obfuscation,
                 arithmetic_intensity: args.arithmetic_intensity,
                 call_hiding: args.call_hiding,
@@ -601,6 +613,10 @@ fn protect_path(
         distributed_integrity_hot_paths: resolved.distributed_integrity.hot_paths.clone(),
         asset_encryption_enabled: resolved.asset_encryption.enabled,
         asset_encryption_globs: resolved.asset_encryption.globs.clone(),
+        virtualize_enabled: resolved.code_virtualization.enabled,
+        virtualize_methods: resolved.code_virtualization.methods.clone(),
+        virtualize_on_unsupported: resolved.code_virtualization.on_unsupported.clone(),
+        virtualize_encrypt: resolved.code_virtualization.encrypt_bytecode,
         arithmetic_enabled: resolved.arithmetic_obfuscation.enabled,
         arithmetic_methods: resolved.arithmetic_obfuscation.methods.clone(),
         arithmetic_intensity: resolved.arithmetic_obfuscation.intensity.clone(),
@@ -622,6 +638,8 @@ fn protect_path(
         || resolved.strip_debug_info
         || resolved.distributed_integrity.enabled
         || resolved.asset_encryption.enabled
+        || resolved.code_virtualization.enabled
+        || !resolved.code_virtualization.methods.is_empty()
         || resolved.arithmetic_obfuscation.enabled
         || !resolved.arithmetic_obfuscation.methods.is_empty()
         || resolved.call_hiding.enabled

@@ -46,6 +46,8 @@ pub struct TakyaConfig {
     #[serde(default)]
     pub asset_encryption: AssetEncryptionConfig,
     #[serde(default)]
+    pub code_virtualization: CodeVirtualizationConfig,
+    #[serde(default)]
     pub arithmetic_obfuscation: ArithmeticObfuscationConfig,
     #[serde(default)]
     pub call_hiding: CallHidingConfig,
@@ -120,6 +122,36 @@ pub struct DistributedIntegrityConfig {
     pub hot_path_avoidance: bool,
     #[serde(default)]
     pub hot_paths: Vec<String>,
+}
+
+/// Opt-in code virtualization (ADR-017).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CodeVirtualizationConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub methods: Vec<String>,
+    /// `error` (default) or `warn` when a selected method is outside phase 1.
+    #[serde(default = "default_on_unsupported")]
+    pub on_unsupported: String,
+    #[serde(default = "default_true")]
+    pub encrypt_bytecode: bool,
+}
+
+fn default_on_unsupported() -> String {
+    "error".into()
+}
+
+impl Default for CodeVirtualizationConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            methods: Vec::new(),
+            on_unsupported: default_on_unsupported(),
+            encrypt_bytecode: true,
+        }
+    }
 }
 
 /// Opt-in encryption of selected `assets/` files (ADR-015).
@@ -359,6 +391,7 @@ impl Default for TakyaConfig {
             strip_debug_info: false,
             distributed_integrity: DistributedIntegrityConfig::default(),
             asset_encryption: AssetEncryptionConfig::default(),
+            code_virtualization: CodeVirtualizationConfig::default(),
             arithmetic_obfuscation: ArithmeticObfuscationConfig::default(),
             call_hiding: CallHidingConfig::default(),
         }
@@ -398,6 +431,14 @@ pub fn load_config(path: &Path) -> CliResult<TakyaConfig> {
         return Err(CliError::config(
             "assetEncryption.enabled=true requires at least one assetEncryption.globs entry",
         ));
+    }
+    match config.code_virtualization.on_unsupported.as_str() {
+        "error" | "warn" => {}
+        other => {
+            return Err(CliError::config(format!(
+                "unsupported codeVirtualization.onUnsupported '{other}'; expected error or warn"
+            )));
+        }
     }
     match config.arithmetic_obfuscation.intensity.as_str() {
         "low" | "medium" | "high" => {}
@@ -495,6 +536,9 @@ pub struct ProtectOverrides {
     pub distributed_integrity_density: Option<u8>,
     pub asset_encryption: Option<bool>,
     pub asset_glob: Vec<String>,
+    pub code_virtualization: Option<bool>,
+    pub virtualize_method: Vec<String>,
+    pub virtualize_on_unsupported: Option<String>,
     pub arithmetic_obfuscation: Option<bool>,
     pub arithmetic_intensity: Option<String>,
     pub call_hiding: Option<bool>,
@@ -516,6 +560,7 @@ pub struct ResolvedProtect {
     pub strip_debug_info: bool,
     pub distributed_integrity: DistributedIntegrityConfig,
     pub asset_encryption: AssetEncryptionConfig,
+    pub code_virtualization: CodeVirtualizationConfig,
     pub arithmetic_obfuscation: ArithmeticObfuscationConfig,
     pub call_hiding: CallHidingConfig,
     pub variant: Option<String>,
@@ -657,6 +702,16 @@ pub fn resolve_protect(
         base.asset_encryption.globs = overrides.asset_glob;
         base.asset_encryption.enabled = true;
     }
+    if let Some(value) = overrides.code_virtualization {
+        base.code_virtualization.enabled = value;
+    }
+    if !overrides.virtualize_method.is_empty() {
+        base.code_virtualization.methods = overrides.virtualize_method;
+        base.code_virtualization.enabled = true;
+    }
+    if let Some(value) = overrides.virtualize_on_unsupported {
+        base.code_virtualization.on_unsupported = value;
+    }
     if let Some(value) = overrides.arithmetic_obfuscation {
         base.arithmetic_obfuscation.enabled = value;
     }
@@ -683,6 +738,7 @@ pub fn resolve_protect(
         strip_debug_info: base.strip_debug_info,
         distributed_integrity: base.distributed_integrity,
         asset_encryption: base.asset_encryption,
+        code_virtualization: base.code_virtualization,
         arithmetic_obfuscation: base.arithmetic_obfuscation,
         call_hiding: base.call_hiding,
         variant: base.variant,

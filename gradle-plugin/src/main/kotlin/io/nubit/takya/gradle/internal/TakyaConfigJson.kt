@@ -55,6 +55,10 @@ data class TakyaConfigModel(
     val distributedIntegrityHotPaths: List<String>,
     val assetEncryptionEnabled: Boolean,
     val assetEncryptionGlobs: List<String>,
+    val codeVirtualizationEnabled: Boolean,
+    val codeVirtualizationMethods: List<String>,
+    val codeVirtualizationOnUnsupported: String,
+    val codeVirtualizationEncryptBytecode: Boolean,
     val arithmeticObfuscationEnabled: Boolean,
     val arithmeticObfuscationMethods: List<String>,
     val arithmeticObfuscationIntensity: String,
@@ -141,6 +145,12 @@ object TakyaConfigJson {
         sb.append("  \"assetEncryption\": {\n")
         sb.append("    \"enabled\": ").append(model.assetEncryptionEnabled).append(",\n")
         sb.append("    \"globs\": ").append(stringArray(model.assetEncryptionGlobs)).append("\n")
+        sb.append("  },\n")
+        sb.append("  \"codeVirtualization\": {\n")
+        sb.append("    \"enabled\": ").append(model.codeVirtualizationEnabled).append(",\n")
+        sb.append("    \"methods\": ").append(stringArray(model.codeVirtualizationMethods)).append(",\n")
+        sb.append("    \"onUnsupported\": ").append(quote(model.codeVirtualizationOnUnsupported)).append(",\n")
+        sb.append("    \"encryptBytecode\": ").append(model.codeVirtualizationEncryptBytecode).append("\n")
         sb.append("  },\n")
         sb.append("  \"arithmeticObfuscation\": {\n")
         sb.append("    \"enabled\": ").append(model.arithmeticObfuscationEnabled).append(",\n")
