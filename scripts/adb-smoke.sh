@@ -3,9 +3,18 @@
 # logcat that the rewritten bytecode verified and the encrypted strings decrypted on real ART.
 # Used by the CI `device` job; run it locally against an emulator with:
 #   scripts/adb-smoke.sh samples/sample-kotlin-compose/app/build/outputs/apk/release/app-release.apk
+#
+# Virtualization and class encryption run in libtakya_runtime_jni.so. When the APK packages it,
+# the smoke also asserts their results; build it into the sample first with:
+#   cargo ndk -t arm64-v8a -o samples/sample-kotlin-compose/app/src/main/jniLibs \
+#     build -p takya-runtime-jni --release
+# TAKYA_SMOKE_REQUIRE_NATIVE=1 fails the smoke when the library is missing, and then the second
+# argument, the protect report, is required: a `vm-*` line is also right when R8 removed the
+# annotated method and the plain Java ran, so only the report says that the VM was used.
 set -euo pipefail
 
-apk=${1:?usage: adb-smoke.sh app-release.apk}
+apk=${1:?usage: adb-smoke.sh app-release.apk [takya-report.json]}
+report=${2:-}
 pkg=io.nubit.takya.sample
 activity=$pkg/.MainActivity
 markers=(
@@ -30,6 +39,52 @@ markers=(
     "asset=takya-asset-ok"
     "recomposed-0-times"
 )
+native_markers=(
+    "vm-add=42"
+    "vm-mix=2"
+    "vm-switch=30"
+    "vm-div=42"
+    "vm-obj=takya-vm"
+    "vm-arr=9"
+    "vm-field=10"
+    "vm-npe=-1"
+    "encrypted=takya-class-ok"
+)
+
+status=0
+# `unzip -l` into a variable, not a pipe: with pipefail, grep -q closing the pipe early fails it.
+entries=$(unzip -l "$apk")
+if grep -q 'lib/[^/]*/libtakya_runtime_jni\.so' <<<"$entries"; then
+    native=1
+elif [ "${TAKYA_SMOKE_REQUIRE_NATIVE:-0}" = 1 ]; then
+    echo "  FAIL  the APK does not package libtakya_runtime_jni.so"
+    exit 1
+else
+    native=0
+    echo "  skip  virtualization and class encryption: the APK has no libtakya_runtime_jni.so"
+fi
+
+# The count a pass wrote to the protect report, or 0 when the report does not have it.
+report_count() {
+    local value
+    value=$(grep -o "\"$1\": *[0-9]*" "$report" | grep -o '[0-9]*$' | head -n 1 || true)
+    echo "${value:-0}"
+}
+if [ "$native" = 1 ] && [ -z "$report" ] && [ "${TAKYA_SMOKE_REQUIRE_NATIVE:-0}" = 1 ]; then
+    echo "  FAIL  pass the protect report as the second argument"
+    exit 1
+fi
+if [ "$native" = 1 ] && [ -n "$report" ]; then
+    for counter in methods_virtualized classes_encrypted; do
+        count=$(report_count "$counter")
+        if [ "$count" -gt 0 ]; then
+            echo "  ok    report $counter=$count"
+        else
+            echo "  FAIL  report $counter=$count: the pass protected nothing"
+            status=1
+        fi
+    done
+fi
 
 adb install -r -g "$apk"
 adb logcat -c
@@ -38,7 +93,6 @@ adb shell am start -W -n "$activity" >/dev/null
 sleep 8
 log=$(adb logcat -d -s TakyaSample:I '*:S')
 
-status=0
 # A VerifyError would abort the launch before any marker is logged.
 if adb logcat -d '*:E' | grep -q 'VerifyError'; then
     echo "  FAIL  ART reported a VerifyError"
@@ -52,4 +106,17 @@ for marker in "${markers[@]}"; do
         status=1
     fi
 done
+if [ "$native" = 1 ]; then
+    # Whole messages, so that `vm-mix=2` does not pass on `vm-mix=20`. On a failure the sample
+    # logs the exception after the name: print what it said.
+    messages=$(sed 's/^.*TakyaSample: //' <<<"$log" | tr -d '\r')
+    for marker in "${native_markers[@]}"; do
+        if grep -qxF -- "$marker" <<<"$messages"; then
+            echo "  ok    $marker"
+        else
+            echo "  FAIL  $marker (logged: $(grep -F -- "${marker%%=*}=" <<<"$messages" | head -n 1 || true))"
+            status=1
+        fi
+    done
+fi
 exit $status
