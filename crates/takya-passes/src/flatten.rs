@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use takya_dex::{
-    CatchHandler, CodeItem, EncodedMethod, InsnFormat, TryItem, add_scratch_registers,
+    CatchHandler, CodeItem, DecodedInsn, EncodedMethod, InsnFormat, TryItem, add_scratch_registers,
     encode_const, insn_def_use, opcode_info, payload_width, walk_instructions,
 };
 use takya_mapping::descriptor_to_dotted;
@@ -237,11 +237,12 @@ struct InsnSpan {
     new_end: u32,
 }
 
-fn split_blocks(code: &CodeItem) -> Result<Vec<Block>> {
-    let decoded = walk_instructions(&code.insns)?;
+/// Addresses where a basic block starts: the entry, every branch and switch target, the
+/// instruction after a terminator, the edges of every `try` range and every catch handler.
+pub(crate) fn block_leaders(code: &CodeItem, decoded: &[DecodedInsn]) -> BTreeSet<u32> {
     let mut leaders = BTreeSet::new();
     leaders.insert(0);
-    for insn in &decoded {
+    for insn in decoded {
         if let Some(target) = branch_target(&code.insns, insn.pc, insn.opcode, insn.width) {
             leaders.insert(target);
         }
@@ -284,6 +285,12 @@ fn split_blocks(code: &CodeItem) -> Result<Vec<Block>> {
             leaders.insert(addr);
         }
     }
+    leaders
+}
+
+fn split_blocks(code: &CodeItem) -> Result<Vec<Block>> {
+    let decoded = walk_instructions(&code.insns)?;
+    let leaders = block_leaders(code, &decoded);
     let mut blocks = Vec::new();
     let mut current: Option<Block> = None;
     for insn in decoded {
@@ -791,7 +798,7 @@ fn is_switch(opcode: u8) -> bool {
     matches!(opcode, 0x2b | 0x2c)
 }
 
-fn is_terminator(opcode: u8) -> bool {
+pub(crate) fn is_terminator(opcode: u8) -> bool {
     is_goto(opcode) || is_if(opcode) || is_switch(opcode) || matches!(opcode, 0x0e..=0x11 | 0x27)
 }
 
@@ -1031,7 +1038,7 @@ fn cross_block_liveness_reason(code: &CodeItem, blocks: &[Block]) -> Result<Opti
 }
 
 /// `return-void` / `return` / `return-wide` / `return-object` / `throw`.
-fn is_return_or_throw(opcode: u8) -> bool {
+pub(crate) fn is_return_or_throw(opcode: u8) -> bool {
     matches!(opcode, 0x0e..=0x11 | 0x27)
 }
 
