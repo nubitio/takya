@@ -150,6 +150,42 @@ public final class TakyaNativeBridge {
         }
     }
 
+    /** Bitmask of native hidden-root signals, or {@code 0}. */
+    public static int detectRootHiding() {
+        if (!AVAILABLE) {
+            return 0;
+        }
+        try {
+            return nativeDetectRootHiding();
+        } catch (UnsatisfiedLinkError e) {
+            return 0;
+        }
+    }
+
+    /** Aggregated hidden-root score, or {@code 0} when JNI is unavailable. */
+    public static int detectRootHidingScore() {
+        if (!AVAILABLE) {
+            return 0;
+        }
+        try {
+            return nativeDetectRootHidingScore();
+        } catch (UnsatisfiedLinkError e) {
+            return 0;
+        }
+    }
+
+    public static String detectRootHidingDetail() {
+        if (!AVAILABLE) {
+            return "";
+        }
+        try {
+            String detail = nativeDetectRootHidingDetail();
+            return detail == null ? "" : detail;
+        } catch (UnsatisfiedLinkError e) {
+            return "";
+        }
+    }
+
     /**
      * Constant-time hex comparison. Uses JNI when available, otherwise the Java
      * fallback so a missing {@code .so} never skips the comparison.
@@ -229,6 +265,12 @@ public final class TakyaNativeBridge {
     static native int nativeDetectEmulator();
 
     static native String nativeDetectEmulatorDetail();
+
+    static native int nativeDetectRootHiding();
+
+    static native int nativeDetectRootHidingScore();
+
+    static native String nativeDetectRootHidingDetail();
 
     static native boolean nativeConstantTimeEqualsHex(String left, String right);
 

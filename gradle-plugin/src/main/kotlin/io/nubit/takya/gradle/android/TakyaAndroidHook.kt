@@ -137,9 +137,16 @@ object TakyaAndroidHook {
                 task.checkAppClone.set(integrity?.checkAppClone ?: project.provider { false })
                 task.checkDeveloperOptions.set(integrity?.checkDeveloperOptions ?: project.provider { false })
                 task.checkVpn.set(integrity?.checkVpn ?: project.provider { false })
+                task.checkRootHiding.set(integrity?.checkRootHiding ?: project.provider { false })
+                task.checkMalware.set(integrity?.checkMalware ?: project.provider { false })
                 task.accessibilityAllowlist.set(
                     integrity?.accessibilityAllowlist ?: project.provider { emptyList() },
                 )
+                task.rootHidingThreshold.set(integrity?.rootHidingThreshold ?: project.provider { 0 })
+                if (integrity != null) {
+                    task.malwareListUrl.set(integrity.malwareListUrl)
+                }
+                task.malwareAllowlist.set(integrity?.malwareAllowlist ?: project.provider { emptyList() })
                 val telemetry = variantConfig?.telemetry
                 task.telemetryEnabled.set(telemetry?.enabled ?: project.provider { false })
                 if (telemetry != null) {

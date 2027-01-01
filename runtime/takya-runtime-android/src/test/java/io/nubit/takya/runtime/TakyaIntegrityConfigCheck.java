@@ -24,7 +24,9 @@ public final class TakyaIntegrityConfigCheck {
                         && !config.checkScreenCapture
                         && !config.checkAppClone
                         && !config.checkDeveloperOptions
-                        && !config.checkVpn,
+                        && !config.checkVpn
+                        && !config.checkRootHiding
+                        && !config.checkMalware,
                 "legacy pin leaves on-screen checks off");
         require(!config.telemetryEnabled, "legacy pin leaves telemetry off");
         require(config.telemetryEndpoint.isEmpty(), "legacy pin has no telemetry endpoint");

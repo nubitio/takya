@@ -10,6 +10,7 @@ mod apk_sig;
 mod cert;
 mod error;
 mod hash;
+mod malware_list;
 mod manifest;
 mod pin;
 mod policy;
@@ -23,6 +24,10 @@ pub use cert::{
 };
 pub use error::{IntegrityError, Result};
 pub use hash::{ArchiveKind, DexDigest, hash_dex_entries, is_archive_dex, is_classes_dex_filename};
+pub use malware_list::{
+    BUNDLED_MALWARE_LIST, bundled_malware_entry_count, bundled_malware_list_sha256,
+    bundled_malware_list_sha256_hex,
+};
 pub use manifest::{IntegrityManifest, MANIFEST_SCHEMA_V1};
 pub use policy::{IntegrityChecks, IntegrityPolicy, TelemetryManifest};
 pub use protect::{

@@ -49,6 +49,8 @@ pub fn generate_keep_rules() -> String {
 -keep class io.nubit.takya.runtime.TakyaScreenGuard { *; }
 -keep class io.nubit.takya.runtime.TakyaScreenGuard$ScreenCaptureListener { *; }
 -keep class io.nubit.takya.runtime.TakyaScreenSignals { *; }
+-keep class io.nubit.takya.runtime.TakyaRootHidingSignals { *; }
+-keep class io.nubit.takya.runtime.TakyaMalwareSignals { *; }
 -keep class io.nubit.takya.runtime.TakyaNativeBridge { *; }
 -keepclasseswithmembernames class io.nubit.takya.runtime.TakyaNativeBridge {
     native <methods>;

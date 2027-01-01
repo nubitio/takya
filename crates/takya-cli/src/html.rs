@@ -431,6 +431,19 @@ fn integrity(out: &mut String, report: &TakyaReport) {
         on_off(integrity.check_developer_options),
     );
     row(out, "VPN check", on_off(integrity.check_vpn));
+    row(
+        out,
+        "Root hiding check",
+        on_off(integrity.check_root_hiding),
+    );
+    row(out, "Malware check", on_off(integrity.check_malware));
+    if integrity.check_malware {
+        row(
+            out,
+            "Malware list entries",
+            &integrity.malware_list_entries.to_string(),
+        );
+    }
     row(out, "Threat telemetry", on_off(integrity.telemetry_enabled));
     if integrity.telemetry_enabled {
         row(

@@ -52,6 +52,7 @@ If the `.so` is missing for the device ABI, `TakyaNativeBridge` records `nativeA
 | `nativeDetectRoot` / `nativeDetectRootDetail` | registered via `JNI_OnLoad` | Bitmask + detail of `su`/Magisk/KernelSU paths, mounts and root-related properties |
 | `nativeDetectHooking` / `nativeDetectHookingDetail` | registered via `JNI_OnLoad` | Bitmask + detail of Frida/Zygisk/LSPosed/Xposed/Substrate maps, thread names and `TracerPid` |
 | `nativeDetectEmulator` / `nativeDetectEmulatorDetail` | registered via `JNI_OnLoad` | Bitmask + detail of emulator properties and `/dev/qemu_pipe` / `/dev/goldfish_pipe` |
+| `nativeDetectRootHiding` / `Score` / `Detail` | registered via `JNI_OnLoad` | Hidden-root bitmask, score and detail (Zygisk / Shamiko / mount namespace / syscall `su`) |
 | `nativeConstantTimeEqualsHex` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeConstantTimeEqualsHex` | Constant-time SHA-256 hex comparison |
 | `nativeDecryptString` | registered via `JNI_OnLoad` | Unmask the per-build vault key and decrypt one vault entry; recovered key bytes are wiped afterwards |
 | `nativeDecryptBoundString` | registered via `JNI_OnLoad` | Recover a signature-bound key using the APK Signing Block digest, then decrypt |

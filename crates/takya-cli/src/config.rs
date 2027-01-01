@@ -316,7 +316,17 @@ pub struct IntegrityConfig {
     #[serde(default)]
     pub check_vpn: bool,
     #[serde(default)]
+    pub check_root_hiding: bool,
+    #[serde(default)]
+    pub check_malware: bool,
+    #[serde(default)]
     pub accessibility_allowlist: Vec<String>,
+    #[serde(default)]
+    pub root_hiding_threshold: u8,
+    #[serde(default)]
+    pub malware_list_url: Option<String>,
+    #[serde(default)]
+    pub malware_allowlist: Vec<String>,
 }
 
 /// Opt-in self-hosted threat telemetry. Off unless the developer sets an endpoint they own.
@@ -384,7 +394,12 @@ impl Default for IntegrityConfig {
             check_app_clone: false,
             check_developer_options: false,
             check_vpn: false,
+            check_root_hiding: false,
+            check_malware: false,
             accessibility_allowlist: Vec::new(),
+            root_hiding_threshold: 0,
+            malware_list_url: None,
+            malware_allowlist: Vec::new(),
         }
     }
 }
@@ -468,6 +483,14 @@ pub fn load_config(path: &Path) -> CliResult<TakyaConfig> {
         }
     }
     validate_telemetry(&config.telemetry, config.integrity.enabled)?;
+    if let Some(url) = config.integrity.malware_list_url.as_deref() {
+        let url = url.trim();
+        if !url.is_empty() && !url.starts_with("https://") {
+            return Err(CliError::config(
+                "integrity.malwareListUrl must be an https:// URL",
+            ));
+        }
+    }
     if config.distributed_integrity.enabled
         && (config.distributed_integrity.density == 0 || config.distributed_integrity.density > 100)
     {
@@ -596,7 +619,12 @@ pub struct ProtectOverrides {
     pub check_app_clone: Option<bool>,
     pub check_developer_options: Option<bool>,
     pub check_vpn: Option<bool>,
+    pub check_root_hiding: Option<bool>,
+    pub check_malware: Option<bool>,
     pub accessibility_allowlist: Vec<String>,
+    pub root_hiding_threshold: Option<u8>,
+    pub malware_list_url: Option<String>,
+    pub malware_allowlist: Vec<String>,
     pub telemetry: Option<bool>,
     pub telemetry_endpoint: Option<String>,
     pub telemetry_sampling: Option<u8>,
@@ -743,8 +771,23 @@ pub fn resolve_protect(
     if let Some(value) = overrides.check_vpn {
         base.integrity.check_vpn = value;
     }
+    if let Some(value) = overrides.check_root_hiding {
+        base.integrity.check_root_hiding = value;
+    }
+    if let Some(value) = overrides.check_malware {
+        base.integrity.check_malware = value;
+    }
     if !overrides.accessibility_allowlist.is_empty() {
         base.integrity.accessibility_allowlist = overrides.accessibility_allowlist;
+    }
+    if let Some(value) = overrides.root_hiding_threshold {
+        base.integrity.root_hiding_threshold = value;
+    }
+    if let Some(url) = overrides.malware_list_url {
+        base.integrity.malware_list_url = Some(url);
+    }
+    if !overrides.malware_allowlist.is_empty() {
+        base.integrity.malware_allowlist = overrides.malware_allowlist;
     }
     if let Some(value) = overrides.telemetry {
         base.telemetry.enabled = value;

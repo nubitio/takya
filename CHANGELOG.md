@@ -19,6 +19,12 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   El DEX en memoria se interpreta o pasa por JIT, no por AOT. Un volcado
   de memoria tras el descifrado sigue siendo posible: esto sube el listón
   del análisis estático.
+- **Root oculto y malware instalado** ([ADR-021](docs/adr/ADR-021-root-oculto-y-malware-instalado.md)):
+  `checkRootHiding` y `checkMalware`, opt-in y apagados por defecto.
+  Heurísticas nativas de Zygisk/Shamiko/DenyList/KernelSU/APatch con
+  puntuación; lista JSON curada pineada por SHA-256; URL remota HTTPS
+  opcional. `QUERY_ALL_PACKAGES` sigue apagado. Telemetría:
+  `ROOT_HIDING_DETECTED` / `MALWARE_DETECTED` (matches hasheados).
 - **Virtualización de código, fase 2** ([ADR-020](docs/adr/ADR-020-virtualizacion-de-codigo-fase-2.md)):
   `@TakyaVirtualize` acepta métodos de instancia y cuerpos con referencias,
   arrays, campos, strings, llamadas y `try`/`catch`. El host JNI usa

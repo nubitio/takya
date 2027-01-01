@@ -118,6 +118,8 @@ takya {
                 checkDex.set(true)
                 checkDebug.set(true)
                 enableJni.set(true)
+                checkRootHiding.set(true)
+                checkMalware.set(true)
             }
             signing {
                 enabled.set(true)

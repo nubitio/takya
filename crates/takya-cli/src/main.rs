@@ -164,9 +164,24 @@ struct ProtectArgs {
     /// Override integrity.checkVpn
     #[arg(long = "check-vpn")]
     check_vpn: Option<bool>,
+    /// Override integrity.checkRootHiding
+    #[arg(long = "check-root-hiding")]
+    check_root_hiding: Option<bool>,
+    /// Override integrity.checkMalware
+    #[arg(long = "check-malware")]
+    check_malware: Option<bool>,
     /// Extra accessibility package treated as legitimate (repeatable)
     #[arg(long = "accessibility-allowlist")]
     accessibility_allowlist: Vec<String>,
+    /// Score threshold for --check-root-hiding (default 40)
+    #[arg(long = "root-hiding-threshold")]
+    root_hiding_threshold: Option<u8>,
+    /// HTTPS URL of a host-provided malware list
+    #[arg(long = "malware-list-url")]
+    malware_list_url: Option<String>,
+    /// Package that must never raise MALWARE_DETECTED (repeatable)
+    #[arg(long = "malware-allowlist")]
+    malware_allowlist: Vec<String>,
     /// Enable opt-in threat telemetry (requires --integrity and an HTTPS endpoint)
     #[arg(long)]
     telemetry: Option<bool>,
@@ -355,7 +370,12 @@ fn run(cli: Cli) -> CliResult<()> {
                 check_app_clone: args.check_app_clone,
                 check_developer_options: args.check_developer_options,
                 check_vpn: args.check_vpn,
+                check_root_hiding: args.check_root_hiding,
+                check_malware: args.check_malware,
                 accessibility_allowlist: args.accessibility_allowlist,
+                root_hiding_threshold: args.root_hiding_threshold,
+                malware_list_url: args.malware_list_url,
+                malware_allowlist: args.malware_allowlist,
                 telemetry: args.telemetry,
                 telemetry_endpoint: args.telemetry_endpoint,
                 telemetry_sampling: args.telemetry_sampling,
@@ -987,7 +1007,12 @@ fn apply_integrity(
             check_app_clone: resolved.integrity.check_app_clone,
             check_developer_options: resolved.integrity.check_developer_options,
             check_vpn: resolved.integrity.check_vpn,
+            check_root_hiding: resolved.integrity.check_root_hiding,
+            check_malware: resolved.integrity.check_malware,
             accessibility_allowlist: resolved.integrity.accessibility_allowlist.clone(),
+            root_hiding_threshold: resolved.integrity.root_hiding_threshold,
+            malware_list_url: resolved.integrity.malware_list_url.clone(),
+            malware_allowlist: resolved.integrity.malware_allowlist.clone(),
         },
         telemetry: takya_integrity::TelemetryManifest {
             enabled: resolved.telemetry.enabled,
@@ -1040,6 +1065,13 @@ fn apply_integrity(
         check_app_clone: integrity_report.checks.check_app_clone,
         check_developer_options: integrity_report.checks.check_developer_options,
         check_vpn: integrity_report.checks.check_vpn,
+        check_root_hiding: integrity_report.checks.check_root_hiding,
+        check_malware: integrity_report.checks.check_malware,
+        malware_list_entries: if integrity_report.checks.check_malware {
+            takya_integrity::bundled_malware_entry_count()
+        } else {
+            0
+        },
         telemetry_enabled: integrity_report.telemetry.enabled,
         telemetry_endpoint: integrity_report.telemetry.endpoint.clone(),
         manifest_path: integrity_report.manifest_path,

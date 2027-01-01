@@ -209,6 +209,37 @@ fn evaluate_policy(
     }
 }
 
+/// Compare a client-reported `ro.boot.verifiedbootstate` with attested `RootOfTrust`.
+///
+/// Returns a finding when the client claims `green` / verified while the attested
+/// boot state is not [`VerifiedBootState::Verified`], or when the client reports
+/// `orange` / `red` while attestation says the bootloader is locked and verified.
+/// Missing client values are ignored: the attested state remains authoritative.
+pub fn boot_state_cross_check(
+    client_verifiedbootstate: Option<&str>,
+    attested: VerifiedBootState,
+    device_locked: bool,
+) -> Option<String> {
+    let client = client_verifiedbootstate?.trim().to_ascii_lowercase();
+    if client.is_empty() {
+        return None;
+    }
+    let client_claims_green = client == "green";
+    let client_claims_unlocked = client == "orange" || client == "red" || client == "yellow";
+    if client_claims_green && (attested != VerifiedBootState::Verified || !device_locked) {
+        return Some(format!(
+            "client verifiedbootstate=green disagrees with attestation ({}, locked={device_locked})",
+            attested.as_str()
+        ));
+    }
+    if client_claims_unlocked && attested == VerifiedBootState::Verified && device_locked {
+        return Some(format!(
+            "client verifiedbootstate={client} disagrees with attested verified/locked boot"
+        ));
+    }
+    None
+}
+
 /// Constant-time equality of two byte slices.
 pub fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {

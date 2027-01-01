@@ -58,6 +58,23 @@ abstract class IntegritySpec @Inject constructor(objects: ObjectFactory) {
     val checkVpn: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
 
     @get:Input
+    val checkRootHiding: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    @get:Input
+    val checkMalware: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    @get:Input
     val accessibilityAllowlist: ListProperty<String> =
+        objects.listProperty(String::class.java).convention(emptyList())
+
+    @get:Input
+    val rootHidingThreshold: Property<Int> = objects.property(Int::class.java).convention(0)
+
+    @get:Input
+    @get:Optional
+    val malwareListUrl: Property<String> = objects.property(String::class.java)
+
+    @get:Input
+    val malwareAllowlist: ListProperty<String> =
         objects.listProperty(String::class.java).convention(emptyList())
 }

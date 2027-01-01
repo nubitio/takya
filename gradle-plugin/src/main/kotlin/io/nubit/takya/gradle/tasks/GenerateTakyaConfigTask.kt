@@ -92,7 +92,23 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     abstract val checkVpn: Property<Boolean>
 
     @get:Input
+    abstract val checkRootHiding: Property<Boolean>
+
+    @get:Input
+    abstract val checkMalware: Property<Boolean>
+
+    @get:Input
     abstract val accessibilityAllowlist: ListProperty<String>
+
+    @get:Input
+    abstract val rootHidingThreshold: Property<Int>
+
+    @get:Input
+    @get:Optional
+    abstract val malwareListUrl: Property<String>
+
+    @get:Input
+    abstract val malwareAllowlist: ListProperty<String>
 
     @get:Input
     abstract val telemetryEnabled: Property<Boolean>
@@ -252,7 +268,12 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 checkAppClone = checkAppClone.get(),
                 checkDeveloperOptions = checkDeveloperOptions.get(),
                 checkVpn = checkVpn.get(),
+                checkRootHiding = checkRootHiding.get(),
+                checkMalware = checkMalware.get(),
                 accessibilityAllowlist = accessibilityAllowlist.get(),
+                rootHidingThreshold = rootHidingThreshold.get(),
+                malwareListUrl = malwareListUrl.orNull,
+                malwareAllowlist = malwareAllowlist.get(),
                 telemetryEnabled = telemetryEnabled.get(),
                 telemetryEndpoint = telemetryEndpoint.orNull,
                 telemetrySampling = telemetrySampling.get(),
