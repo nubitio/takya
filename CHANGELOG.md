@@ -8,6 +8,13 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Añadido
 
+- **Virtualización de código, fase 2** ([ADR-020](docs/adr/ADR-020-virtualizacion-de-codigo-fase-2.md)):
+  `@TakyaVirtualize` acepta métodos de instancia y cuerpos con referencias,
+  arrays, campos, strings, llamadas y `try`/`catch`. El host JNI usa
+  `PushLocalFrame` y caché de `jfieldID` / `jmethodID`. Con
+  `signatureBinding`, la ISA se deriva también de los certificados.
+  Siguen fuera constructores, `native`, `abstract`, `synchronized` y
+  `bridge`.
 - **App Attest en iOS, fase 2** ([ADR-019](docs/adr/ADR-019-app-attest-en-ios.md)):
   crate `takya-app-attest` (CBOR, cadena `x5c` hasta la Apple App
   Attestation Root CA, nonce, `keyId`, `rpIdHash`, contador, `aaguid` de

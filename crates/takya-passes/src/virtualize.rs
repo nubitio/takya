@@ -1,8 +1,8 @@
 //! Opt-in code virtualization (`@TakyaVirtualize`, ADR-017).
 //!
-//! Phase 1 accepts static methods whose prototype and body stay inside the
-//! primitive subset. Selected methods that fall outside the subset fail the
-//! build (`onUnsupported = error`) or are left unchanged with a warning.
+//! Phase 2 accepts static and instance methods whose body stays inside the
+//! supported subset (ADR-017 / ADR-020). Selected methods that fall outside
+//! fail the build (`onUnsupported = error`) or are left unchanged with a warning.
 
 use takya_dex::{ClassData, ClassDef, CodeItem, DexFile, EncodedField, EncodedMethod, NO_INDEX};
 use takya_mapping::descriptor_to_dotted;
@@ -20,7 +20,10 @@ const ACC_PUBLIC: u32 = 0x0001;
 const ACC_PRIVATE: u32 = 0x0002;
 const ACC_STATIC: u32 = 0x0008;
 const ACC_FINAL: u32 = 0x0010;
+const ACC_SYNCHRONIZED: u32 = 0x0020;
+const ACC_BRIDGE: u32 = 0x0040;
 const ACC_NATIVE: u32 = 0x0100;
+const ACC_ABSTRACT: u32 = 0x0400;
 const ACC_CONSTRUCTOR: u32 = 0x1_0000;
 
 struct Candidate {
@@ -41,7 +44,7 @@ pub fn virtualize_app(
     master: &[u8; 32],
     report: &mut takya_mapping::TakyaReport,
 ) -> Result<u64> {
-    let isa = IsaKeys::from_master(master);
+    let isa = IsaKeys::from_master(&takya_vm::isa_seed(master, &config.bind_certs));
     let mut blobs = Vec::new();
     let mut next_id = 1u32;
     let mut rewritten = 0u64;
@@ -62,17 +65,9 @@ pub fn virtualize_app(
         let shorty = method_shorty(dex, method.method_idx).unwrap_or_default();
         let class_name = cand.class_name.clone();
         let method_name = cand.method_name.clone();
-        if method.access_flags & ACC_STATIC == 0 {
-            reject(
-                config,
-                report,
-                &class_name,
-                &method_name,
-                "method is not static",
-            )?;
-            continue;
-        }
-        if method.access_flags & (ACC_NATIVE | ACC_CONSTRUCTOR) != 0
+        if method.access_flags
+            & (ACC_NATIVE | ACC_CONSTRUCTOR | ACC_ABSTRACT | ACC_SYNCHRONIZED | ACC_BRIDGE)
+            != 0
             || method_name == "<init>"
             || method_name == "<clinit>"
         {
@@ -81,10 +76,11 @@ pub fn virtualize_app(
                 report,
                 &class_name,
                 &method_name,
-                "constructor or native method",
+                "constructor, native, abstract, synchronized or bridge method",
             )?;
             continue;
         }
+        let is_static = method.access_flags & ACC_STATIC != 0;
         let Some(code) = method.code.as_ref() else {
             reject(
                 config,
@@ -95,7 +91,7 @@ pub fn virtualize_app(
             )?;
             continue;
         };
-        match translate_method(next_id, code, &shorty, &isa) {
+        match translate_method(next_id, dex, code, &shorty, is_static, &isa) {
             Ok(blob) => {
                 blobs.push((
                     cand.file_i,
@@ -360,6 +356,10 @@ fn rewrite_stub(
         };
         method_shorty(dex, method.method_idx).unwrap_or_default()
     };
+    let needs_objects = blob.ret == Prim::Object || blob.args.contains(&Prim::Object);
+    if needs_objects {
+        return rewrite_object_stub(dex, class_i, direct, method_i, blob);
+    }
     let exec_name = match blob.ret {
         Prim::Long => "execJ",
         Prim::Float => "execF",
@@ -476,6 +476,150 @@ fn rewrite_stub(
         handlers: vec![],
     });
     Ok(())
+}
+
+fn rewrite_object_stub(
+    dex: &mut DexFile,
+    class_i: usize,
+    direct: bool,
+    method_i: usize,
+    blob: &MethodBlob,
+) -> Result<()> {
+    let exec_name = match blob.ret {
+        Prim::Void => "execV2",
+        Prim::Long => "execJ2",
+        Prim::Float => "execF2",
+        Prim::Double => "execD2",
+        Prim::Object => "execO2",
+        _ => "execI2",
+    };
+    let ret_desc = match blob.ret {
+        Prim::Void => "V",
+        Prim::Long => "J",
+        Prim::Float => "F",
+        Prim::Double => "D",
+        Prim::Object => "Ljava/lang/Object;",
+        _ => "I",
+    };
+    let exec_idx = dex.intern_method(
+        VM_CLASS,
+        exec_name,
+        ret_desc,
+        &["I", "[J", "[Ljava/lang/Object;"],
+    );
+    let long_array = dex.intern_type("[J");
+    let obj_array = dex.intern_type("[Ljava/lang/Object;");
+    let float_bits = dex.intern_method("Ljava/lang/Float;", "floatToRawIntBits", "I", &["F"]);
+    let double_bits = dex.intern_method("Ljava/lang/Double;", "doubleToRawLongBits", "J", &["D"]);
+    if exec_idx > 0xffff || long_array > 0xffff || obj_array > 0xffff {
+        return Err(PassError::Message(
+            "ids overflow while emitting object VM stub".into(),
+        ));
+    }
+    let ins = blob.ins;
+    let registers = ins.saturating_add(8);
+    if registers > 255 {
+        return Err(PassError::Message(
+            "VM stub frame exceeds 255 registers".into(),
+        ));
+    }
+    let param_base = registers - ins;
+    let prim_count = blob.args.iter().filter(|arg| **arg != Prim::Object).count() as i32;
+    let obj_count = blob.args.iter().filter(|arg| **arg == Prim::Object).count() as i32;
+    let mut insns = Vec::new();
+    // v0 id / counts, v1 long[], v2/v3 wide, v4 index, v5 Object[], v6 scratch, v7 scratch
+    emit_const(&mut insns, 0, prim_count);
+    insns.push(0x0123);
+    insns.push(long_array as u16);
+    emit_const(&mut insns, 0, obj_count);
+    insns.push(0x0523);
+    insns.push(obj_array as u16);
+
+    let mut slot = param_base;
+    let mut prim_i = 0i32;
+    let mut obj_i = 0i32;
+    for arg in &blob.args {
+        if *arg == Prim::Object {
+            emit_move_object_from16(&mut insns, 6, slot);
+            emit_const(&mut insns, 4, obj_i);
+            // aput-object v6, v5, v4
+            insns.push(0x064d);
+            insns.push(0x0405);
+            obj_i += 1;
+        } else {
+            match arg {
+                Prim::Long => emit_move_wide_from16(&mut insns, 2, slot),
+                Prim::Double => {
+                    emit_move_wide_from16(&mut insns, 2, slot);
+                    emit_invoke_static_1(&mut insns, double_bits as u16, 2);
+                    insns.push(0x020b);
+                }
+                Prim::Float => {
+                    emit_move_from16(&mut insns, 6, slot);
+                    emit_invoke_static_1(&mut insns, float_bits as u16, 6);
+                    insns.push(0x060a);
+                    insns.push(0x2681); // int-to-long v2, v6
+                }
+                _ => {
+                    emit_move_from16(&mut insns, 6, slot);
+                    insns.push(0x2681);
+                }
+            }
+            emit_const(&mut insns, 4, prim_i);
+            insns.push(0x024c);
+            insns.push(0x0401);
+            prim_i += 1;
+        }
+        slot += arg.slot_count();
+    }
+    emit_const(&mut insns, 0, blob.id as i32);
+    // invoke-static {v0, v1, v5} exec*2
+    insns.push(0x3071);
+    insns.push(exec_idx as u16);
+    insns.push(0x0501);
+    match blob.ret {
+        Prim::Void => insns.push(0x000e),
+        Prim::Long | Prim::Double => {
+            insns.push(0x000b);
+            insns.push(0x0010);
+        }
+        Prim::Object => {
+            insns.push(0x000c);
+            insns.push(0x0011);
+        }
+        Prim::Float => {
+            insns.push(0x000a);
+            insns.push(0x000f);
+        }
+        _ => {
+            insns.push(0x000a);
+            insns.push(0x000f);
+        }
+    }
+    let data = dex.classes[class_i]
+        .class_data
+        .as_mut()
+        .ok_or_else(|| PassError::Message("missing class_data".into()))?;
+    let method = if direct {
+        &mut data.direct_methods[method_i]
+    } else {
+        &mut data.virtual_methods[method_i]
+    };
+    method.code = Some(CodeItem {
+        registers_size: registers,
+        ins_size: ins,
+        outs_size: 3,
+        debug_info: None,
+        insns,
+        tries: vec![],
+        handlers: vec![],
+    });
+    Ok(())
+}
+
+fn emit_move_object_from16(insns: &mut Vec<u16>, dest: u16, src: u16) {
+    insns.push(0x08 | (dest << 8));
+    insns.push(src);
 }
 
 fn emit_const(insns: &mut Vec<u16>, dest: u16, value: i32) {

@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 
-use takya_vm::{VmError, VmVault, execute};
+use takya_vm::{Prim, VmError, VmHost, VmVault, execute, execute_with_host};
 
 use crate::apk_cert::own_apk_cert_sha256;
 use crate::sig_bind::recover_stored_key;
@@ -51,8 +51,47 @@ pub fn exec(id: i32, args: &[i64]) -> Result<u64, ExecError> {
     }
 }
 
+/// Execute a phase-2 method. `objs` are handles already imported into `host`.
+pub fn exec_with_host(
+    id: i32,
+    prims: &[i64],
+    objs: &[u64],
+    host: &mut dyn VmHost,
+) -> Result<(u64, Prim), ExecError> {
+    let guard = VAULT
+        .lock()
+        .map_err(|_| ExecError::State("VM vault lock poisoned".into()))?;
+    let vault = guard
+        .as_ref()
+        .ok_or_else(|| ExecError::State("Takya VM is not initialized".into()))?;
+    let method = vault
+        .method(id as u32)
+        .map_err(|e| ExecError::State(e.to_string()))?;
+    let mut args = Vec::with_capacity(method.args.len());
+    let mut pi = 0usize;
+    let mut oi = 0usize;
+    for arg in &method.args {
+        if *arg == Prim::Object {
+            let handle = *objs.get(oi).unwrap_or(&0);
+            oi += 1;
+            args.push(handle);
+        } else {
+            let bits = *prims.get(pi).unwrap_or(&0) as u64;
+            pi += 1;
+            args.push(bits);
+        }
+    }
+    match execute_with_host(vault, id as u32, &args, host) {
+        Ok(value) => Ok((value.bits, value.kind)),
+        Err(VmError::DivByZero) => Err(ExecError::DivByZero),
+        Err(VmError::Thrown) => Err(ExecError::Thrown),
+        Err(err) => Err(ExecError::State(err.to_string())),
+    }
+}
+
 #[derive(Debug)]
 pub enum ExecError {
     DivByZero,
+    Thrown,
     State(String),
 }

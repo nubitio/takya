@@ -14,6 +14,7 @@ mod strings;
 mod tracer;
 mod vault;
 mod vm;
+mod vm_host;
 mod wipe;
 
 pub use apk_cert::{cert_sha256_from_apk_bytes, cert_sha256_from_apk_path, own_apk_cert_sha256};
@@ -34,7 +35,7 @@ pub use strings::{
 pub use tracer::{is_being_traced, parse_tracer_pid, read_self_tracer_pid};
 pub use vault::unmask_vault_key;
 
-use jni::objects::{JByteArray, JClass, JLongArray, JString};
+use jni::objects::{JByteArray, JClass, JLongArray, JObject, JObjectArray, JString};
 use jni::sys::{JNI_VERSION_1_6, jboolean, jbyteArray, jdouble, jfloat, jint, jlong, jstring};
 use jni::{JNIEnv, JavaVM, NativeMethod};
 
@@ -149,6 +150,36 @@ pub extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *mut std::ffi::c_void) 
             name: "nativeVmExecD".into(),
             sig: "(I[J)D".into(),
             fn_ptr: native_vm_exec_d as *mut _,
+        },
+        NativeMethod {
+            name: "nativeVmExecV2".into(),
+            sig: "(I[J[Ljava/lang/Object;)V".into(),
+            fn_ptr: native_vm_exec_v2 as *mut _,
+        },
+        NativeMethod {
+            name: "nativeVmExecI2".into(),
+            sig: "(I[J[Ljava/lang/Object;)I".into(),
+            fn_ptr: native_vm_exec_i2 as *mut _,
+        },
+        NativeMethod {
+            name: "nativeVmExecJ2".into(),
+            sig: "(I[J[Ljava/lang/Object;)J".into(),
+            fn_ptr: native_vm_exec_j2 as *mut _,
+        },
+        NativeMethod {
+            name: "nativeVmExecF2".into(),
+            sig: "(I[J[Ljava/lang/Object;)F".into(),
+            fn_ptr: native_vm_exec_f2 as *mut _,
+        },
+        NativeMethod {
+            name: "nativeVmExecD2".into(),
+            sig: "(I[J[Ljava/lang/Object;)D".into(),
+            fn_ptr: native_vm_exec_d2 as *mut _,
+        },
+        NativeMethod {
+            name: "nativeVmExecO2".into(),
+            sig: "(I[J[Ljava/lang/Object;)Ljava/lang/Object;".into(),
+            fn_ptr: native_vm_exec_o2 as *mut _,
         },
     ];
     if env
@@ -384,9 +415,134 @@ fn vm_fail(env: &mut JNIEnv, err: vm::ExecError) {
         vm::ExecError::DivByZero => {
             let _ = env.throw_new("java/lang/ArithmeticException", "/ by zero");
         }
+        vm::ExecError::Thrown => {}
         vm::ExecError::State(message) => {
             let _ = env.throw_new("java/lang/IllegalStateException", message);
         }
+    }
+}
+
+fn vm_exec2(
+    env: &mut JNIEnv,
+    id: jint,
+    prims: &JLongArray,
+    objs: &JObjectArray,
+) -> std::result::Result<(u64, takya_vm::Prim, jni::sys::jobject), vm::ExecError> {
+    let packed = vm_args(env, prims);
+    let _ = env.ensure_local_capacity(64);
+    let _ = env.push_local_frame(128);
+    let len = env.get_array_length(objs).unwrap_or(0);
+    let mut imported = Vec::new();
+    for i in 0..len {
+        imported.push(
+            env.get_object_array_element(objs, i)
+                .unwrap_or(JObject::null()),
+        );
+    }
+    let mut host = crate::vm_host::JniHost::new(env);
+    let mut handles = Vec::new();
+    for obj in &imported {
+        handles.push(host.import_object(obj).unwrap_or(0));
+    }
+    let result = vm::exec_with_host(id, &packed, &handles, &mut host);
+    let exported = match &result {
+        Ok((bits, takya_vm::Prim::Object)) => host.export_object(*bits).as_raw(),
+        _ => std::ptr::null_mut(),
+    };
+    let pending = if matches!(result, Err(vm::ExecError::Thrown)) {
+        host.take_pending()
+    } else {
+        None
+    };
+    drop(host);
+    if let Some(thrown) = pending {
+        let thrown = jni::objects::JThrowable::from(thrown);
+        let _ = env.throw(thrown);
+    }
+    // Leave the local frame in place until the native method returns; ART
+    // releases it with the native frame. Popping here would invalidate the
+    // returned object.
+    result.map(|(bits, kind)| (bits, kind, exported))
+}
+
+fn finish_exec2(
+    env: &mut JNIEnv,
+    result: std::result::Result<(u64, takya_vm::Prim, jni::sys::jobject), vm::ExecError>,
+) -> u64 {
+    match result {
+        Ok((bits, _, _)) => bits,
+        Err(err) => {
+            vm_fail(env, err);
+            0
+        }
+    }
+}
+
+extern "system" fn native_vm_exec_v2(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jint,
+    prims: JLongArray,
+    objs: JObjectArray,
+) {
+    let result = vm_exec2(&mut env, id, &prims, &objs);
+    let _ = finish_exec2(&mut env, result);
+}
+
+extern "system" fn native_vm_exec_i2(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jint,
+    prims: JLongArray,
+    objs: JObjectArray,
+) -> jint {
+    let result = vm_exec2(&mut env, id, &prims, &objs);
+    finish_exec2(&mut env, result) as i32
+}
+
+extern "system" fn native_vm_exec_j2(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jint,
+    prims: JLongArray,
+    objs: JObjectArray,
+) -> jlong {
+    let result = vm_exec2(&mut env, id, &prims, &objs);
+    finish_exec2(&mut env, result) as i64
+}
+
+extern "system" fn native_vm_exec_f2(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jint,
+    prims: JLongArray,
+    objs: JObjectArray,
+) -> jfloat {
+    let result = vm_exec2(&mut env, id, &prims, &objs);
+    f32::from_bits(finish_exec2(&mut env, result) as u32)
+}
+
+extern "system" fn native_vm_exec_d2(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jint,
+    prims: JLongArray,
+    objs: JObjectArray,
+) -> jdouble {
+    let result = vm_exec2(&mut env, id, &prims, &objs);
+    f64::from_bits(finish_exec2(&mut env, result))
+}
+
+extern "system" fn native_vm_exec_o2(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jint,
+    prims: JLongArray,
+    objs: JObjectArray,
+) -> jni::sys::jobject {
+    match vm_exec2(&mut env, id, &prims, &objs) {
+        Ok((_, _, obj)) => obj,
+        Err(_) => std::ptr::null_mut(),
     }
 }
 

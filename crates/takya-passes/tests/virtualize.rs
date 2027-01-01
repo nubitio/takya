@@ -129,6 +129,28 @@ fn virtualization_wins_over_mba_on_the_same_method() {
 }
 
 #[test]
+fn virtualize_instance_greet_rewrites_stub() {
+    let bytes = takya_dex::build_stage1_dex().unwrap();
+    let mut report = TakyaReport::new();
+    let protected = protect_dex(
+        &bytes,
+        "classes.dex",
+        None,
+        &PassConfig {
+            seed: Some(b"vm-phase2".to_vec()),
+            string_encryption_enabled: false,
+            virtualize_methods: vec!["takya.fixtures.Stage1.greet".into()],
+            min_length: 100,
+            ..PassConfig::default()
+        },
+        &mut report,
+    )
+    .unwrap();
+    verify_dex(&protected).unwrap();
+    assert_eq!(report.methods_virtualized, 1);
+}
+
+#[test]
 fn unsupported_selected_method_fails_by_default() {
     let bytes = takya_dex::build_stage1_dex().unwrap();
     let mut report = TakyaReport::new();
@@ -139,7 +161,7 @@ fn unsupported_selected_method_fails_by_default() {
         &PassConfig {
             seed: Some(b"vm-phase1".to_vec()),
             string_encryption_enabled: false,
-            virtualize_methods: vec!["takya.fixtures.Stage1.greet".into()],
+            virtualize_methods: vec!["takya.fixtures.Stage1.nativeHook".into()],
             min_length: 100,
             ..PassConfig::default()
         },
@@ -160,7 +182,7 @@ fn unsupported_selected_method_warns_when_configured() {
         &PassConfig {
             seed: Some(b"vm-phase1".to_vec()),
             string_encryption_enabled: false,
-            virtualize_methods: vec!["takya.fixtures.Stage1.greet".into()],
+            virtualize_methods: vec!["takya.fixtures.Stage1.nativeHook".into()],
             virtualize_on_unsupported: "warn".into(),
             min_length: 100,
             ..PassConfig::default()

@@ -23,6 +23,18 @@ pub enum VmError {
     Decrypt,
     #[error("step limit exceeded")]
     StepLimit,
+    #[error("null pointer")]
+    NullPointer,
+    #[error("array index {index} out of bounds for length {length}")]
+    ArrayIndex { index: i32, length: i32 },
+    #[error("negative array size {0}")]
+    NegativeArraySize(i32),
+    #[error("class cast to {0}")]
+    ClassCast(String),
+    #[error("uncaught exception")]
+    Thrown,
+    #[error("host: {0}")]
+    Host(String),
 }
 
 pub type Result<T> = std::result::Result<T, VmError>;

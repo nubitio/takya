@@ -23,7 +23,8 @@ fn run_both(
     args: &[u64],
 ) -> (Result<u64, VmError>, Result<u64, VmError>) {
     let isa = IsaKeys::from_master(&master());
-    let blob = translate_method(1, item, shorty, &isa).expect("translate");
+    let dex = takya_dex::build_stage1_ir();
+    let blob = translate_method(1, &dex, item, shorty, true, &isa).expect("translate");
     let vault = VmVault {
         isa,
         encrypted: true,
@@ -193,13 +194,13 @@ fn random_int_pipeline_matches() {
 }
 
 #[test]
-fn rejects_invoke_and_fields() {
+fn rejects_invoke_polymorphic() {
     let isa = IsaKeys::from_master(&master());
-    let invoke = code(1, 0, vec![0x1071, 0, 0, 0x000e]);
-    let err = translate_method(1, &invoke, "V", &isa).unwrap_err();
-    assert!(err.reason.contains("phase-1"));
-    let sget = code(1, 0, vec![0x0060, 0, 0x000f]);
-    assert!(translate_method(1, &sget, "I", &isa).is_err());
+    let dex = takya_dex::build_stage1_ir();
+    // invoke-polymorphic is outside phase 2.
+    let invoke = code(1, 0, vec![0x10fa, 0, 0, 0x000e]);
+    let err = translate_method(1, &dex, &invoke, "V", true, &isa).unwrap_err();
+    assert!(err.reason.contains("phase-2"));
 }
 
 #[test]
@@ -219,7 +220,8 @@ fn micro_benchmark_vm_vs_dalvik() {
         ],
     );
     let isa = IsaKeys::from_master(&master());
-    let blob = translate_method(1, &body, "III", &isa).unwrap();
+    let dex = takya_dex::build_stage1_ir();
+    let blob = translate_method(1, &dex, &body, "III", true, &isa).unwrap();
     let vault = VmVault {
         isa,
         encrypted: false,

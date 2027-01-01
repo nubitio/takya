@@ -1,40 +1,42 @@
-//! Translate a Dalvik method in the phase-1 subset into Takya VM bytecode.
+//! Translate a Dalvik method in the phase-2 subset into Takya VM bytecode.
 
-use takya_dex::{CodeItem, walk_instructions};
+use takya_dex::{CodeItem, DexFile, walk_instructions};
 
-use crate::blob::MethodBlob;
+use crate::blob::{CatchTarget, FieldRef, MethodBlob, MethodRef, TryRange};
 use crate::error::{Result, VmError};
+use crate::host::InvokeKind;
 use crate::isa::{Op, Prim};
 use crate::rand_isa::IsaKeys;
 
 const PACKED_SWITCH_IDENT: u16 = 0x0100;
 const SPARSE_SWITCH_IDENT: u16 = 0x0200;
 
-/// Why a selected method cannot be virtualized in phase 1.
+/// Why a selected method cannot be virtualized.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reject {
     pub reason: String,
 }
 
-/// Translate `code` of a static method whose prototype shorty is `shorty`
-/// (`return` + params, e.g. `III`).
+/// Translate `code` of a method whose prototype shorty is `shorty`
+/// (`return` + params, e.g. `III`). Instance methods pass `is_static = false`
+/// and include `this` as the first argument.
 pub fn translate_method(
     id: u32,
+    dex: &DexFile,
     code: &CodeItem,
     shorty: &str,
+    is_static: bool,
     isa: &IsaKeys,
 ) -> std::result::Result<MethodBlob, Reject> {
-    if !code.tries.is_empty() || !code.handlers.is_empty() {
-        return Err(Reject {
-            reason: "try/catch is not supported in phase 1".into(),
-        });
+    let (ret, mut args) = parse_shorty(shorty)?;
+    if !is_static {
+        args.insert(0, Prim::Object);
     }
-    let (ret, args) = parse_shorty(shorty)?;
     let ins = args.iter().map(|p| p.slot_count()).sum::<u16>();
     if ins != code.ins_size {
         return Err(Reject {
             reason: format!(
-                "ins_size {} does not match primitive prototype width {ins}",
+                "ins_size {} does not match prototype width {ins}",
                 code.ins_size
             ),
         });
@@ -73,10 +75,12 @@ pub fn translate_method(
     }
     pc_map[code.insns.len()] = cursor;
 
+    let mut pool = Pool::default();
     let mut out = Vec::with_capacity(cursor as usize);
     for insn in &decoded {
         emit_insn(
             &mut out,
+            dex,
             code,
             insn.pc,
             insn.opcode,
@@ -84,6 +88,7 @@ pub fn translate_method(
             &pc_map,
             isa,
             scratch,
+            &mut pool,
         )?;
     }
     if out.is_empty() {
@@ -91,6 +96,7 @@ pub fn translate_method(
             reason: "empty method body".into(),
         });
     }
+    let tries = map_tries(code, &pc_map, dex)?;
     Ok(MethodBlob {
         id,
         registers,
@@ -99,7 +105,54 @@ pub fn translate_method(
         ret,
         args,
         code: out,
+        strings: pool.strings,
+        types: pool.types,
+        fields: pool.fields,
+        methods: pool.methods,
+        tries,
     })
+}
+
+#[derive(Default)]
+struct Pool {
+    strings: Vec<Vec<u16>>,
+    types: Vec<String>,
+    fields: Vec<FieldRef>,
+    methods: Vec<MethodRef>,
+}
+
+impl Pool {
+    fn string(&mut self, units: Vec<u16>) -> u16 {
+        if let Some(idx) = self.strings.iter().position(|item| item == &units) {
+            return idx as u16;
+        }
+        self.strings.push(units);
+        (self.strings.len() - 1) as u16
+    }
+
+    fn ty(&mut self, desc: String) -> u16 {
+        if let Some(idx) = self.types.iter().position(|item| item == &desc) {
+            return idx as u16;
+        }
+        self.types.push(desc);
+        (self.types.len() - 1) as u16
+    }
+
+    fn field(&mut self, field: FieldRef) -> u16 {
+        if let Some(idx) = self.fields.iter().position(|item| item == &field) {
+            return idx as u16;
+        }
+        self.fields.push(field);
+        (self.fields.len() - 1) as u16
+    }
+
+    fn method(&mut self, method: MethodRef) -> u16 {
+        if let Some(idx) = self.methods.iter().position(|item| item == &method) {
+            return idx as u16;
+        }
+        self.methods.push(method);
+        (self.methods.len() - 1) as u16
+    }
 }
 
 fn parse_shorty(shorty: &str) -> std::result::Result<(Prim, Vec<Prim>), Reject> {
@@ -130,7 +183,7 @@ fn reject_unsupported(opcode: u8) -> std::result::Result<(), Reject> {
         Ok(())
     } else {
         Err(Reject {
-            reason: format!("opcode {opcode:#04x} is outside the phase-1 subset"),
+            reason: format!("opcode {opcode:#04x} is outside the phase-2 subset"),
         })
     }
 }
@@ -170,6 +223,12 @@ fn is_supported(opcode: u8) -> bool {
             | 0x90..=0xaf
             | 0xb0..=0xcf
             | 0xd0..=0xe2
+            | 0x07..=0x0d
+            | 0x11
+            | 0x1a..=0x27
+            | 0x44..=0x6d
+            | 0x6e..=0x72
+            | 0x74..=0x78
     )
 }
 
@@ -180,8 +239,26 @@ fn vm_width(
     dalvik_width: u8,
 ) -> std::result::Result<usize, Reject> {
     Ok(match opcode {
-        0x00 | 0x0e => 1,
-        0x0f | 0x10 => 2,
+        0x00 | 0x0e | 0x0a | 0x0b | 0x0c | 0x0d | 0x1d | 0x1e | 0x27 => 1,
+        0x0f..=0x11 => 2,
+        0x07..=0x09 | 0x21 => 3,
+        0x1a | 0x1c | 0x1f | 0x22 => 4,
+        0x1b => 6,
+        0x20 | 0x23 => 5,
+        0x44..=0x51 => 4,
+        0x52..=0x6d => 5,
+        0x6e..=0x72 | 0x74..=0x78 => {
+            let argc = invoke_argc(code, pc, opcode)?;
+            5 + argc
+        }
+        0x24 | 0x25 => {
+            let argc = invoke_argc(code, pc, opcode)?;
+            4 + argc
+        }
+        0x26 => {
+            let payload = fill_payload(code, pc)?;
+            4 + 4 + payload.2.len()
+        }
         0x01 | 0x02 | 0x03 | 0x04 | 0x05 | 0x06 | 0x7b..=0x8f | 0xb0..=0xcf => 3,
         0x12..=0x15 => 6,
         0x16..=0x19 => 10,
@@ -203,7 +280,7 @@ fn vm_width(
         }
         _ => {
             return Err(Reject {
-                reason: format!("opcode {opcode:#04x} is outside the phase-1 subset"),
+                reason: format!("opcode {opcode:#04x} is outside the phase-2 subset"),
             });
         }
     })
@@ -212,6 +289,7 @@ fn vm_width(
 #[allow(clippy::too_many_arguments)]
 fn emit_insn(
     out: &mut Vec<u8>,
+    dex: &DexFile,
     code: &CodeItem,
     pc: u32,
     opcode: u8,
@@ -219,6 +297,7 @@ fn emit_insn(
     pc_map: &[i32],
     isa: &IsaKeys,
     scratch: u8,
+    pool: &mut Pool,
 ) -> std::result::Result<(), Reject> {
     let insns = &code.insns;
     let at = pc as usize;
@@ -227,6 +306,30 @@ fn emit_insn(
         0x01..=0x03 => {
             let (a, b) = regs_move(insns, at, opcode);
             emit_move(out, isa, Op::Move, a, b);
+        }
+        0x07..=0x09 => {
+            let (a, b) = regs_move_object(insns, at, opcode);
+            emit_move(out, isa, Op::MoveObject, a, b);
+        }
+        0x0a => {
+            out.push(isa.encode_op(Op::MoveResult as u8));
+            out.push(isa.encode_reg((insns[at] >> 8) as u8));
+        }
+        0x0b => {
+            out.push(isa.encode_op(Op::MoveResultWide as u8));
+            out.push(isa.encode_reg((insns[at] >> 8) as u8));
+        }
+        0x0c => {
+            out.push(isa.encode_op(Op::MoveResultObject as u8));
+            out.push(isa.encode_reg((insns[at] >> 8) as u8));
+        }
+        0x0d => {
+            out.push(isa.encode_op(Op::MoveException as u8));
+            out.push(isa.encode_reg((insns[at] >> 8) as u8));
+        }
+        0x11 => {
+            out.push(isa.encode_op(Op::RetObject as u8));
+            out.push(isa.encode_reg((insns[at] >> 8) as u8));
         }
         0x04..=0x06 => {
             let (a, b) = regs_move(insns, at, opcode);
@@ -352,9 +455,28 @@ fn emit_insn(
             let lit = (insns[at + 1] >> 8) as i8 as i32;
             emit_lit(out, isa, opcode, a, b, lit, scratch)?;
         }
+        0x1a
+        | 0x1b
+        | 0x1c
+        | 0x1f
+        | 0x22
+        | 0x1d
+        | 0x1e
+        | 0x27
+        | 0x21
+        | 0x20
+        | 0x23
+        | 0x44..=0x6d
+        | 0x6e..=0x72
+        | 0x74..=0x78
+        | 0x24
+        | 0x25
+        | 0x26 => {
+            emit_ref(out, dex, code, pc, opcode, isa, pool)?;
+        }
         _ => {
             return Err(Reject {
-                reason: format!("opcode {opcode:#04x} is outside the phase-1 subset"),
+                reason: format!("opcode {opcode:#04x} is outside the phase-2 subset"),
             });
         }
     }
@@ -584,6 +706,17 @@ fn switch_payload(
     }
 }
 
+fn regs_move_object(insns: &[u16], at: usize, opcode: u8) -> (u8, u8) {
+    match opcode {
+        0x07 => (
+            ((insns[at] >> 8) & 0x0f) as u8,
+            ((insns[at] >> 12) & 0x0f) as u8,
+        ),
+        0x08 => ((insns[at] >> 8) as u8, insns[at + 1] as u8),
+        _ => (insns[at + 1] as u8, insns[at + 2] as u8),
+    }
+}
+
 fn regs_move(insns: &[u16], at: usize, opcode: u8) -> (u8, u8) {
     match opcode {
         0x01 | 0x04 => (
@@ -698,12 +831,459 @@ fn read_i32(insns: &[u16], pc: usize) -> i32 {
     (lo | (hi << 16)) as i32
 }
 
+fn invoke_argc(code: &CodeItem, pc: u32, opcode: u8) -> std::result::Result<usize, Reject> {
+    let at = pc as usize;
+    if matches!(opcode, 0x74..=0x78 | 0x25) {
+        code.insns
+            .get(at)
+            .map(|unit| (unit >> 8) as usize)
+            .ok_or_else(|| Reject {
+                reason: "truncated invoke/range".into(),
+            })
+    } else {
+        code.insns
+            .get(at)
+            .map(|unit| ((unit >> 12) & 0x0f) as usize)
+            .ok_or_else(|| Reject {
+                reason: "truncated invoke".into(),
+            })
+    }
+}
+
+fn fill_payload(code: &CodeItem, pc: u32) -> std::result::Result<(u16, u32, Vec<u8>), Reject> {
+    let at = pc as usize;
+    if at + 2 >= code.insns.len() {
+        return Err(Reject {
+            reason: "truncated fill-array-data".into(),
+        });
+    }
+    let rel = read_i32(&code.insns, at + 1);
+    let payload = pc as i32 + rel;
+    if payload < 0 || payload as usize + 3 >= code.insns.len() {
+        return Err(Reject {
+            reason: "fill-array-data payload out of range".into(),
+        });
+    }
+    let p = payload as usize;
+    if code.insns[p] != 0x0300 {
+        return Err(Reject {
+            reason: "fill-array-data payload ident mismatch".into(),
+        });
+    }
+    let width = code.insns[p + 1];
+    let size = read_i32(&code.insns, p + 2) as u32;
+    let nbytes = size as usize * width as usize;
+    let units = nbytes.div_ceil(2);
+    if p + 4 + units > code.insns.len() {
+        return Err(Reject {
+            reason: "truncated fill-array-data payload".into(),
+        });
+    }
+    let mut data = Vec::with_capacity(nbytes);
+    for i in 0..units {
+        data.extend_from_slice(&code.insns[p + 4 + i].to_le_bytes());
+    }
+    data.truncate(nbytes);
+    Ok((width, size, data))
+}
+
+fn emit_ref(
+    out: &mut Vec<u8>,
+    dex: &DexFile,
+    code: &CodeItem,
+    pc: u32,
+    opcode: u8,
+    isa: &IsaKeys,
+    pool: &mut Pool,
+) -> std::result::Result<(), Reject> {
+    let insns = &code.insns;
+    let at = pc as usize;
+    match opcode {
+        0x1a | 0x1b => {
+            let dest = (insns[at] >> 8) as u8;
+            let idx = if opcode == 0x1a {
+                insns[at + 1] as u32
+            } else {
+                read_i32(insns, at + 1) as u32
+            };
+            let units = dex
+                .strings
+                .get(idx as usize)
+                .ok_or_else(|| Reject {
+                    reason: "const-string index out of range".into(),
+                })?
+                .as_utf16()
+                .map_err(|e| Reject {
+                    reason: format!("const-string decode: {e}"),
+                })?;
+            let pool_idx = pool.string(units);
+            out.push(isa.encode_op(Op::ConstString as u8));
+            out.push(isa.encode_reg(dest));
+            out.extend_from_slice(&pool_idx.to_le_bytes());
+        }
+        0x1c | 0x1f | 0x22 => {
+            let dest = (insns[at] >> 8) as u8;
+            let type_idx = insns[at + 1] as u32;
+            let desc = dex.type_descriptor(type_idx).ok_or_else(|| Reject {
+                reason: "type index out of range".into(),
+            })?;
+            let pool_idx = pool.ty(desc);
+            let op = match opcode {
+                0x1c => Op::ConstClass,
+                0x1f => Op::CheckCast,
+                _ => Op::NewInstance,
+            };
+            out.push(isa.encode_op(op as u8));
+            out.push(isa.encode_reg(dest));
+            out.extend_from_slice(&pool_idx.to_le_bytes());
+        }
+        0x1d | 0x1e | 0x27 => {
+            let reg = (insns[at] >> 8) as u8;
+            let op = match opcode {
+                0x1d => Op::MonitorEnter,
+                0x1e => Op::MonitorExit,
+                _ => Op::Throw,
+            };
+            out.push(isa.encode_op(op as u8));
+            out.push(isa.encode_reg(reg));
+        }
+        0x21 => {
+            let dest = ((insns[at] >> 8) & 0x0f) as u8;
+            let src = ((insns[at] >> 12) & 0x0f) as u8;
+            out.push(isa.encode_op(Op::ArrayLength as u8));
+            out.push(isa.encode_reg(dest));
+            out.push(isa.encode_reg(src));
+        }
+        0x20 | 0x23 => {
+            let dest = ((insns[at] >> 8) & 0x0f) as u8;
+            let src = ((insns[at] >> 12) & 0x0f) as u8;
+            let type_idx = insns[at + 1] as u32;
+            let desc = dex.type_descriptor(type_idx).ok_or_else(|| Reject {
+                reason: "type index out of range".into(),
+            })?;
+            let pool_idx = pool.ty(desc);
+            let op = if opcode == 0x20 {
+                Op::InstanceOf
+            } else {
+                Op::NewArray
+            };
+            out.push(isa.encode_op(op as u8));
+            out.push(isa.encode_reg(dest));
+            out.push(isa.encode_reg(src));
+            out.extend_from_slice(&pool_idx.to_le_bytes());
+        }
+        0x44..=0x51 => {
+            let dest = (insns[at] >> 8) as u8;
+            let array = (insns[at + 1] & 0xff) as u8;
+            let index = (insns[at + 1] >> 8) as u8;
+            out.push(isa.encode_op(aget_op(opcode) as u8));
+            out.push(isa.encode_reg(dest));
+            out.push(isa.encode_reg(array));
+            out.push(isa.encode_reg(index));
+        }
+        0x52..=0x5f => {
+            let dest = ((insns[at] >> 8) & 0x0f) as u8;
+            let obj = ((insns[at] >> 12) & 0x0f) as u8;
+            let field = resolve_field(dex, insns[at + 1] as u32, pool)?;
+            out.push(isa.encode_op(iget_op(opcode) as u8));
+            out.push(isa.encode_reg(dest));
+            out.push(isa.encode_reg(obj));
+            out.extend_from_slice(&field.to_le_bytes());
+        }
+        0x60..=0x6d => {
+            let dest = (insns[at] >> 8) as u8;
+            let field = resolve_field(dex, insns[at + 1] as u32, pool)?;
+            out.push(isa.encode_op(sget_op(opcode) as u8));
+            out.push(isa.encode_reg(dest));
+            out.extend_from_slice(&field.to_le_bytes());
+        }
+        0x6e..=0x72 | 0x74..=0x78 => {
+            let kind = invoke_kind(opcode);
+            let (method_idx, regs) = invoke_regs(insns, at, opcode)?;
+            let method = resolve_method(dex, method_idx, pool)?;
+            out.push(isa.encode_op(Op::Invoke as u8));
+            out.push(kind as u8);
+            out.extend_from_slice(&method.to_le_bytes());
+            out.push(regs.len() as u8);
+            for reg in regs {
+                out.push(isa.encode_reg(reg));
+            }
+        }
+        0x24 | 0x25 => {
+            let type_idx = insns[at + 1] as u32;
+            let desc = dex.type_descriptor(type_idx).ok_or_else(|| Reject {
+                reason: "filled-new-array type out of range".into(),
+            })?;
+            let pool_idx = pool.ty(desc);
+            let (_, regs) = invoke_regs(insns, at, opcode)?;
+            out.push(isa.encode_op(Op::FilledNewArray as u8));
+            out.extend_from_slice(&pool_idx.to_le_bytes());
+            out.push(regs.len() as u8);
+            for reg in regs {
+                out.push(isa.encode_reg(reg));
+            }
+        }
+        0x26 => {
+            let reg = (insns[at] >> 8) as u8;
+            let (width, size, data) = fill_payload(code, pc)?;
+            out.push(isa.encode_op(Op::FillArrayData as u8));
+            out.push(isa.encode_reg(reg));
+            out.extend_from_slice(&width.to_le_bytes());
+            out.extend_from_slice(&size.to_le_bytes());
+            out.extend_from_slice(&data);
+        }
+        _ => {
+            return Err(Reject {
+                reason: format!("opcode {opcode:#04x} is outside the phase-2 subset"),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn invoke_regs(
+    insns: &[u16],
+    at: usize,
+    opcode: u8,
+) -> std::result::Result<(u32, Vec<u8>), Reject> {
+    if at + 1 >= insns.len() {
+        return Err(Reject {
+            reason: "truncated invoke".into(),
+        });
+    }
+    let method_idx = insns[at + 1] as u32;
+    if matches!(opcode, 0x74..=0x78 | 0x25) {
+        if at + 2 >= insns.len() {
+            return Err(Reject {
+                reason: "truncated invoke/range".into(),
+            });
+        }
+        let count = (insns[at] >> 8) as usize;
+        let first = insns[at + 2];
+        let regs = (0..count).map(|i| (first + i as u16) as u8).collect();
+        Ok((method_idx, regs))
+    } else {
+        let count = ((insns[at] >> 12) & 0x0f) as usize;
+        if at + 2 >= insns.len() {
+            return Err(Reject {
+                reason: "truncated invoke args".into(),
+            });
+        }
+        let word = insns[at + 2];
+        let regs_n = [
+            (word & 0x0f) as u8,
+            ((word >> 4) & 0x0f) as u8,
+            ((word >> 8) & 0x0f) as u8,
+            ((word >> 12) & 0x0f) as u8,
+            ((insns[at] >> 8) & 0x0f) as u8,
+        ];
+        Ok((method_idx, regs_n[..count].to_vec()))
+    }
+}
+
+fn invoke_kind(opcode: u8) -> InvokeKind {
+    match opcode {
+        0x6e | 0x74 => InvokeKind::Virtual,
+        0x6f | 0x75 => InvokeKind::Super,
+        0x70 | 0x76 => InvokeKind::Direct,
+        0x71 | 0x77 => InvokeKind::Static,
+        _ => InvokeKind::Interface,
+    }
+}
+
+fn resolve_field(dex: &DexFile, idx: u32, pool: &mut Pool) -> std::result::Result<u16, Reject> {
+    let field = dex.fields.get(idx as usize).ok_or_else(|| Reject {
+        reason: "field index out of range".into(),
+    })?;
+    let class = dex
+        .type_descriptor(u32::from(field.class_idx))
+        .ok_or_else(|| Reject {
+            reason: "field class missing".into(),
+        })?;
+    let name = dex.string_lossy(field.name_idx).ok_or_else(|| Reject {
+        reason: "field name missing".into(),
+    })?;
+    let ty = dex
+        .type_descriptor(u32::from(field.type_idx))
+        .ok_or_else(|| Reject {
+            reason: "field type missing".into(),
+        })?;
+    Ok(pool.field(FieldRef { class, name, ty }))
+}
+
+fn resolve_method(dex: &DexFile, idx: u32, pool: &mut Pool) -> std::result::Result<u16, Reject> {
+    let method = dex.methods.get(idx as usize).ok_or_else(|| Reject {
+        reason: "method index out of range".into(),
+    })?;
+    let class = dex
+        .type_descriptor(u32::from(method.class_idx))
+        .ok_or_else(|| Reject {
+            reason: "method class missing".into(),
+        })?;
+    let name = dex.string_lossy(method.name_idx).ok_or_else(|| Reject {
+        reason: "method name missing".into(),
+    })?;
+    let proto = dex
+        .protos
+        .get(method.proto_idx as usize)
+        .ok_or_else(|| Reject {
+            reason: "method proto missing".into(),
+        })?;
+    let ret_desc = dex
+        .type_descriptor(proto.return_type_idx)
+        .ok_or_else(|| Reject {
+            reason: "method return type missing".into(),
+        })?;
+    let mut params = Vec::new();
+    let mut args = Vec::new();
+    let mut sig = String::from("(");
+    for type_idx in &proto.parameters {
+        let desc = dex
+            .type_descriptor(u32::from(*type_idx))
+            .ok_or_else(|| Reject {
+                reason: "method parameter type missing".into(),
+            })?;
+        sig.push_str(&desc);
+        args.push(prim_of_desc(&desc)?);
+        params.push(desc);
+    }
+    sig.push(')');
+    sig.push_str(&ret_desc);
+    let ret = prim_of_desc(&ret_desc)?;
+    let _ = params;
+    Ok(pool.method(MethodRef {
+        class,
+        name,
+        sig,
+        ret,
+        args,
+    }))
+}
+
+fn prim_of_desc(desc: &str) -> std::result::Result<Prim, Reject> {
+    let ch = desc.chars().next().unwrap_or('L');
+    Prim::from_shorty(if ch == '[' { 'L' } else { ch }).ok_or_else(|| Reject {
+        reason: format!("unsupported type {desc}"),
+    })
+}
+
+fn aget_op(opcode: u8) -> Op {
+    match opcode {
+        0x44 => Op::Aget,
+        0x45 => Op::AgetWide,
+        0x46 => Op::AgetObject,
+        0x47 => Op::AgetBoolean,
+        0x48 => Op::AgetByte,
+        0x49 => Op::AgetChar,
+        0x4a => Op::AgetShort,
+        0x4b => Op::Aput,
+        0x4c => Op::AputWide,
+        0x4d => Op::AputObject,
+        0x4e => Op::AputBoolean,
+        0x4f => Op::AputByte,
+        0x50 => Op::AputChar,
+        _ => Op::AputShort,
+    }
+}
+
+fn iget_op(opcode: u8) -> Op {
+    match opcode {
+        0x52 => Op::Iget,
+        0x53 => Op::IgetWide,
+        0x54 => Op::IgetObject,
+        0x55 => Op::IgetBoolean,
+        0x56 => Op::IgetByte,
+        0x57 => Op::IgetChar,
+        0x58 => Op::IgetShort,
+        0x59 => Op::Iput,
+        0x5a => Op::IputWide,
+        0x5b => Op::IputObject,
+        0x5c => Op::IputBoolean,
+        0x5d => Op::IputByte,
+        0x5e => Op::IputChar,
+        _ => Op::IputShort,
+    }
+}
+
+fn sget_op(opcode: u8) -> Op {
+    match opcode {
+        0x60 => Op::Sget,
+        0x61 => Op::SgetWide,
+        0x62 => Op::SgetObject,
+        0x63 => Op::SgetBoolean,
+        0x64 => Op::SgetByte,
+        0x65 => Op::SgetChar,
+        0x66 => Op::SgetShort,
+        0x67 => Op::Sput,
+        0x68 => Op::SputWide,
+        0x69 => Op::SputObject,
+        0x6a => Op::SputBoolean,
+        0x6b => Op::SputByte,
+        0x6c => Op::SputChar,
+        _ => Op::SputShort,
+    }
+}
+
+fn map_tries(
+    code: &CodeItem,
+    pc_map: &[i32],
+    dex: &DexFile,
+) -> std::result::Result<Vec<TryRange>, Reject> {
+    let mut out = Vec::new();
+    for try_item in &code.tries {
+        let start = *pc_map
+            .get(try_item.start_addr as usize)
+            .ok_or_else(|| Reject {
+                reason: "try start out of range".into(),
+            })?;
+        let end_addr = try_item.start_addr + u32::from(try_item.insn_count);
+        let end = *pc_map.get(end_addr as usize).ok_or_else(|| Reject {
+            reason: "try end out of range".into(),
+        })?;
+        let handler = code
+            .handlers
+            .get(try_item.handler_idx as usize)
+            .ok_or_else(|| Reject {
+                reason: "try handler missing".into(),
+            })?;
+        let mut catches = Vec::new();
+        for (type_idx, addr) in &handler.typed {
+            let ty = dex.type_descriptor(*type_idx).ok_or_else(|| Reject {
+                reason: "catch type missing".into(),
+            })?;
+            let handler_pc = *pc_map.get(*addr as usize).ok_or_else(|| Reject {
+                reason: "catch handler out of range".into(),
+            })?;
+            catches.push(CatchTarget {
+                ty,
+                handler: handler_pc as u32,
+            });
+        }
+        let catch_all = match handler.catch_all {
+            Some(addr) => Some(*pc_map.get(addr as usize).ok_or_else(|| Reject {
+                reason: "catch-all out of range".into(),
+            })? as u32),
+            None => None,
+        };
+        out.push(TryRange {
+            start: start as u32,
+            end: end as u32,
+            catches,
+            catch_all,
+        });
+    }
+    Ok(out)
+}
+
 /// Translate helper used by tests.
 pub fn translate_or_reject(
     id: u32,
+    dex: &DexFile,
     code: &CodeItem,
     shorty: &str,
+    is_static: bool,
     isa: &IsaKeys,
 ) -> Result<MethodBlob> {
-    translate_method(id, code, shorty, isa).map_err(|r| VmError::Unsupported(r.reason))
+    translate_method(id, dex, code, shorty, is_static, isa)
+        .map_err(|r| VmError::Unsupported(r.reason))
 }

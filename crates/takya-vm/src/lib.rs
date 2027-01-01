@@ -8,6 +8,7 @@
 mod blob;
 mod crypto;
 mod error;
+mod host;
 mod interp;
 mod isa;
 mod rand_isa;
@@ -17,12 +18,13 @@ mod dalvik;
 #[cfg(feature = "translate")]
 mod translate;
 
-pub use blob::{MethodBlob, VAULT_MAGIC, VmVault};
+pub use blob::{CatchTarget, FieldRef, MethodBlob, MethodRef, TryRange, VAULT_MAGIC, VmVault};
 pub use crypto::chacha20_xor;
 pub use error::{Result, VmError};
-pub use interp::{VmValue, execute, execute_method};
+pub use host::{ArrayKind, FieldKind, HostValue, InvokeKind, NullHost, VmHost};
+pub use interp::{VmValue, execute, execute_method, execute_with_host};
 pub use isa::{OPCODE_COUNT, Op, Prim};
-pub use rand_isa::{IsaKeys, vm_key};
+pub use rand_isa::{IsaKeys, isa_seed, vm_key};
 
 #[cfg(feature = "translate")]
 pub use dalvik::execute_dalvik;
