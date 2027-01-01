@@ -55,6 +55,12 @@ data class TakyaConfigModel(
     val distributedIntegrityHotPaths: List<String>,
     val assetEncryptionEnabled: Boolean,
     val assetEncryptionGlobs: List<String>,
+    val arithmeticObfuscationEnabled: Boolean,
+    val arithmeticObfuscationMethods: List<String>,
+    val arithmeticObfuscationIntensity: String,
+    val callHidingEnabled: Boolean,
+    val callHidingMethods: List<String>,
+    val callHidingTargets: List<String>,
 )
 
 /**
@@ -135,6 +141,16 @@ object TakyaConfigJson {
         sb.append("  \"assetEncryption\": {\n")
         sb.append("    \"enabled\": ").append(model.assetEncryptionEnabled).append(",\n")
         sb.append("    \"globs\": ").append(stringArray(model.assetEncryptionGlobs)).append("\n")
+        sb.append("  },\n")
+        sb.append("  \"arithmeticObfuscation\": {\n")
+        sb.append("    \"enabled\": ").append(model.arithmeticObfuscationEnabled).append(",\n")
+        sb.append("    \"methods\": ").append(stringArray(model.arithmeticObfuscationMethods)).append(",\n")
+        sb.append("    \"intensity\": ").append(quote(model.arithmeticObfuscationIntensity)).append("\n")
+        sb.append("  },\n")
+        sb.append("  \"callHiding\": {\n")
+        sb.append("    \"enabled\": ").append(model.callHidingEnabled).append(",\n")
+        sb.append("    \"methods\": ").append(stringArray(model.callHidingMethods)).append(",\n")
+        sb.append("    \"targets\": ").append(stringArray(model.callHidingTargets)).append("\n")
         sb.append("  }\n")
         sb.append("}\n")
         return sb.toString()

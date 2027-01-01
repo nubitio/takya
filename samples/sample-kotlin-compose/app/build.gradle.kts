@@ -80,6 +80,14 @@ takya {
             controlFlowFlattening {
                 enabled.set(true)
             }
+            arithmeticObfuscation {
+                enabled.set(true)
+                intensity.set("medium")
+            }
+            callHiding {
+                enabled.set(true)
+                targets.add("io.nubit.takya.sample.ArithmeticCases.secretApi")
+            }
             resourceObfuscation {
                 enabled.set(true)
                 whitelist.add("mipmap/ic_launcher*")

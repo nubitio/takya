@@ -16,9 +16,11 @@ Versión publicada: [v1.1.0](https://github.com/nubitio/takya/releases/tag/v1.1.
 | Capacidad | Qué cubre |
 |---|---|
 | **Motor DEX** | Parseo, IR, reescritura y verificación de DEX v035–v041 (incluye contenedor), multidex, Adler-32 y SHA-1. |
-| **Pases DEX** | Cifrado de strings, ofuscación de recursos, integridad embebida, aplanado opt-in y recorte de `SourceFile`. |
+| **Pases DEX** | Cifrado de strings, ofuscación de recursos, integridad embebida, aplanado opt-in, MBA opt-in, ocultación de llamadas y recorte de `SourceFile`. |
 | **Polimorfismo por build** | Semilla `OsRng` por defecto, o `--seed` / `TAKYA_BUILD_SEED` para builds reproducibles. Claves, particiones de bóveda y nombres sintéticos cambian entre builds. La semilla no entra en el APK. Principio de Kerckhoffs: el algoritmo es público. |
 | **`@TakyaFlatten`** | Aplanado de control de flujo opt-in, por anotación (plugin) o por lista/patrón en `controlFlowFlattening.methods`. Un gate de liveness prioriza que el DEX pase el verificador de ART. |
+| **`@TakyaObfuscateArithmetic`** | MBA y constantes opacas opt-in (`arithmeticObfuscation`). Intensidad `low`/`medium`/`high`. Conserva overflow wrapping y la máscara de desplazamientos. Ver [ADR-016](docs/adr/ADR-016-mba-y-ocultacion-de-llamadas.md). |
+| **`@TakyaHideCalls`** | Ocultación opt-in de `invoke-*` hacia `callHiding.targets`. Trampolines + `TakyaCalls` (vault, caché, `MethodHandle` en API 26+). |
 | **Cifrado de strings** | Literales `const-string` elegibles a una bóveda ChaCha20, clave por build, exclusiones para reflexión, enums, Compose y JNI. Modos de bóveda `dex` y `native`. Opt-in `signatureBinding` / `--bind-to-signature`: la clave se envuelve con la huella del certificado. En modo `native` el `.so` calcula el digest desde el APK Signing Block. Una re-firma no descifra. |
 | **Integridad distribuida** | Opt-in `distributedIntegrity`: probes polimórficos en métodos de la app (densidad, exclusiones, hot paths). `@TakyaIntegrityProbe` fuerza el probe. |
 | **Cifrado de assets** | Opt-in `assetEncryption.globs`. Lectura con `TakyaAssets.open` / `TakyaAssetInputStream`. |
@@ -187,7 +189,7 @@ takya {
 }
 ```
 
-El plugin inyecta reglas `-keep`, genera `takya-config.json` y transforma `SingleArtifact.APK` / `SingleArtifact.BUNDLE`. Es compatible con Configuration Cache. La selección por `@TakyaFlatten` / `@TakyaEncrypt` requiere el plugin; con el CLI se listan métodos y paquetes en el JSON.
+El plugin inyecta reglas `-keep`, genera `takya-config.json` y transforma `SingleArtifact.APK` / `SingleArtifact.BUNDLE`. Es compatible con Configuration Cache. La selección por `@TakyaFlatten` / `@TakyaEncrypt` / `@TakyaObfuscateArithmetic` / `@TakyaHideCalls` requiere el plugin; con el CLI se listan métodos y paquetes en el JSON.
 
 La app host llama:
 
@@ -268,7 +270,7 @@ takya/
 | [docs/privacy-telemetry.md](docs/privacy-telemetry.md) | Datos enviados, RGPD y Ley 29733 |
 | [docs/masvs-mapping.md](docs/masvs-mapping.md) | Relación honesta con MASVS v2 RESILIENCE y pruebas MASTG |
 | [RELEASING.md](RELEASING.md) | Artefactos, checksums y publicación (manual) |
-| [docs/adr/](docs/adr/) | Decisiones de arquitectura (incluye ADR-015) |
+| [docs/adr/](docs/adr/) | Decisiones de arquitectura (incluye ADR-016) |
 
 ## Licencia
 

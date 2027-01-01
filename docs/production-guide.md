@@ -257,6 +257,7 @@ Campos útiles:
 | `resources.*` | Plan o resultado de ofuscación; `dry_run: true` si no se reescribió nada |
 | `integrity.*` | Política, hashes DEX y ruta del manifiesto embebido |
 | `integrity_probes_injected` / `assets_encrypted` | Probes distribuidos inyectados y assets cifrados |
+| `methods_arithmetic_obfuscated` / `calls_hidden` | Métodos con MBA y sitios `invoke` ocultos |
 | `notes` | Variante, recorte de `baseline.prof`, avisos de re-firma |
 
 Si la app falla al arrancar con `IllegalStateException: Takya vault key is missing`, el runtime no está en el APK o R8 eliminó `TakyaStringVault`. Si un `Class.forName` deja de encontrar una clase, busca en `excluded_by_reason.reflection_or_jni` y en `warnings`; el literal debió quedar excluido. Tras modificar un APK hay que `zipalign` + `apksigner`; un AAB, `jarsigner`.
@@ -267,7 +268,7 @@ Si la app falla al arrancar con `IllegalStateException: Takya vault key is missi
 2. `resourceObfuscation.dryRun = true`.
 3. Revisar `takya-report.json` y probar el APK firmado.
 4. Desactivar dry-run, fijar `expectedCertSha256` de Play, repetir la prueba.
-5. Activar pases opt-in (`stringEncryption.enumInitializers`, `stringEncryption.signatureBinding`, `vaultMode = "native"`, `distributedIntegrity`, `assetEncryption`, `@TakyaFlatten`, `@TakyaEncrypt`, `@TakyaIntegrityProbe`, `stripSourceFile`) solo en el código que lo necesite. La selección por anotación requiere la opción B; con la opción A, lista los métodos en `controlFlowFlattening.methods` del `takya.json`.
+5. Activar pases opt-in (`stringEncryption.enumInitializers`, `stringEncryption.signatureBinding`, `vaultMode = "native"`, `distributedIntegrity`, `assetEncryption`, `arithmeticObfuscation`, `callHiding`, `@TakyaFlatten`, `@TakyaEncrypt`, `@TakyaIntegrityProbe`, `@TakyaObfuscateArithmetic`, `@TakyaHideCalls`, `stripSourceFile`) solo en el código que lo necesite. La selección por anotación requiere la opción B; con la opción A, lista los métodos en `controlFlowFlattening.methods`, `arithmeticObfuscation.methods` y `callHiding.methods` / `callHiding.targets` del `takya.json`.
 
 `stringEncryption.signatureBinding` (ADR-011 / ADR-015) liga la clave del vault a la firma: la clave no se guarda, sino envuelta por cada huella aceptada, y el runtime la recupera del certificado de la app instalada. Con `vaultMode = "native"` el `.so` calcula el digest desde el APK Signing Block. Una app re-firmada no descifra sus strings ni los assets cifrados, sin un chequeo booleano que parchear. Pasa las huellas con `--bind-cert-sha256` (repetible) o deja que tome `--expected-cert-sha256`; incluye la *App Signing Key* de Play y, si pruebas el APK de CI, también esa clave. El APK tiene que estar firmado con esquema v2 o v3 para el digest nativo.
 
@@ -276,6 +277,10 @@ Si la app falla al arrancar con `IllegalStateException: Takya vault key is missi
 `assetEncryption.globs` cifra assets (`secret/**`, `*.bin`, …). La app debe leerlos con `TakyaAssets.open(context, path)`, no con `AssetManager.open`. `takya-integrity.json` nunca se cifra.
 
 `@TakyaFlatten` reescribe métodos con `try`/`catch` y `packed-switch` / `sparse-switch`. Se omiten constructores, `fill-array-data` y frames cerca de 255 registros; el motivo queda en `warnings` de `takya-report.json`. `vaultMode = "native"` exige `libtakya_runtime_jni.so` y guarda la clave enmascarada.
+
+`arithmeticObfuscation` (`low` / `medium` / `high`) reescribe constantes y aritmética wrapping en los métodos anotados o listados. No toca división, resto ni coma flotante. El informe cuenta `methods_arithmetic_obfuscated`.
+
+`callHiding.targets` lista las APIs a ocultar (`com.example.Foo.bar` o el descriptor DEX). Los trampolines necesitan el vault y `TakyaCalls` en el AAR. `invoke-super` y constructores sin `new-instance` adyacente se omiten. El informe cuenta `calls_hidden` y nombra cada trampolín en `notes`.
 
 ## 8. Key Attestation (complemento de la integridad local)
 

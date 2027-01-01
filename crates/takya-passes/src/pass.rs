@@ -68,6 +68,15 @@ pub struct PassConfig {
     /// Encrypt matching `assets/` entries. Off by default.
     pub asset_encryption_enabled: bool,
     pub asset_encryption_globs: Vec<String>,
+    /// MBA / opaque-constant rewrite. Off by default; annotations still apply.
+    pub arithmetic_enabled: bool,
+    pub arithmetic_methods: Vec<String>,
+    /// `low`, `medium` or `high`.
+    pub arithmetic_intensity: String,
+    /// Hide selected invokes behind trampolines. Off by default.
+    pub call_hiding_enabled: bool,
+    pub call_hiding_methods: Vec<String>,
+    pub call_hiding_targets: Vec<String>,
 }
 
 impl Default for PassConfig {
@@ -99,6 +108,12 @@ impl Default for PassConfig {
             distributed_integrity_hot_paths: Vec::new(),
             asset_encryption_enabled: false,
             asset_encryption_globs: Vec::new(),
+            arithmetic_enabled: false,
+            arithmetic_methods: Vec::new(),
+            arithmetic_intensity: "medium".into(),
+            call_hiding_enabled: false,
+            call_hiding_methods: Vec::new(),
+            call_hiding_targets: Vec::new(),
         }
     }
 }

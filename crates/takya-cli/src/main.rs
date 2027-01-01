@@ -203,6 +203,18 @@ struct ProtectArgs {
     /// Asset glob to encrypt (repeatable), e.g. `secret/**`
     #[arg(long = "asset-glob")]
     asset_glob: Vec<String>,
+    /// Rewrite integer arithmetic with MBA identities (ADR-016)
+    #[arg(long = "arithmetic-obfuscation")]
+    arithmetic_obfuscation: Option<bool>,
+    /// MBA intensity: low, medium or high
+    #[arg(long = "arithmetic-intensity")]
+    arithmetic_intensity: Option<String>,
+    /// Hide selected invokes behind trampolines (ADR-016)
+    #[arg(long = "call-hiding")]
+    call_hiding: Option<bool>,
+    /// Sensitive API to hide (repeatable), e.g. `android.telephony.TelephonyManager.getDeviceId`
+    #[arg(long = "hide-call")]
+    hide_call: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -328,6 +340,10 @@ fn run(cli: Cli) -> CliResult<()> {
                 distributed_integrity_density: args.distributed_integrity_density,
                 asset_encryption: args.asset_encryption,
                 asset_glob: args.asset_glob,
+                arithmetic_obfuscation: args.arithmetic_obfuscation,
+                arithmetic_intensity: args.arithmetic_intensity,
+                call_hiding: args.call_hiding,
+                hide_call: args.hide_call,
             },
         ),
         Commands::VerifyIntegrity {
@@ -585,6 +601,12 @@ fn protect_path(
         distributed_integrity_hot_paths: resolved.distributed_integrity.hot_paths.clone(),
         asset_encryption_enabled: resolved.asset_encryption.enabled,
         asset_encryption_globs: resolved.asset_encryption.globs.clone(),
+        arithmetic_enabled: resolved.arithmetic_obfuscation.enabled,
+        arithmetic_methods: resolved.arithmetic_obfuscation.methods.clone(),
+        arithmetic_intensity: resolved.arithmetic_obfuscation.intensity.clone(),
+        call_hiding_enabled: resolved.call_hiding.enabled,
+        call_hiding_methods: resolved.call_hiding.methods.clone(),
+        call_hiding_targets: resolved.call_hiding.targets.clone(),
     };
     let mut report = TakyaReport::new();
     if let Some(variant) = &resolved.variant {
@@ -599,7 +621,11 @@ fn protect_path(
         || resolved.strip_source_file
         || resolved.strip_debug_info
         || resolved.distributed_integrity.enabled
-        || resolved.asset_encryption.enabled;
+        || resolved.asset_encryption.enabled
+        || resolved.arithmetic_obfuscation.enabled
+        || !resolved.arithmetic_obfuscation.methods.is_empty()
+        || resolved.call_hiding.enabled
+        || !resolved.call_hiding.targets.is_empty();
     let any_pass = rewrite_dex
         || resolved.resource_obfuscation.enabled
         || resolved.integrity.enabled
