@@ -60,6 +60,11 @@ public final class TakyaIntegrity {
         TakyaIntegrityConfig config = TakyaIntegrityConfig.parse(TakyaIntegrityPin.CONFIG);
         TakyaIntegrityResult result = evaluate(context, config);
         TakyaIntegrityPolicy policy = TakyaIntegrityConfig.policyOf(config);
+        try {
+            TakyaTelemetry.observe(context, config, result);
+        } catch (Throwable ignored) {
+            // Telemetry must never change the integrity outcome.
+        }
         TakyaIntegritySignals.Sink sink = null;
         if (callback != null) {
             final Callback host = callback;
@@ -70,6 +75,13 @@ public final class TakyaIntegrity {
                             host.onResult(delivered);
                         }
                     };
+        }
+        if (policy == TakyaIntegrityPolicy.FAIL_FAST && result != null && !result.valid) {
+            try {
+                TakyaTelemetry.flushBestEffort(context, 800);
+            } catch (Throwable ignored) {
+                // fail_fast still aborts.
+            }
         }
         TakyaIntegritySignals.applyPolicy(policy, result, sink);
         return result;

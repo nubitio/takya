@@ -6,7 +6,9 @@ pruebas Android de [MASTG](https://mas.owasp.org/MASTG/tests/). No es una
 certificación ni un informe de pentest. MASVS trata la resiliencia como
 defensa en profundidad: su ausencia no es, por sí sola, una vulnerabilidad, y
 estos controles **no sustituyen** el resto de MASVS (almacenamiento, cripto,
-red, autenticación) ni la validación en servidor.
+red, autenticación) ni la validación en servidor. La telemetría opt-in envía
+solo señales de integridad al backend del publicador; no cubre MASVS-PRIVACY
+por sí sola ([privacy-telemetry.md](privacy-telemetry.md)).
 
 Leyenda:
 
@@ -49,6 +51,7 @@ mecanismo; no significa que un laboratorio no pueda saltárselo.
 | [MASTG-TEST-0353](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0353/) Runtime Use of Debugging Detection APIs | RESILIENCE-4 | **parcial** | Corre cuando la app llama a `TakyaIntegrity.check`. No hay re-chequeo continuo en cada pantalla. |
 | [MASTG-TEST-0341](https://mas.owasp.org/MASTG/tests/android/MASVS-RESILIENCE/MASTG-TEST-0341/) Runtime Use of Hook Detection Techniques | RESILIENCE-4 | **parcial** | `checkHooking` busca artefactos de Frida/Xposed/LSPosed/Zygisk en maps, hilos y clases. No instrumenta cada API sensible ni garantiza abortar el hook. |
 | Overlay / tapjacking, accesibilidad abusiva, captura de pantalla | RESILIENCE-1 / plataforma | **parcial** | Helpers `TakyaScreenGuard` (`filterTouchesWhenObscured`, `FLAG_SECURE`, `HIDE_OVERLAY_WINDOWS`, `ScreenCaptureCallback`) y chequeos opt-in. `QUERY_ALL_PACKAGES` no se usa. La app tiene que llamar a los helpers en las vistas sensibles. |
+| Telemetría de amenazas autoalojada | RESILIENCE-1 / 2 | **parcial** | Opt-in `telemetry { endpoint }` pinned en el DEX ([ADR-014](adr/ADR-014-telemetria-de-amenazas.md)). Lotes firmados, cola local, colector de referencia. Un dispositivo comprometido puede suprimir eventos. |
 
 ## Controles MASVS que Takya no pretende cubrir
 
@@ -64,11 +67,13 @@ autorización no forma parte de Takya.
 1. Parte de `report_only` y del informe `takya-report.json` / HTML.
 2. Activa root/hooking/emulador y los chequeos de malware en pantalla solo si aceptas heurísticas y mides falsos positivos.
 3. Verifica Key Attestation **en el servidor**, con challenge de un solo uso.
-4. Encarga una prueba MASTG real sobre **tu** APK firmado: este documento no la reemplaza.
+4. Si activas telemetría, usa un colector tuyo, HTTPS y retención corta.
+5. Encarga una prueba MASTG real sobre **tu** APK firmado: este documento no la reemplaza.
 
 Referencias internas: [ADR-006](adr/ADR-006-integridad-runtime-y-modelo-de-amenazas.md),
 [ADR-010](adr/ADR-010-key-attestation.md),
 [ADR-011](adr/ADR-011-cifrado-ligado-a-la-firma.md),
 [ADR-012](adr/ADR-012-defensas-malware-en-pantalla.md),
 [ADR-013](adr/ADR-013-key-attestation-produccion.md),
+[ADR-014](adr/ADR-014-telemetria-de-amenazas.md),
 [production-guide.md](production-guide.md).

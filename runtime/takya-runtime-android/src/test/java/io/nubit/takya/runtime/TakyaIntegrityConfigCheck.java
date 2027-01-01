@@ -26,6 +26,8 @@ public final class TakyaIntegrityConfigCheck {
                         && !config.checkDeveloperOptions
                         && !config.checkVpn,
                 "legacy pin leaves on-screen checks off");
+        require(!config.telemetryEnabled, "legacy pin leaves telemetry off");
+        require(config.telemetryEndpoint.isEmpty(), "legacy pin has no telemetry endpoint");
         require(config.expectedCertSha256.equals(new String(new char[32]).replace("\0", "ab")), "cert");
 
         byte[] envBlob = new byte[38];

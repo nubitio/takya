@@ -24,7 +24,7 @@ pub use cert::{
 pub use error::{IntegrityError, Result};
 pub use hash::{ArchiveKind, DexDigest, hash_dex_entries, is_archive_dex, is_classes_dex_filename};
 pub use manifest::{IntegrityManifest, MANIFEST_SCHEMA_V1};
-pub use policy::{IntegrityChecks, IntegrityPolicy};
+pub use policy::{IntegrityChecks, IntegrityPolicy, TelemetryManifest};
 pub use protect::{
     IntegrityOptions, IntegrityReport, protect_integrity_bytes, protect_integrity_file,
 };

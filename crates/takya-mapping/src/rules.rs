@@ -54,6 +54,9 @@ pub fn generate_keep_rules() -> String {
 -keep class io.nubit.takya.runtime.TakyaAttestationOptions { *; }
 -keep class io.nubit.takya.runtime.TakyaAttestationResult { *; }
 -keep class io.nubit.takya.runtime.TakyaAttestationResult$Status { *; }
+
+# Opt-in self-hosted threat telemetry. Off unless the developer pins an endpoint.
+-keep class io.nubit.takya.runtime.TakyaTelemetry { *; }
 "
     .to_string()
 }
@@ -82,5 +85,6 @@ mod tests {
         assert!(rules.contains("TakyaKeyAttestation"));
         assert!(rules.contains("TakyaAttestationOptions"));
         assert!(rules.contains("TakyaAttestationResult"));
+        assert!(rules.contains("TakyaTelemetry"));
     }
 }

@@ -61,5 +61,8 @@ object KeepRules {
         -keep class io.nubit.takya.runtime.TakyaAttestationResult { *; }
         -keep class io.nubit.takya.runtime.TakyaAttestationResult${'$'}Status { *; }
 
+        # Opt-in self-hosted threat telemetry. Off unless the developer pins an endpoint.
+        -keep class io.nubit.takya.runtime.TakyaTelemetry { *; }
+
         """.trimIndent() + "\n"
 }

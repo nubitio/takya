@@ -49,6 +49,7 @@ fn options() -> IntegrityOptions {
                 .into(),
         ),
         checks: IntegrityChecks::default(),
+        telemetry: takya_integrity::TelemetryManifest::default(),
     }
 }
 

@@ -431,6 +431,14 @@ fn integrity(out: &mut String, report: &TakyaReport) {
         on_off(integrity.check_developer_options),
     );
     row(out, "VPN check", on_off(integrity.check_vpn));
+    row(out, "Threat telemetry", on_off(integrity.telemetry_enabled));
+    if integrity.telemetry_enabled {
+        row(
+            out,
+            "Telemetry endpoint",
+            integrity.telemetry_endpoint.as_deref().unwrap_or("not set"),
+        );
+    }
     row(out, "Native bridge", on_off(integrity.enable_jni));
     row(
         out,

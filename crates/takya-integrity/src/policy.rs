@@ -85,6 +85,58 @@ pub struct IntegrityChecks {
     pub accessibility_allowlist: Vec<String>,
 }
 
+/// Opt-in, self-hosted threat telemetry written into the integrity manifest and the DEX pin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelemetryManifest {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    #[serde(default = "default_sampling")]
+    pub sampling: u8,
+    #[serde(default = "default_batch")]
+    pub batch_size: u8,
+    #[serde(default = "default_queue")]
+    pub max_queue: u16,
+    #[serde(default)]
+    pub include_device_model: bool,
+    #[serde(default)]
+    pub attest_signing_key: bool,
+}
+
+fn default_sampling() -> u8 {
+    100
+}
+
+fn default_batch() -> u8 {
+    8
+}
+
+fn default_queue() -> u16 {
+    64
+}
+
+impl Default for TelemetryManifest {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            endpoint: None,
+            sampling: 100,
+            batch_size: 8,
+            max_queue: 64,
+            include_device_model: false,
+            attest_signing_key: false,
+        }
+    }
+}
+
+impl TelemetryManifest {
+    pub fn is_disabled(&self) -> bool {
+        !self.enabled
+    }
+}
+
 fn default_true() -> bool {
     true
 }

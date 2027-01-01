@@ -340,6 +340,60 @@ La atestación prueba propiedades de la clave y del dispositivo, no la integrida
 
 Para Play Integrity hace falta un proyecto de Google Cloud con la API activada, una cuenta de servicio y el vínculo con Play Console. El JSON de la cuenta no se versiona.
 
+## 9. Telemetría de amenazas (opt-in, autoalojada)
+
+Alternativa abierta a un ThreatCast comercial: el publicador recibe señales
+de integridad en **su** colector. Detalle: [ADR-014](adr/ADR-014-telemetria-de-amenazas.md)
+y [privacy-telemetry.md](privacy-telemetry.md). Apagada por defecto. Takya no
+opera el servidor.
+
+Hace falta `integrity.enabled` (el endpoint se pinea en el DEX) y un
+`endpoint` `https://`. El AAR no declara `INTERNET`; añádelo en la app host.
+
+```json
+"integrity": { "enabled": true, "policy": "report_only" },
+"telemetry": {
+  "enabled": true,
+  "endpoint": "https://telemetry.example.com/v1/events",
+  "sampling": 100,
+  "batchSize": 8,
+  "maxQueue": 64,
+  "includeDeviceModel": false,
+  "attestSigningKey": false
+}
+```
+
+```kotlin
+integrity { enabled.set(true) }
+telemetry {
+    enabled.set(true)
+    endpoint.set("https://telemetry.example.com/v1/events")
+    sampling.set(100)
+    batchSize.set(8)
+    maxQueue.set(64)
+}
+```
+
+CLI: `--telemetry true --telemetry-endpoint https://…` (también
+`--telemetry-sampling`, `--telemetry-batch`, `--telemetry-max-queue`,
+`--telemetry-include-device-model`, `--telemetry-attest-key`). HTTP en claro
+se rechaza.
+
+`TakyaIntegrity.check` encola hallazgos. `TakyaTelemetry.setUserId` es
+opt-in explícito. `rotateInstallId` cambia el seudónimo. En `fail_fast` hay
+un flush breve antes de abortar.
+
+Colector de referencia:
+
+```bash
+export TAKYA_TELEMETRY_TOKEN=cambia-esto
+cargo run -p takya-telemetry-server
+# panel: http://127.0.0.1:8090/?token=cambia-esto
+```
+
+Un dispositivo comprometido puede no enviar nada. La ausencia de eventos es
+una señal, no una prueba de limpieza.
+
 ## 7. Polimorfismo por build (principio de Kerckhoffs)
 
 El código de Takya es público. Un APK concreto no debe poder revertirse con un script genérico que asuma nombres, índices o IDs fijos. Cada `takya protect` deriva de una **semilla maestra de 32 bytes**:

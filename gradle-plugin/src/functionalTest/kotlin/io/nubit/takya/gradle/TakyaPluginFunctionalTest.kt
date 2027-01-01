@@ -58,6 +58,11 @@ class TakyaPluginFunctionalTest {
                             checkDebug.set(true)
                             enableJni.set(true)
                         }
+                        telemetry {
+                            enabled.set(false)
+                            sampling.set(100)
+                            batchSize.set(8)
+                        }
                         signing {
                             enabled.set(false)
                         }
@@ -111,6 +116,8 @@ class TakyaPluginFunctionalTest {
         assertTrue(config.contains("\"schema\": \"takya-config/v1\""))
         assertTrue(config.contains("takya.fixtures"))
         assertTrue(config.contains("74616b79612d737461676533"))
+        assertTrue(config.contains("\"telemetry\""))
+        assertTrue(config.contains("\"enabled\": false"))
 
         val apkReport = File(root, "build/takya/takya-report.json").readText()
         assertTrue(apkReport.contains("takya-report/v1"))

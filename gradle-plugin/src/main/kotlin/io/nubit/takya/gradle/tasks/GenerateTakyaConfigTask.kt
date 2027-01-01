@@ -95,6 +95,28 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     abstract val accessibilityAllowlist: ListProperty<String>
 
     @get:Input
+    abstract val telemetryEnabled: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val telemetryEndpoint: Property<String>
+
+    @get:Input
+    abstract val telemetrySampling: Property<Int>
+
+    @get:Input
+    abstract val telemetryBatchSize: Property<Int>
+
+    @get:Input
+    abstract val telemetryMaxQueue: Property<Int>
+
+    @get:Input
+    abstract val telemetryIncludeDeviceModel: Property<Boolean>
+
+    @get:Input
+    abstract val telemetryAttestSigningKey: Property<Boolean>
+
+    @get:Input
     abstract val vaultMode: Property<String>
 
     @get:Input
@@ -153,6 +175,13 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 checkDeveloperOptions = checkDeveloperOptions.get(),
                 checkVpn = checkVpn.get(),
                 accessibilityAllowlist = accessibilityAllowlist.get(),
+                telemetryEnabled = telemetryEnabled.get(),
+                telemetryEndpoint = telemetryEndpoint.orNull,
+                telemetrySampling = telemetrySampling.get(),
+                telemetryBatchSize = telemetryBatchSize.get(),
+                telemetryMaxQueue = telemetryMaxQueue.get(),
+                telemetryIncludeDeviceModel = telemetryIncludeDeviceModel.get(),
+                telemetryAttestSigningKey = telemetryAttestSigningKey.get(),
                 vaultMode = vaultMode.get(),
                 enumInitializers = enumInitializers.get(),
                 flattenEnabled = flattenEnabled.get(),

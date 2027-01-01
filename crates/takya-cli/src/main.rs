@@ -28,7 +28,9 @@ use crate::archive::{
     ArchiveKind, archive_kind, archive_string_literals, list_dex_entries, read_zip_entry,
     rewrite_archive,
 };
-use crate::config::{ProtectOverrides, ResolvedProtect, load_config, resolve_protect};
+use crate::config::{
+    ProtectOverrides, ResolvedProtect, load_config, resolve_protect, validate_telemetry,
+};
 use crate::exit::{CliError, CliResult, SUCCESS};
 use crate::metrics::{ProtectMetrics, StageClock, write_benchmark_fixtures, write_metrics};
 use crate::profile::refresh_baseline_profile;
@@ -165,6 +167,27 @@ struct ProtectArgs {
     /// Extra accessibility package treated as legitimate (repeatable)
     #[arg(long = "accessibility-allowlist")]
     accessibility_allowlist: Vec<String>,
+    /// Enable opt-in threat telemetry (requires --integrity and an HTTPS endpoint)
+    #[arg(long)]
+    telemetry: Option<bool>,
+    /// HTTPS collector URL owned by the app developer
+    #[arg(long = "telemetry-endpoint")]
+    telemetry_endpoint: Option<String>,
+    /// Percent of events to keep (1-100)
+    #[arg(long = "telemetry-sampling")]
+    telemetry_sampling: Option<u8>,
+    /// Events per signed batch (1-32)
+    #[arg(long = "telemetry-batch")]
+    telemetry_batch: Option<u8>,
+    /// Bound of the on-device event queue (8-256)
+    #[arg(long = "telemetry-max-queue")]
+    telemetry_max_queue: Option<u16>,
+    /// Include manufacturer and model in telemetry payloads
+    #[arg(long = "telemetry-include-device-model")]
+    telemetry_include_device_model: Option<bool>,
+    /// Attest the Keystore signing key with TakyaKeyAttestation when available
+    #[arg(long = "telemetry-attest-key")]
+    telemetry_attest_key: Option<bool>,
     /// Write takya-metrics/v1 JSON with stage timings and size deltas
     #[arg(long)]
     metrics: Option<PathBuf>,
@@ -282,6 +305,13 @@ fn run(cli: Cli) -> CliResult<()> {
                 check_developer_options: args.check_developer_options,
                 check_vpn: args.check_vpn,
                 accessibility_allowlist: args.accessibility_allowlist,
+                telemetry: args.telemetry,
+                telemetry_endpoint: args.telemetry_endpoint,
+                telemetry_sampling: args.telemetry_sampling,
+                telemetry_batch: args.telemetry_batch,
+                telemetry_max_queue: args.telemetry_max_queue,
+                telemetry_include_device_model: args.telemetry_include_device_model,
+                telemetry_attest_key: args.telemetry_attest_key,
             },
         ),
         Commands::VerifyIntegrity {
@@ -492,6 +522,7 @@ fn protect_path(
         None
     };
     let resolved = resolve_protect(loaded, overrides);
+    validate_telemetry(&resolved.telemetry, resolved.integrity.enabled)?;
     let mapping = if let Some(path) = resolved.mapping.as_deref() {
         let text = fs::read_to_string(path)
             .map_err(|e| CliError::io(format!("reading mapping {}: {e}", path.display())))?;
@@ -780,6 +811,15 @@ fn apply_integrity(
             check_vpn: resolved.integrity.check_vpn,
             accessibility_allowlist: resolved.integrity.accessibility_allowlist.clone(),
         },
+        telemetry: takya_integrity::TelemetryManifest {
+            enabled: resolved.telemetry.enabled,
+            endpoint: resolved.telemetry.endpoint.clone(),
+            sampling: resolved.telemetry.sampling,
+            batch_size: resolved.telemetry.batch_size,
+            max_queue: resolved.telemetry.max_queue,
+            include_device_model: resolved.telemetry.include_device_model,
+            attest_signing_key: resolved.telemetry.attest_signing_key,
+        },
     };
     let integrity_kind = match kind {
         ArchiveKind::Apk => IntegrityArchiveKind::Apk,
@@ -822,6 +862,8 @@ fn apply_integrity(
         check_app_clone: integrity_report.checks.check_app_clone,
         check_developer_options: integrity_report.checks.check_developer_options,
         check_vpn: integrity_report.checks.check_vpn,
+        telemetry_enabled: integrity_report.telemetry.enabled,
+        telemetry_endpoint: integrity_report.telemetry.endpoint.clone(),
         manifest_path: integrity_report.manifest_path,
         warnings: integrity_report.warnings.clone(),
     };

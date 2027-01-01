@@ -855,6 +855,67 @@ fn protect_pins_opt_in_on_screen_checks() {
 }
 
 #[test]
+fn protect_pins_opt_in_telemetry_endpoint() {
+    let dex = app_dex();
+    let input = temp_path("integrity-telemetry-in.apk");
+    let output = temp_path("integrity-telemetry-out.apk");
+    write_zip(
+        &input,
+        &[
+            ("classes.dex", &dex, CompressionMethod::Deflated),
+            (
+                "AndroidManifest.xml",
+                b"apk-manifest",
+                CompressionMethod::Stored,
+            ),
+        ],
+    );
+    let protect = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--integrity",
+        "--expected-cert-sha256",
+        "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91",
+        "--telemetry",
+        "true",
+        "--telemetry-endpoint",
+        "https://collector.example/v1/events",
+        "--telemetry-sampling",
+        "50",
+    ]);
+    assert!(protect.status.success(), "{protect:?}");
+    let pin = pinned_config(&output);
+    assert!(pin.telemetry.enabled);
+    assert_eq!(
+        pin.telemetry.endpoint,
+        "https://collector.example/v1/events"
+    );
+    assert_eq!(pin.telemetry.sampling_percent, 50);
+    let manifest = String::from_utf8(zip_entry(&output, "assets/takya-integrity.json")).unwrap();
+    assert!(manifest.contains("\"telemetry\""));
+    assert!(manifest.contains("https://collector.example/v1/events"));
+    let verify = run(&["verify-integrity", output.to_str().unwrap()]);
+    assert!(verify.status.success(), "{verify:?}");
+
+    let rejected = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--integrity",
+        "--expected-cert-sha256",
+        "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91",
+        "--telemetry-endpoint",
+        "http://collector.example/v1/events",
+    ]);
+    assert!(!rejected.status.success(), "{rejected:?}");
+}
+
+#[test]
 fn cli_verify_attestation_accepts_valid_chain_and_rejects_bad_challenge() {
     let generated = takya_attestation::fixtures::generate_chain(
         &takya_attestation::fixtures::FixtureSpec::default(),
