@@ -6,7 +6,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Marks a method for Takya code virtualization (ADR-016). Phase 1 accepts
+ * Marks a method for Takya code virtualization (ADR-017). Phase 1 accepts
  * static methods with primitive parameters and a body limited to arithmetic,
  * compares, branches, switches and local registers.
  */

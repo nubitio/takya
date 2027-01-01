@@ -1,4 +1,4 @@
-//! Opt-in code virtualization (`@TakyaVirtualize`, ADR-016).
+//! Opt-in code virtualization (`@TakyaVirtualize`, ADR-017).
 //!
 //! Phase 1 accepts static methods whose prototype and body stay inside the
 //! primitive subset. Selected methods that fall outside the subset fail the

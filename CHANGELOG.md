@@ -8,7 +8,7 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Añadido
 
-- **Virtualización de código, fase 1** ([ADR-016](docs/adr/ADR-016-virtualizacion-de-codigo.md)):
+- **Virtualización de código, fase 1** ([ADR-017](docs/adr/ADR-017-virtualizacion-de-codigo.md)):
   `@TakyaVirtualize` o `codeVirtualization.methods` sustituye el cuerpo de
   métodos estáticos puros por un stub que llama al intérprete nativo.
   ISA aleatoria por build (opcodes, operandos, handlers), blobs `TKVA`

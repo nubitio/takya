@@ -203,7 +203,7 @@ struct ProtectArgs {
     /// Asset glob to encrypt (repeatable), e.g. `secret/**`
     #[arg(long = "asset-glob")]
     asset_glob: Vec<String>,
-    /// Enable opt-in code virtualization (ADR-016)
+    /// Enable opt-in code virtualization (ADR-017)
     #[arg(long = "code-virtualization")]
     code_virtualization: Option<bool>,
     /// Method to virtualize (repeatable): `Class.method` or `prefix.*`

@@ -67,7 +67,7 @@ pub fn generate_keep_rules() -> String {
     public static void probe(int);
 }
 
-# Code virtualization (ADR-016).
+# Code virtualization (ADR-017).
 -keep class io.nubit.takya.runtime.TakyaVm { *; }
 -keep class io.nubit.takya.runtime.TakyaVmVault { *; }
 "

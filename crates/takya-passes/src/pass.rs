@@ -68,7 +68,7 @@ pub struct PassConfig {
     /// Encrypt matching `assets/` entries. Off by default.
     pub asset_encryption_enabled: bool,
     pub asset_encryption_globs: Vec<String>,
-    /// Virtualize annotated / listed methods (ADR-016). Annotation selection
+    /// Virtualize annotated / listed methods (ADR-017). Annotation selection
     /// still runs when this is false; the flag is reserved for a future
     /// global switch and currently unused as a hard gate.
     pub virtualize_enabled: bool,

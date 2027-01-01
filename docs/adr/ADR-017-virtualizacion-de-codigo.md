@@ -1,4 +1,4 @@
-# ADR-016: Virtualización de código (`@TakyaVirtualize`)
+# ADR-017: Virtualización de código (`@TakyaVirtualize`)
 
 - **Estado:** Aceptado
 - **Fecha:** 2027-01-01

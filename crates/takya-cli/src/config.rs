@@ -120,7 +120,7 @@ pub struct DistributedIntegrityConfig {
     pub hot_paths: Vec<String>,
 }
 
-/// Opt-in code virtualization (ADR-016).
+/// Opt-in code virtualization (ADR-017).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CodeVirtualizationConfig {

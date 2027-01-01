@@ -258,7 +258,7 @@ Campos útiles:
 | `resources.*` | Plan o resultado de ofuscación; `dry_run: true` si no se reescribió nada |
 | `integrity.*` | Política, hashes DEX y ruta del manifiesto embebido |
 | `integrity_probes_injected` / `assets_encrypted` | Probes distribuidos inyectados y assets cifrados |
-| `methods_virtualized` | Métodos cuyo cuerpo pasó al intérprete nativo (ADR-016) |
+| `methods_virtualized` | Métodos cuyo cuerpo pasó al intérprete nativo (ADR-017) |
 | `notes` | Variante, recorte de `baseline.prof`, avisos de re-firma |
 
 Si la app falla al arrancar con `IllegalStateException: Takya vault key is missing`, el runtime no está en el APK o R8 eliminó `TakyaStringVault`. Si un `Class.forName` deja de encontrar una clase, busca en `excluded_by_reason.reflection_or_jni` y en `warnings`; el literal debió quedar excluido. Tras modificar un APK hay que `zipalign` + `apksigner`; un AAB, `jarsigner`.
@@ -279,7 +279,7 @@ Si la app falla al arrancar con `IllegalStateException: Takya vault key is missi
 
 `@TakyaFlatten` reescribe métodos con `try`/`catch` y `packed-switch` / `sparse-switch`. Se omiten constructores, `fill-array-data` y frames cerca de 255 registros; el motivo queda en `warnings` de `takya-report.json`. `vaultMode = "native"` exige `libtakya_runtime_jni.so` y guarda la clave enmascarada.
 
-`@TakyaVirtualize` / `codeVirtualization` (ADR-016) es opt-in. Fase 1 solo acepta métodos `static` puros (primitivos, aritmética, saltos, `switch`). Úsalo en comprobaciones de licencia, derivación de claves o lógica de negocio pequeña. **No** lo actives en hot paths (`onDraw`, `onMeasure`, bucles por muestra o por byte): el stub JNI más el intérprete cuestan órdenes de magnitud más que el DEX nativo. Un método seleccionado fuera del subconjunto aborta el build (`onUnsupported: "error"`) o se deja intacto (`"warn"`). Hace falta el AAR y `libtakya_runtime_jni.so`. Con la opción A, lista los métodos en `codeVirtualization.methods`.
+`@TakyaVirtualize` / `codeVirtualization` (ADR-017) es opt-in. Fase 1 solo acepta métodos `static` puros (primitivos, aritmética, saltos, `switch`). Úsalo en comprobaciones de licencia, derivación de claves o lógica de negocio pequeña. **No** lo actives en hot paths (`onDraw`, `onMeasure`, bucles por muestra o por byte): el stub JNI más el intérprete cuestan órdenes de magnitud más que el DEX nativo. Un método seleccionado fuera del subconjunto aborta el build (`onUnsupported: "error"`) o se deja intacto (`"warn"`). Hace falta el AAR y `libtakya_runtime_jni.so`. Con la opción A, lista los métodos en `codeVirtualization.methods`.
 
 ## 8. Key Attestation (complemento de la integridad local)
 
