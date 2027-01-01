@@ -9,8 +9,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use takya_attestation::{
-    AttestationPolicy, RevocationFailureMode, SecurityLevel, decode_certificate_chain,
-    decode_json_certificate_array, decode_pem_certificates, verify_attestation,
+    AttestationPolicy, RevocationFailureMode, SecurityLevel, boot_state_cross_check,
+    decode_certificate_chain, decode_json_certificate_array, decode_pem_certificates,
+    verify_attestation,
 };
 
 use takya_app_attest::{
@@ -173,6 +174,8 @@ struct AttestRequest {
     chain_pem: Option<String>,
     chain_base64: Option<Vec<String>>,
     integrity_token: Option<String>,
+    /// Optional client `ro.boot.verifiedbootstate` for a server-side cross-check.
+    client_verified_boot_state: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -248,6 +251,17 @@ async fn attest(
         _ => None,
     };
 
+    if let Some(description) = &report.key_description
+        && let Some(root) = description.root_of_trust()
+        && let Some(finding) = boot_state_cross_check(
+            body.client_verified_boot_state.as_deref(),
+            root.verified_boot_state,
+            root.device_locked,
+        )
+    {
+        reasons.push(finding);
+    }
+
     let combined = combine(
         &CombinedPolicy {
             require_play_integrity: state.inner.require_play_integrity,
@@ -259,7 +273,10 @@ async fn attest(
         &state.inner.package_name,
     );
     reasons.extend(combined.reasons);
-    let decision = if !report.valid {
+    let boot_mismatch = reasons
+        .iter()
+        .any(|reason| reason.contains("disagrees with"));
+    let decision = if !report.valid || boot_mismatch {
         Decision::Deny
     } else if state.inner.revocation.failure_mode() == RevocationFailureMode::FailOpen
         && reasons.iter().any(|r| r.contains("fail-open"))

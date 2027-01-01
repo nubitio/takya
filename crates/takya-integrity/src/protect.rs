@@ -6,11 +6,12 @@ use std::path::Path;
 use crate::cert::normalize_cert_sha256;
 use crate::error::{IntegrityError, Result};
 use crate::hash::{ArchiveKind, hash_dex_entries};
+use crate::malware_list::{BUNDLED_MALWARE_LIST, bundled_malware_entry_count};
 use crate::manifest::IntegrityManifest;
 use crate::pin::{pin_config, pin_entries};
 use crate::policy::{IntegrityChecks, IntegrityPolicy, TelemetryManifest};
 use crate::verify::verify_archive_bytes;
-use crate::ziprw::{find_entry, read_zip, write_zip_with_entry};
+use crate::ziprw::{find_entry, read_zip, write_zip_with_entries, write_zip_with_entry};
 
 /// Inputs for the Stage 5 integrity pass.
 #[derive(Debug, Clone)]
@@ -99,7 +100,18 @@ pub fn protect_integrity_bytes(
     );
     let json = manifest.to_compact_json()?;
     let manifest_path = kind.manifest_entry().to_string();
-    let rewritten = write_zip_with_entry(&entries, &manifest_path, json.as_bytes())?;
+    let malware_path = kind.malware_list_entry().to_string();
+    let rewritten = if options.checks.check_malware {
+        write_zip_with_entries(
+            &entries,
+            &[
+                (&manifest_path, json.as_bytes()),
+                (&malware_path, BUNDLED_MALWARE_LIST.as_bytes()),
+            ],
+        )?
+    } else {
+        write_zip_with_entry(&entries, &manifest_path, json.as_bytes())?
+    };
 
     let verification = verify_archive_bytes(&rewritten, kind, expected.as_deref())?;
     if !verification.dex_matches {
@@ -206,6 +218,18 @@ fn honest_warnings(
             "telemetry.enabled=true: threat events are sent only to the pinned HTTPS endpoint. A compromised device can suppress reports; absence of events is itself a signal. Takya does not operate a collector."
                 .into(),
         );
+    }
+    if options.checks.check_root_hiding || options.checks.check_malware {
+        warnings.push(
+            "checkRootHiding/checkMalware are client-side heuristics. Hidden Magisk/Zygisk/Shamiko and sideloaded bankers can evade them. QUERY_ALL_PACKAGES stays off by default. Package names are personal data: telemetry must send hashed matches, not the full installed-package list. They do not replace Key Attestation or Play Integrity."
+                .into(),
+        );
+    }
+    if options.checks.check_malware {
+        warnings.push(format!(
+            "checkMalware=true embeds the curated list ({} entries) and pins its SHA-256. A remote malwareListUrl must be HTTPS.",
+            bundled_malware_entry_count()
+        ));
     }
     warnings
 }

@@ -260,6 +260,8 @@ public final class TakyaIntegrity {
         boolean appCloneDetected = false;
         boolean developerOptionsDetected = false;
         boolean vpnDetected = false;
+        boolean rootHidingDetected = false;
+        boolean malwareDetected = false;
         int rootSignals = 0;
         int hookingSignals = 0;
         int emulatorSignals = 0;
@@ -269,6 +271,9 @@ public final class TakyaIntegrity {
         int appCloneSignals = 0;
         int developerOptionsSignals = 0;
         int vpnSignals = 0;
+        int rootHidingSignals = 0;
+        int rootHidingScore = 0;
+        int malwareSignals = 0;
 
         if (config == null) {
             findings.add("integrity settings are not pinned in the DEX (takya protect --integrity)");
@@ -372,6 +377,21 @@ public final class TakyaIntegrity {
             vpnDetected = vpn.bits != 0;
             TakyaScreenSignals.appendVpnFindings(vpn.bits, vpn.detail, findings);
         }
+        if (config.checkRootHiding) {
+            HideSignal hiding = collectRootHiding(context, config.enableJni && nativeAvailable, config.rootHidingThreshold);
+            rootHidingSignals = hiding.bits;
+            rootHidingScore = hiding.score;
+            rootHidingDetected = hiding.detected;
+            if (rootHidingDetected) {
+                TakyaRootHidingSignals.appendFindings(hiding.bits, hiding.score, hiding.detail, findings);
+            }
+        }
+        if (config.checkMalware) {
+            Signal malware = collectMalware(context, config);
+            malwareSignals = malware.bits;
+            malwareDetected = malware.bits != 0;
+            TakyaMalwareSignals.appendFindings(malware.bits, malware.detail, findings);
+        }
 
         boolean debugClean = !config.checkDebug || (!debuggable && !debuggerAttached
                 && !nativeTracerDetected && !suspiciousMapsDetected && !libraryTamperDetected);
@@ -384,7 +404,9 @@ public final class TakyaIntegrity {
                 && (!config.checkAppClone || !appCloneDetected)
                 && (!config.checkDeveloperOptions || !developerOptionsDetected)
                 && (!config.checkVpn || !vpnDetected);
-        boolean valid = signatureMatches && dexMatches && debugClean && environmentClean && screenClean;
+        boolean hidingClean = (!config.checkRootHiding || !rootHidingDetected)
+                && (!config.checkMalware || !malwareDetected);
+        boolean valid = signatureMatches && dexMatches && debugClean && environmentClean && screenClean && hidingClean;
         return new TakyaIntegrityResult(
                 valid,
                 signatureMatches,
@@ -403,6 +425,8 @@ public final class TakyaIntegrity {
                 appCloneDetected,
                 developerOptionsDetected,
                 vpnDetected,
+                rootHidingDetected,
+                malwareDetected,
                 rootSignals,
                 hookingSignals,
                 emulatorSignals,
@@ -412,6 +436,9 @@ public final class TakyaIntegrity {
                 appCloneSignals,
                 developerOptionsSignals,
                 vpnSignals,
+                rootHidingSignals,
+                rootHidingScore,
+                malwareSignals,
                 findings);
     }
 
@@ -422,6 +449,297 @@ public final class TakyaIntegrity {
         Signal(int bits, String detail) {
             this.bits = bits;
             this.detail = detail == null ? "" : detail;
+        }
+    }
+
+    private static final class HideSignal {
+        final int bits;
+        final int score;
+        final boolean detected;
+        final String detail;
+
+        HideSignal(int bits, int score, boolean detected, String detail) {
+            this.bits = bits;
+            this.score = score;
+            this.detected = detected;
+            this.detail = detail == null ? "" : detail;
+        }
+    }
+
+    private static HideSignal collectRootHiding(Context context, boolean nativeReady, int threshold) {
+        int bits = 0;
+        int score = 0;
+        StringBuilder detail = new StringBuilder();
+        try {
+            if (nativeReady) {
+                bits |= TakyaNativeBridge.detectRootHiding();
+                score += TakyaNativeBridge.detectRootHidingScore();
+                appendDetail(detail, TakyaNativeBridge.detectRootHidingDetail());
+            } else {
+                bits |= javaRootHidingBits(detail);
+                if ((bits & TakyaRootHidingSignals.HIDE_OVERLAY) != 0) {
+                    score += 30;
+                }
+                if ((bits & TakyaRootHidingSignals.HIDE_MAPS) != 0) {
+                    score += 45;
+                }
+            }
+            PackageManager pm = context.getPackageManager();
+            for (int i = 0; i < TakyaRootHidingSignals.ROOT_MANAGER_PACKAGES.length; i++) {
+                String pkg = TakyaRootHidingSignals.ROOT_MANAGER_PACKAGES[i];
+                try {
+                    pm.getPackageInfo(pkg, 0);
+                    bits |= TakyaRootHidingSignals.HIDE_PACKAGES;
+                    score += 40;
+                    appendDetail(detail, "pkg:" + pkg);
+                    break;
+                } catch (Throwable ignored) {
+                    // Not installed or not visible without <queries>.
+                }
+            }
+        } catch (Throwable ignored) {
+            // Heuristics must never crash report_only hosts.
+        }
+        boolean detected = TakyaRootHidingSignals.detected(score, bits, threshold);
+        return new HideSignal(bits, score, detected, detail.toString());
+    }
+
+    private static int javaRootHidingBits(StringBuilder detail) {
+        int bits = 0;
+        String mounts = readFile("/proc/self/mountinfo");
+        if (mounts != null) {
+            String lower = mounts.toLowerCase();
+            if (lower.contains("magisk")
+                    || (lower.contains(" - overlay ") && lower.contains(" /system"))) {
+                bits |= TakyaRootHidingSignals.HIDE_OVERLAY;
+                appendDetail(detail, "mountinfo:overlay_or_magisk");
+            }
+        }
+        String maps = readFile("/proc/self/maps");
+        if (maps != null) {
+            String lower = maps.toLowerCase();
+            if (lower.contains("zygisk") || lower.contains("/data/adb/") || lower.contains("shamiko")) {
+                bits |= TakyaRootHidingSignals.HIDE_MAPS;
+                appendDetail(detail, "maps:hiding_marker");
+            }
+        }
+        return bits;
+    }
+
+    private static Signal collectMalware(Context context, TakyaIntegrityConfig config) {
+        int bits = 0;
+        StringBuilder detail = new StringBuilder();
+        try {
+            bits |= malwareBits(context, config, detail);
+        } catch (Throwable ignored) {
+            // Heuristics must never crash report_only hosts.
+        }
+        return new Signal(bits, detail.toString());
+    }
+
+    private static int malwareBits(Context context, TakyaIntegrityConfig config, StringBuilder detail) {
+        int bits = 0;
+        byte[] listBytes = readAsset(context, "takya-malware-list.json");
+        if (listBytes != null && config.malwareListSha256 != null) {
+            try {
+                byte[] digest = MessageDigest.getInstance("SHA-256").digest(listBytes);
+                boolean pinned = false;
+                for (int i = 0; i < config.malwareListSha256.length; i++) {
+                    pinned |= config.malwareListSha256[i] != 0;
+                }
+                if (pinned && !TakyaMalwareSignals.sha256Equals(digest, config.malwareListSha256)) {
+                    bits |= TakyaMalwareSignals.MALWARE_LIST_TAMPER;
+                    appendDetail(detail, "list_sha256_mismatch");
+                }
+            } catch (Throwable ignored) {
+                // Hash failures are not a malware hit.
+            }
+        }
+        List<String> names =
+                TakyaMalwareSignals.packageNamesFromListJson(
+                        listBytes == null ? "" : new String(listBytes, StandardCharsets.UTF_8));
+        if (config.malwareListUrl != null && config.malwareListUrl.startsWith("https://")) {
+            String remote = fetchHttps(config.malwareListUrl);
+            if (remote != null) {
+                List<String> extra = TakyaMalwareSignals.packageNamesFromListJson(remote);
+                for (int i = 0; i < extra.size(); i++) {
+                    if (!TakyaMalwareSignals.listContains(names, extra.get(i))) {
+                        names.add(extra.get(i));
+                    }
+                }
+            }
+        }
+        PackageManager pm = context.getPackageManager();
+        for (int i = 0; i < names.size(); i++) {
+            String pkg = names.get(i);
+            if (TakyaMalwareSignals.allowlisted(pkg, config.malwareAllowlist)) {
+                continue;
+            }
+            try {
+                pm.getPackageInfo(pkg, 0);
+                bits |= TakyaMalwareSignals.MALWARE_BLOCKLIST;
+                appendDetail(detail, "pkg_sha256:" + TakyaMalwareSignals.hashPackage(pkg));
+            } catch (Throwable ignored) {
+                // Not installed or not visible. QUERY_ALL_PACKAGES is not required.
+            }
+        }
+        bits |= heuristicMalwareBits(context, pm, config.malwareAllowlist, detail);
+        return bits;
+    }
+
+    private static int heuristicMalwareBits(
+            Context context, PackageManager pm, String[] allowlist, StringBuilder detail) {
+        int bits = 0;
+        java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<String>();
+        try {
+            AccessibilityManager manager =
+                    (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
+            if (manager != null) {
+                List<AccessibilityServiceInfo> enabled =
+                        manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+                if (enabled != null) {
+                    for (int i = 0; i < enabled.size(); i++) {
+                        AccessibilityServiceInfo info = enabled.get(i);
+                        if (info != null
+                                && info.getResolveInfo() != null
+                                && info.getResolveInfo().serviceInfo != null) {
+                            candidates.add(info.getResolveInfo().serviceInfo.packageName);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // Fall through.
+        }
+        try {
+            String listeners =
+                    Settings.Secure.getString(
+                            context.getContentResolver(), "enabled_notification_listeners");
+            if (listeners != null) {
+                String[] parts = listeners.split(":");
+                for (int i = 0; i < parts.length; i++) {
+                    String component = parts[i];
+                    int slash = component.indexOf('/');
+                    candidates.add(slash > 0 ? component.substring(0, slash) : component);
+                }
+            }
+        } catch (Throwable ignored) {
+            // Settings may be unavailable.
+        }
+        for (String pkg : candidates) {
+            if (pkg == null || pkg.isEmpty() || TakyaMalwareSignals.allowlisted(pkg, allowlist)) {
+                continue;
+            }
+            try {
+                ApplicationInfo app = pm.getApplicationInfo(pkg, 0);
+                if (app != null && (app.flags & ApplicationInfo.FLAG_SYSTEM) != 0) {
+                    continue;
+                }
+                PackageInfo info = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS);
+                boolean overlay = hasPermission(info, "android.permission.SYSTEM_ALERT_WINDOW");
+                boolean sms =
+                        hasPermission(info, "android.permission.RECEIVE_SMS")
+                                || hasPermission(info, "android.permission.READ_SMS");
+                boolean nls = hasPermission(info, "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE");
+                boolean a11y = true;
+                if (TakyaMalwareSignals.riskyPermissionCombo(a11y, overlay, sms, nls)) {
+                    bits |= TakyaMalwareSignals.MALWARE_COMBO;
+                    appendDetail(detail, "combo_sha256:" + TakyaMalwareSignals.hashPackage(pkg));
+                }
+                String installer = installerPackage(pm, pkg);
+                if (!TakyaMalwareSignals.knownStore(installer)
+                        && TakyaMalwareSignals.riskyPermissionCombo(a11y, overlay, sms, nls)) {
+                    bits |= TakyaMalwareSignals.MALWARE_SIDELOAD;
+                    appendDetail(detail, "sideload_sha256:" + TakyaMalwareSignals.hashPackage(pkg));
+                }
+            } catch (Throwable ignored) {
+                // Package visibility can hide the app.
+            }
+        }
+        return bits;
+    }
+
+    private static boolean hasPermission(PackageInfo info, String permission) {
+        if (info == null || info.requestedPermissions == null) {
+            return false;
+        }
+        for (int i = 0; i < info.requestedPermissions.length; i++) {
+            if (permission.equals(info.requestedPermissions[i])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String installerPackage(PackageManager pm, String pkg) {
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                return pm.getInstallSourceInfo(pkg).getInstallingPackageName();
+            }
+            return pm.getInstallerPackageName(pkg);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String fetchHttps(String url) {
+        java.net.HttpURLConnection connection = null;
+        try {
+            java.net.URL parsed = new java.net.URL(url);
+            if (!"https".equalsIgnoreCase(parsed.getProtocol())) {
+                return null;
+            }
+            connection = (java.net.HttpURLConnection) parsed.openConnection();
+            connection.setConnectTimeout(2500);
+            connection.setReadTimeout(2500);
+            connection.setInstanceFollowRedirects(false);
+            if (connection.getResponseCode() != 200) {
+                return null;
+            }
+            InputStream in = connection.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            int total = 0;
+            while ((n = in.read(buf)) >= 0) {
+                total += n;
+                if (total > 256_000) {
+                    return null;
+                }
+                out.write(buf, 0, n);
+            }
+            in.close();
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private static byte[] readAsset(Context context, String name) {
+        InputStream in = null;
+        try {
+            in = context.getAssets().open(name);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                out.write(buf, 0, n);
+            }
+            return out.toByteArray();
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (Exception ignored) {
+                    // ignore
+                }
+            }
         }
     }
 

@@ -1,7 +1,7 @@
 use takya_attestation::fixtures::{FixtureSpec, generate_chain, serial_hex, sign_with_leaf};
 use takya_attestation::{
     AttestationPolicy, RevocationList, SecurityLevel, VerificationMode, VerifiedBootState,
-    verify_attestation, verify_attested_signature,
+    boot_state_cross_check, verify_attestation, verify_attested_signature,
 };
 
 fn policy_for(chain: &takya_attestation::fixtures::GeneratedChain) -> AttestationPolicy {
@@ -323,4 +323,15 @@ fn attested_key_signs_and_verifies_payload() {
 fn google_roots_are_embedded_and_parse() {
     let roots = takya_attestation::google_hardware_attestation_roots().unwrap();
     assert!(roots.len() >= 2);
+}
+
+#[test]
+fn boot_state_cross_check_flags_client_attestation_mismatch() {
+    assert!(boot_state_cross_check(Some("green"), VerifiedBootState::Verified, true).is_none());
+    assert!(
+        boot_state_cross_check(Some("green"), VerifiedBootState::Unverified, false)
+            .unwrap()
+            .contains("disagrees")
+    );
+    assert!(boot_state_cross_check(None, VerifiedBootState::Verified, true).is_none());
 }

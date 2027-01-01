@@ -22,5 +22,45 @@
         <package android:name="com.cloneapp.parallelspace.dualspace" />
         <package android:name="com.dual.dualspace" />
         <package android:name="com.jiubang.commerce.gomultiple" />
+        <!-- Root managers and hide tools. QUERY_ALL_PACKAGES is not declared. -->
+        <package android:name="com.topjohnwu.magisk" />
+        <package android:name="io.github.huskydg.magisk" />
+        <package android:name="io.github.vvb2060.magisk" />
+        <package android:name="me.weishu.kernelsu" />
+        <package android:name="com.rifsxd.ksunext" />
+        <package android:name="me.bmax.apatch" />
+        <package android:name="eu.chainfire.supersu" />
+        <package android:name="com.noshufou.android.su" />
+        <package android:name="com.koushikdutta.superuser" />
+        <package android:name="com.thirdparty.superuser" />
+        <package android:name="com.yellowes.su" />
+        <package android:name="com.kingroot.kinguser" />
+        <package android:name="com.kingo.root" />
+        <package android:name="com.zhiqupk.root.global" />
+        <package android:name="com.alephzain.framaroot" />
+        <package android:name="com.devadvance.rootcloak" />
+        <package android:name="com.devadvance.rootcloakplus" />
+        <package android:name="de.robv.android.xposed.installer" />
+        <package android:name="org.meowcat.edxposed.manager" />
+        <package android:name="org.lsposed.manager" />
+        <package android:name="io.github.lsposed.manager" />
+        <package android:name="com.solohsu.android.edxp.manager" />
+        <package android:name="com.formyhm.hideroot" />
+        <package android:name="com.amphoras.hidemyroot" />
+        <!-- Curated malware IOCs from the bundled list. -->
+        <package android:name="com.pycdvgljmfgh3hgp8jo72giu.omflsx1q2g" />
+        <package android:name="foot.seminar.when" />
+        <package android:name="steak.into.fine" />
+        <package android:name="safe.enable.tooth" />
+        <package android:name="snake.sound.mouse" />
+        <package android:name="question.cancel.cradle" />
+        <package android:name="trust.royal.vibrant" />
+        <package android:name="com.joy.slab" />
+        <package android:name="com.zynksoftware.docuscanapp" />
+        <package android:name="com.tragisoap.fileandpdfmanager" />
+        <package android:name="com.census.turkey" />
+        <package android:name="com.laundry.vessel" />
+        <package android:name="com.tip.equip" />
+        <package android:name="com.spike.old" />
     </queries>
 </manifest>

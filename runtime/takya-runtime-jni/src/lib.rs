@@ -9,6 +9,7 @@ mod ct;
 mod detect;
 mod integrity;
 mod maps;
+mod root_hiding;
 mod sig_bind;
 mod strings;
 mod tracer;
@@ -28,6 +29,10 @@ pub use detect::{
 };
 pub use integrity::{detect_self_library_tamper, maps_library_tampered, prologue_looks_hooked};
 pub use maps::{detect_self_suspicious_maps, find_suspicious_marker, maps_look_suspicious};
+pub use root_hiding::{
+    DEFAULT_HIDE_THRESHOLD, HideReport, detect_root_hiding, detect_root_hiding_with,
+    overlay_system_hits, parse_mountinfo_line,
+};
 pub use sig_bind::recover_stored_key;
 pub use strings::{
     decrypt_bound_vault_entry, decrypt_masked_vault_entry, decrypt_vault_entry, recover_master_key,
@@ -95,6 +100,21 @@ pub extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *mut std::ffi::c_void) 
             name: "nativeDetectEmulatorDetail".into(),
             sig: "()Ljava/lang/String;".into(),
             fn_ptr: native_detect_emulator_detail as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDetectRootHiding".into(),
+            sig: "()I".into(),
+            fn_ptr: native_detect_root_hiding as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDetectRootHidingScore".into(),
+            sig: "()I".into(),
+            fn_ptr: native_detect_root_hiding_score as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDetectRootHidingDetail".into(),
+            sig: "()Ljava/lang/String;".into(),
+            fn_ptr: native_detect_root_hiding_detail as *mut _,
         },
         NativeMethod {
             name: "nativeConstantTimeEqualsHex".into(),
@@ -229,6 +249,18 @@ extern "system" fn native_detect_emulator(_env: JNIEnv, _class: JClass) -> jint 
 
 extern "system" fn native_detect_emulator_detail(env: JNIEnv, _class: JClass) -> jstring {
     new_detail_string(env, &detect_emulator().detail_line())
+}
+
+extern "system" fn native_detect_root_hiding(_env: JNIEnv, _class: JClass) -> jint {
+    detect_root_hiding().bits as jint
+}
+
+extern "system" fn native_detect_root_hiding_score(_env: JNIEnv, _class: JClass) -> jint {
+    detect_root_hiding().score as jint
+}
+
+extern "system" fn native_detect_root_hiding_detail(env: JNIEnv, _class: JClass) -> jstring {
+    new_detail_string(env, &detect_root_hiding().detail_line())
 }
 
 fn new_detail_string(env: JNIEnv, detail: &str) -> jstring {

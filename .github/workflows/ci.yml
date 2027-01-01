@@ -57,9 +57,13 @@ jobs:
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaIntegrityException.java \
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaIntegritySignals.java \
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaScreenSignals.java \
+            runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaRootHidingSignals.java \
+            runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaMalwareSignals.java \
             runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaIntegrityConfigCheck.java \
             runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaIntegritySignalsCheck.java \
             runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaScreenSignalsCheck.java \
+            runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaRootHidingSignalsCheck.java \
+            runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaMalwareSignalsCheck.java \
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaAttestationOptions.java \
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaAttestationResult.java \
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaAttestationEncoding.java \
@@ -79,6 +83,10 @@ jobs:
             io.nubit.takya.runtime.TakyaIntegritySignalsCheck
           java -cp /tmp/takya-jni-classes \
             io.nubit.takya.runtime.TakyaScreenSignalsCheck
+          java -cp /tmp/takya-jni-classes \
+            io.nubit.takya.runtime.TakyaRootHidingSignalsCheck
+          java -cp /tmp/takya-jni-classes \
+            io.nubit.takya.runtime.TakyaMalwareSignalsCheck
           java -cp /tmp/takya-jni-classes \
             io.nubit.takya.runtime.TakyaKeyAttestationCheck
           java -cp /tmp/takya-jni-classes \

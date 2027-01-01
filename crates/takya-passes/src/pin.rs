@@ -12,6 +12,10 @@
 //! max_queue:u16le | endpoint_len:u16le | endpoint_utf8` after that extension (the on-screen
 //! header is emitted even when those checks are off). Older runtimes ignore the trailing bytes.
 //!
+//! Hidden-root and malware checks use flags2 bits 5–6. Extra settings append
+//! `TKH1 | flags:u8 | threshold:u8 | reserved:u16 | list_sha256:[u8; 32] | url_len:u16le | url`.
+//! A pin without `TKH1` leaves those checks off.
+//!
 //! The pin class keeps its canonical name after R8 and after the per-build synthetic rename of
 //! the string decoder/vault, so `takya protect --integrity` can still find and patch it.
 
@@ -23,11 +27,16 @@ pub const PIN_CLASS: &str = "Lio/nubit/takya/runtime/TakyaIntegrityPin;";
 
 const MAGIC: &[u8; 4] = b"TKI1";
 const TELEMETRY_MAGIC: &[u8; 4] = b"TKT1";
+const HIDING_MAGIC: &[u8; 4] = b"TKH1";
 const LEGACY_LEN: usize = 38;
 const EXT_HEADER: usize = 42;
 const TELEMETRY_HEADER: usize = 12;
+const HIDING_HEADER: usize = 42;
 const MAX_ALLOWLIST_BYTES: usize = 1024;
 const MAX_ENDPOINT_BYTES: usize = 512;
+const MAX_MALWARE_URL_BYTES: usize = 512;
+/// Default score that raises a hidden-root finding.
+pub const DEFAULT_ROOT_HIDING_THRESHOLD: u8 = 40;
 /// `const/16`, `new-array`, `fill-array-data`, `sput-object`, `return-void`; the payload follows.
 const PAYLOAD_AT: usize = 10;
 
@@ -55,11 +64,23 @@ pub struct PinConfig {
     pub check_app_clone: bool,
     pub check_developer_options: bool,
     pub check_vpn: bool,
+    /// Bit 5 of flags2. Default off.
+    pub check_root_hiding: bool,
+    /// Bit 6 of flags2. Default off.
+    pub check_malware: bool,
     /// Extra accessibility packages pinned with the flags. Empty by default.
     pub accessibility_allowlist: Vec<String>,
     pub cert_sha256: Option<[u8; 32]>,
     /// Opt-in threat telemetry. Off unless the developer configures an endpoint they own.
     pub telemetry: TelemetryPin,
+    /// Score threshold for `checkRootHiding`. Default 40.
+    pub root_hiding_threshold: u8,
+    /// SHA-256 of the pinned malware list. Zero when `check_malware` is off.
+    pub malware_list_sha256: [u8; 32],
+    /// Optional HTTPS URL of a host-provided malware list.
+    pub malware_list_url: String,
+    /// Packages that never raise a malware finding.
+    pub malware_allowlist: Vec<String>,
 }
 
 /// Settings for self-hosted threat telemetry, pinned with the integrity blob.
@@ -142,8 +163,38 @@ impl PinConfig {
             || self.check_app_clone
             || self.check_developer_options
             || self.check_vpn
+            || self.check_root_hiding
+            || self.check_malware
             || !self.accessibility_allowlist.is_empty()
             || self.telemetry.enabled
+    }
+
+    fn needs_hiding_ext(&self) -> bool {
+        self.check_root_hiding || self.check_malware
+    }
+
+    fn encode_hiding_into(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(HIDING_MAGIC);
+        let flags = u8::from(!self.malware_list_url.is_empty());
+        out.push(flags);
+        let threshold = if self.root_hiding_threshold == 0 {
+            DEFAULT_ROOT_HIDING_THRESHOLD
+        } else {
+            self.root_hiding_threshold
+        };
+        out.push(threshold);
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&self.malware_list_sha256);
+        let bytes = self.malware_list_url.as_bytes();
+        let len = u16::try_from(bytes.len().min(MAX_MALWARE_URL_BYTES)).unwrap_or(u16::MAX);
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&bytes[..usize::from(len)]);
+        let allow = self.malware_allowlist.join(",");
+        let allow_bytes = allow.as_bytes();
+        let allow_len =
+            u16::try_from(allow_bytes.len().min(MAX_ALLOWLIST_BYTES)).unwrap_or(u16::MAX);
+        out.extend_from_slice(&allow_len.to_le_bytes());
+        out.extend_from_slice(&allow_bytes[..usize::from(allow_len)]);
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -165,7 +216,9 @@ impl PinConfig {
             | u8::from(self.check_screen_capture) << 1
             | u8::from(self.check_app_clone) << 2
             | u8::from(self.check_developer_options) << 3
-            | u8::from(self.check_vpn) << 4;
+            | u8::from(self.check_vpn) << 4
+            | u8::from(self.check_root_hiding) << 5
+            | u8::from(self.check_malware) << 6;
         out.push(flags2);
         out.push(0);
         let allow = self.accessibility_allowlist.join(",");
@@ -175,6 +228,9 @@ impl PinConfig {
         out.extend_from_slice(&bytes[..usize::from(len)]);
         if self.telemetry.enabled {
             self.telemetry.encode_into(&mut out);
+        }
+        if self.needs_hiding_ext() {
+            self.encode_hiding_into(&mut out);
         }
         if out.len() % 2 == 1 {
             out.push(0);
@@ -213,6 +269,8 @@ impl PinConfig {
         config.check_app_clone = flags2 & 4 != 0;
         config.check_developer_options = flags2 & 8 != 0;
         config.check_vpn = flags2 & 16 != 0;
+        config.check_root_hiding = flags2 & 32 != 0;
+        config.check_malware = flags2 & 64 != 0;
         let allow_len = u16::from_le_bytes([blob[40], blob[41]]) as usize;
         if allow_len > MAX_ALLOWLIST_BYTES || EXT_HEADER - 2 + 2 + allow_len > blob.len() {
             return None;
@@ -237,12 +295,61 @@ impl PinConfig {
         } else {
             rest
         };
+        let mut rest = rest;
         if rest.len() >= 4 && &rest[..4] == TELEMETRY_MAGIC {
-            let (telemetry, _) = TelemetryPin::decode(rest)?;
+            let (telemetry, consumed) = TelemetryPin::decode(rest)?;
             config.telemetry = telemetry;
+            rest = rest.get(consumed..).unwrap_or(&[]);
+        }
+        if rest.first() == Some(&0) && rest.len() == 1 {
+            rest = &[];
+        }
+        if rest.len() >= 4 && &rest[..4] == HIDING_MAGIC {
+            decode_hiding(rest, &mut config)?;
         }
         Some(config)
     }
+}
+
+fn decode_hiding(blob: &[u8], config: &mut PinConfig) -> Option<()> {
+    if blob.len() < HIDING_HEADER || &blob[..4] != HIDING_MAGIC {
+        return None;
+    }
+    let threshold = blob[5];
+    config.root_hiding_threshold = if threshold == 0 {
+        DEFAULT_ROOT_HIDING_THRESHOLD
+    } else {
+        threshold
+    };
+    config.malware_list_sha256 = blob[8..40].try_into().ok()?;
+    let url_len = u16::from_le_bytes([blob[40], blob[41]]) as usize;
+    if url_len > MAX_MALWARE_URL_BYTES || HIDING_HEADER + url_len > blob.len() {
+        return None;
+    }
+    if url_len > 0 {
+        config.malware_list_url =
+            std::str::from_utf8(&blob[HIDING_HEADER..HIDING_HEADER + url_len])
+                .ok()?
+                .to_owned();
+    }
+    let allow_at = HIDING_HEADER + url_len;
+    if allow_at + 2 > blob.len() {
+        return Some(());
+    }
+    let allow_len = u16::from_le_bytes([blob[allow_at], blob[allow_at + 1]]) as usize;
+    if allow_len > MAX_ALLOWLIST_BYTES || allow_at + 2 + allow_len > blob.len() {
+        return None;
+    }
+    if allow_len > 0 {
+        let text = std::str::from_utf8(&blob[allow_at + 2..allow_at + 2 + allow_len]).ok()?;
+        config.malware_allowlist = text
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+    }
+    Some(())
 }
 
 /// Write `config` into the pin class of `dex`, creating the class if it is not there.
@@ -475,6 +582,34 @@ mod tests {
         let screen_decoded = PinConfig::decode(&screen_blob).unwrap();
         assert!(screen_decoded.check_vpn);
         assert!(!screen_decoded.telemetry.enabled);
+    }
+
+    #[test]
+    fn encoding_pins_root_hiding_and_malware_and_keeps_legacy_pins() {
+        let mut pinned = config();
+        pinned.check_root_hiding = true;
+        pinned.check_malware = true;
+        pinned.root_hiding_threshold = 40;
+        pinned.malware_list_sha256 = [0xcd; 32];
+        pinned.malware_list_url = "https://lists.example/malware.json".into();
+        pinned.malware_allowlist = vec!["com.example.bank".into()];
+        let blob = pinned.encode();
+        assert!(blob.len() > LEGACY_LEN);
+        assert_eq!(blob.len() % 2, 0);
+        assert_eq!(blob[38] & 0b0110_0000, 0b0110_0000);
+        let decoded = PinConfig::decode(&blob).unwrap();
+        assert!(decoded.check_root_hiding && decoded.check_malware);
+        assert_eq!(decoded.root_hiding_threshold, 40);
+        assert_eq!(decoded.malware_list_sha256, [0xcd; 32]);
+        assert_eq!(decoded.malware_list_url, pinned.malware_list_url);
+        assert_eq!(decoded.malware_allowlist, pinned.malware_allowlist);
+
+        let mut legacy = b"TKI1".to_vec();
+        legacy.extend_from_slice(&[2, 0b1011]);
+        legacy.extend_from_slice(&[0xab; 32]);
+        let decoded = PinConfig::decode(&legacy).unwrap();
+        assert!(!decoded.check_root_hiding && !decoded.check_malware);
+        assert!(decoded.malware_list_url.is_empty());
     }
 
     #[test]

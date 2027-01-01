@@ -36,7 +36,9 @@ pub use error::{PassError, Result};
 pub use flatten::ControlFlowFlattenPass;
 pub use native_vault::{mask_native_key, unmask_native_key};
 pub use pass::{Pass, PassConfig, PassContext, PassReport, VaultMode};
-pub use pin::{PIN_CLASS, PinConfig, TelemetryPin, install_pin, read_pin};
+pub use pin::{
+    DEFAULT_ROOT_HIDING_THRESHOLD, PIN_CLASS, PinConfig, TelemetryPin, install_pin, read_pin,
+};
 pub use seed::{BuildSeed, RuntimeNames, SeedSource};
 pub use statics::StaticStringPass;
 pub use strings::StringEncryptionPass;

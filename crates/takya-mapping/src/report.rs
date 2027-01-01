@@ -113,6 +113,12 @@ pub struct IntegrityStats {
     #[serde(default)]
     pub check_vpn: bool,
     #[serde(default)]
+    pub check_root_hiding: bool,
+    #[serde(default)]
+    pub check_malware: bool,
+    #[serde(default)]
+    pub malware_list_entries: u64,
+    #[serde(default)]
     pub telemetry_enabled: bool,
     #[serde(default)]
     pub telemetry_endpoint: Option<String>,

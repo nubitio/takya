@@ -30,8 +30,8 @@ pub use pem::{
     encode_pem_certificate,
 };
 pub use policy::{
-    AttestationPolicy, AttestationReport, VerificationMode, constant_time_eq, verify_attestation,
-    verify_attestation_strict,
+    AttestationPolicy, AttestationReport, VerificationMode, boot_state_cross_check,
+    constant_time_eq, verify_attestation, verify_attestation_strict,
 };
 pub use revocation::{
     RevocationCacheMeta, RevocationEntry, RevocationFailureMode, RevocationList, RevocationStatus,

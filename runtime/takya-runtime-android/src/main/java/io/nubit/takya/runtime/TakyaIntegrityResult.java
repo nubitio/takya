@@ -28,6 +28,8 @@ public final class TakyaIntegrityResult {
     public final boolean appCloneDetected;
     public final boolean developerOptionsDetected;
     public final boolean vpnDetected;
+    public final boolean rootHidingDetected;
+    public final boolean malwareDetected;
     public final int rootSignals;
     public final int hookingSignals;
     public final int emulatorSignals;
@@ -37,6 +39,9 @@ public final class TakyaIntegrityResult {
     public final int appCloneSignals;
     public final int developerOptionsSignals;
     public final int vpnSignals;
+    public final int rootHidingSignals;
+    public final int rootHidingScore;
+    public final int malwareSignals;
     public final List<String> findings;
 
     public TakyaIntegrityResult(
@@ -141,6 +146,74 @@ public final class TakyaIntegrityResult {
             int developerOptionsSignals,
             int vpnSignals,
             List<String> findings) {
+        this(
+                valid,
+                signatureMatches,
+                dexMatches,
+                debuggable,
+                debuggerAttached,
+                nativeTracerDetected,
+                suspiciousMapsDetected,
+                nativeAvailable,
+                rootDetected,
+                hookingDetected,
+                emulatorDetected,
+                overlayDetected,
+                accessibilityDetected,
+                screenCaptureDetected,
+                appCloneDetected,
+                developerOptionsDetected,
+                vpnDetected,
+                false,
+                false,
+                rootSignals,
+                hookingSignals,
+                emulatorSignals,
+                overlaySignals,
+                accessibilitySignals,
+                screenCaptureSignals,
+                appCloneSignals,
+                developerOptionsSignals,
+                vpnSignals,
+                0,
+                0,
+                0,
+                findings);
+    }
+
+    public TakyaIntegrityResult(
+            boolean valid,
+            boolean signatureMatches,
+            boolean dexMatches,
+            boolean debuggable,
+            boolean debuggerAttached,
+            boolean nativeTracerDetected,
+            boolean suspiciousMapsDetected,
+            boolean nativeAvailable,
+            boolean rootDetected,
+            boolean hookingDetected,
+            boolean emulatorDetected,
+            boolean overlayDetected,
+            boolean accessibilityDetected,
+            boolean screenCaptureDetected,
+            boolean appCloneDetected,
+            boolean developerOptionsDetected,
+            boolean vpnDetected,
+            boolean rootHidingDetected,
+            boolean malwareDetected,
+            int rootSignals,
+            int hookingSignals,
+            int emulatorSignals,
+            int overlaySignals,
+            int accessibilitySignals,
+            int screenCaptureSignals,
+            int appCloneSignals,
+            int developerOptionsSignals,
+            int vpnSignals,
+            int rootHidingSignals,
+            int rootHidingScore,
+            int malwareSignals,
+            List<String> findings) {
         this.valid = valid;
         this.signatureMatches = signatureMatches;
         this.dexMatches = dexMatches;
@@ -158,6 +231,8 @@ public final class TakyaIntegrityResult {
         this.appCloneDetected = appCloneDetected;
         this.developerOptionsDetected = developerOptionsDetected;
         this.vpnDetected = vpnDetected;
+        this.rootHidingDetected = rootHidingDetected;
+        this.malwareDetected = malwareDetected;
         this.rootSignals = rootSignals;
         this.hookingSignals = hookingSignals;
         this.emulatorSignals = emulatorSignals;
@@ -167,6 +242,9 @@ public final class TakyaIntegrityResult {
         this.appCloneSignals = appCloneSignals;
         this.developerOptionsSignals = developerOptionsSignals;
         this.vpnSignals = vpnSignals;
+        this.rootHidingSignals = rootHidingSignals;
+        this.rootHidingScore = rootHidingScore;
+        this.malwareSignals = malwareSignals;
         this.findings = Collections.unmodifiableList(new ArrayList<String>(findings));
     }
 
@@ -206,6 +284,10 @@ public final class TakyaIntegrityResult {
                 + developerOptionsDetected
                 + ", vpnDetected="
                 + vpnDetected
+                + ", rootHidingDetected="
+                + rootHidingDetected
+                + ", malwareDetected="
+                + malwareDetected
                 + ", rootSignals="
                 + rootSignals
                 + ", hookingSignals="
@@ -224,6 +306,12 @@ public final class TakyaIntegrityResult {
                 + developerOptionsSignals
                 + ", vpnSignals="
                 + vpnSignals
+                + ", rootHidingSignals="
+                + rootHidingSignals
+                + ", rootHidingScore="
+                + rootHidingScore
+                + ", malwareSignals="
+                + malwareSignals
                 + ", findings="
                 + findings
                 + "}";

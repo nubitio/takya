@@ -922,6 +922,55 @@ fn protect_pins_opt_in_on_screen_checks() {
 }
 
 #[test]
+fn protect_pins_opt_in_root_hiding_and_malware_checks() {
+    let dex = app_dex();
+    let input = temp_path("integrity-hiding-in.apk");
+    let output = temp_path("integrity-hiding-out.apk");
+    write_zip(
+        &input,
+        &[
+            ("classes.dex", &dex, CompressionMethod::Deflated),
+            (
+                "AndroidManifest.xml",
+                b"apk-manifest",
+                CompressionMethod::Stored,
+            ),
+        ],
+    );
+    let protect = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--integrity",
+        "--expected-cert-sha256",
+        "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91",
+        "--check-root-hiding",
+        "true",
+        "--check-malware",
+        "true",
+        "--malware-allowlist",
+        "com.example.bank",
+    ]);
+    assert!(protect.status.success(), "{protect:?}");
+    let pin = pinned_config(&output);
+    assert!(pin.check_root_hiding && pin.check_malware);
+    assert_eq!(pin.malware_allowlist, vec!["com.example.bank"]);
+    let manifest = String::from_utf8(zip_entry(&output, "assets/takya-integrity.json")).unwrap();
+    assert!(manifest.contains("\"checkRootHiding\":true"));
+    assert!(manifest.contains("\"checkMalware\":true"));
+    let list = zip_entry(&output, "assets/takya-malware-list.json");
+    assert!(
+        String::from_utf8(list)
+            .unwrap()
+            .contains("takya-malware-list/v1")
+    );
+    let verify = run(&["verify-integrity", output.to_str().unwrap()]);
+    assert!(verify.status.success(), "{verify:?}");
+}
+
+#[test]
 fn protect_pins_opt_in_telemetry_endpoint() {
     let dex = app_dex();
     let input = temp_path("integrity-telemetry-in.apk");
