@@ -1,7 +1,9 @@
 package io.nubit.takya.gradle
 
+import io.nubit.takya.gradle.specs.ArithmeticObfuscationSpec
 import io.nubit.takya.gradle.specs.AssetEncryptionSpec
 import io.nubit.takya.gradle.specs.CodeVirtualizationSpec
+import io.nubit.takya.gradle.specs.CallHidingSpec
 import io.nubit.takya.gradle.specs.ControlFlowFlatteningSpec
 import io.nubit.takya.gradle.specs.DistributedIntegritySpec
 import io.nubit.takya.gradle.specs.IntegritySpec
@@ -57,6 +59,13 @@ abstract class TakyaVariantConfig @Inject constructor(
     val codeVirtualization: CodeVirtualizationSpec =
         objects.newInstance(CodeVirtualizationSpec::class.java)
 
+    @get:Nested
+    val arithmeticObfuscation: ArithmeticObfuscationSpec =
+        objects.newInstance(ArithmeticObfuscationSpec::class.java)
+
+    @get:Nested
+    val callHiding: CallHidingSpec = objects.newInstance(CallHidingSpec::class.java)
+
     val stripSourceFile: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
     val stripDebugInfo: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
 
@@ -100,5 +109,13 @@ abstract class TakyaVariantConfig @Inject constructor(
 
     fun codeVirtualization(action: Action<in CodeVirtualizationSpec>) {
         action.execute(codeVirtualization)
+    }
+
+    fun arithmeticObfuscation(action: Action<in ArithmeticObfuscationSpec>) {
+        action.execute(arithmeticObfuscation)
+    }
+
+    fun callHiding(action: Action<in CallHidingSpec>) {
+        action.execute(callHiding)
     }
 }

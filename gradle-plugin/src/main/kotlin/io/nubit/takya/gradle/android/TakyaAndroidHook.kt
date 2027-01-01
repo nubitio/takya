@@ -98,6 +98,14 @@ object TakyaAndroidHook {
                 task.codeVirtualizationMethods.set(vm?.methods ?: project.provider { emptyList() })
                 task.codeVirtualizationOnUnsupported.set(vm?.onUnsupported ?: project.provider { "error" })
                 task.codeVirtualizationEncryptBytecode.set(vm?.encryptBytecode ?: project.provider { true })
+                val arithmetic = variantConfig?.arithmeticObfuscation
+                task.arithmeticObfuscationEnabled.set(arithmetic?.enabled ?: project.provider { false })
+                task.arithmeticObfuscationMethods.set(arithmetic?.methods ?: project.provider { emptyList() })
+                task.arithmeticObfuscationIntensity.set(arithmetic?.intensity ?: project.provider { "medium" })
+                val hiding = variantConfig?.callHiding
+                task.callHidingEnabled.set(hiding?.enabled ?: project.provider { false })
+                task.callHidingMethods.set(hiding?.methods ?: project.provider { emptyList() })
+                task.callHidingTargets.set(hiding?.targets ?: project.provider { emptyList() })
                 val resources = variantConfig?.resourceObfuscation
                 task.resourceObfuscationEnabled.set(resources?.enabled ?: project.provider { false })
                 task.resourceWhitelist.set(resources?.whitelist ?: project.provider { emptyList() })

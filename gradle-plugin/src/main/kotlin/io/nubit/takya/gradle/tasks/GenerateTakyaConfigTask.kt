@@ -179,6 +179,24 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     @get:Input
     abstract val codeVirtualizationEncryptBytecode: Property<Boolean>
 
+    @get:Input
+    abstract val arithmeticObfuscationEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val arithmeticObfuscationMethods: ListProperty<String>
+
+    @get:Input
+    abstract val arithmeticObfuscationIntensity: Property<String>
+
+    @get:Input
+    abstract val callHidingEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val callHidingMethods: ListProperty<String>
+
+    @get:Input
+    abstract val callHidingTargets: ListProperty<String>
+
     @get:OutputFile
     abstract val configFile: RegularFileProperty
 
@@ -242,6 +260,12 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 codeVirtualizationMethods = codeVirtualizationMethods.get(),
                 codeVirtualizationOnUnsupported = codeVirtualizationOnUnsupported.get(),
                 codeVirtualizationEncryptBytecode = codeVirtualizationEncryptBytecode.get(),
+                arithmeticObfuscationEnabled = arithmeticObfuscationEnabled.get(),
+                arithmeticObfuscationMethods = arithmeticObfuscationMethods.get(),
+                arithmeticObfuscationIntensity = arithmeticObfuscationIntensity.get(),
+                callHidingEnabled = callHidingEnabled.get(),
+                callHidingMethods = callHidingMethods.get(),
+                callHidingTargets = callHidingTargets.get(),
             )
         TakyaConfigJson.write(configFile.get().asFile, model)
         logger.lifecycle("Takya: wrote {}", configFile.get().asFile)

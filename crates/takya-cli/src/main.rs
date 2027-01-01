@@ -212,6 +212,18 @@ struct ProtectArgs {
     /// `error` or `warn` when a selected method is outside phase 1
     #[arg(long = "virtualize-on-unsupported")]
     virtualize_on_unsupported: Option<String>,
+    /// Rewrite integer arithmetic with MBA identities (ADR-016)
+    #[arg(long = "arithmetic-obfuscation")]
+    arithmetic_obfuscation: Option<bool>,
+    /// MBA intensity: low, medium or high
+    #[arg(long = "arithmetic-intensity")]
+    arithmetic_intensity: Option<String>,
+    /// Hide selected invokes behind trampolines (ADR-016)
+    #[arg(long = "call-hiding")]
+    call_hiding: Option<bool>,
+    /// Sensitive API to hide (repeatable), e.g. `android.telephony.TelephonyManager.getDeviceId`
+    #[arg(long = "hide-call")]
+    hide_call: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -340,6 +352,10 @@ fn run(cli: Cli) -> CliResult<()> {
                 code_virtualization: args.code_virtualization,
                 virtualize_method: args.virtualize_method,
                 virtualize_on_unsupported: args.virtualize_on_unsupported,
+                arithmetic_obfuscation: args.arithmetic_obfuscation,
+                arithmetic_intensity: args.arithmetic_intensity,
+                call_hiding: args.call_hiding,
+                hide_call: args.hide_call,
             },
         ),
         Commands::VerifyIntegrity {
@@ -601,6 +617,12 @@ fn protect_path(
         virtualize_methods: resolved.code_virtualization.methods.clone(),
         virtualize_on_unsupported: resolved.code_virtualization.on_unsupported.clone(),
         virtualize_encrypt: resolved.code_virtualization.encrypt_bytecode,
+        arithmetic_enabled: resolved.arithmetic_obfuscation.enabled,
+        arithmetic_methods: resolved.arithmetic_obfuscation.methods.clone(),
+        arithmetic_intensity: resolved.arithmetic_obfuscation.intensity.clone(),
+        call_hiding_enabled: resolved.call_hiding.enabled,
+        call_hiding_methods: resolved.call_hiding.methods.clone(),
+        call_hiding_targets: resolved.call_hiding.targets.clone(),
     };
     let mut report = TakyaReport::new();
     if let Some(variant) = &resolved.variant {
@@ -617,7 +639,11 @@ fn protect_path(
         || resolved.distributed_integrity.enabled
         || resolved.asset_encryption.enabled
         || resolved.code_virtualization.enabled
-        || !resolved.code_virtualization.methods.is_empty();
+        || !resolved.code_virtualization.methods.is_empty()
+        || resolved.arithmetic_obfuscation.enabled
+        || !resolved.arithmetic_obfuscation.methods.is_empty()
+        || resolved.call_hiding.enabled
+        || !resolved.call_hiding.targets.is_empty();
     let any_pass = rewrite_dex
         || resolved.resource_obfuscation.enabled
         || resolved.integrity.enabled

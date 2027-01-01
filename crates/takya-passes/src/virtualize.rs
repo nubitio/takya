@@ -233,6 +233,36 @@ fn collect_candidates(
     }
 }
 
+/// True when this method is selected for virtualization. MBA and call hiding
+/// skip such methods so the translator sees the original body.
+pub fn selected_for_virtualize(
+    dex: &DexFile,
+    mapping: Option<&takya_mapping::MappingFile>,
+    config: &PassConfig,
+    class_i: usize,
+    method_idx: u32,
+) -> bool {
+    let class_desc = dex
+        .type_descriptor(dex.classes[class_i].class_idx)
+        .unwrap_or_default();
+    if class_desc.starts_with("Lio/nubit/takya/runtime/") {
+        return false;
+    }
+    let original = if let Some(mapping) = mapping {
+        mapping.resolve_original_class(&class_desc)
+    } else {
+        descriptor_to_dotted(&class_desc)
+    };
+    let method_name = dex
+        .methods
+        .get(method_idx as usize)
+        .and_then(|m| dex.string_lossy(m.name_idx))
+        .unwrap_or_else(|| "?".into());
+    class_has_virtualize(dex, class_i)
+        || method_has_virtualize(dex, class_i, method_idx)
+        || method_listed(config, &original, &method_name)
+}
+
 fn method_listed(config: &PassConfig, class_name: &str, method_name: &str) -> bool {
     let dotted = format!("{class_name}.{method_name}");
     config.virtualize_methods.iter().any(|pattern| {

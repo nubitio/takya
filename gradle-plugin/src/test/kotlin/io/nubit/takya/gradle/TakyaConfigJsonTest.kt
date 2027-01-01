@@ -68,6 +68,12 @@ class TakyaConfigJsonTest {
                     codeVirtualizationMethods = emptyList(),
                     codeVirtualizationOnUnsupported = "error",
                     codeVirtualizationEncryptBytecode = true,
+                    arithmeticObfuscationEnabled = false,
+                    arithmeticObfuscationMethods = emptyList(),
+                    arithmeticObfuscationIntensity = "medium",
+                    callHidingEnabled = false,
+                    callHidingMethods = emptyList(),
+                    callHidingTargets = emptyList(),
                 ),
             )
         val expected =
@@ -147,6 +153,16 @@ class TakyaConfigJsonTest {
                 "methods": [],
                 "onUnsupported": "error",
                 "encryptBytecode": true
+              },
+              "arithmeticObfuscation": {
+                "enabled": false,
+                "methods": [],
+                "intensity": "medium"
+              },
+              "callHiding": {
+                "enabled": false,
+                "methods": [],
+                "targets": []
               }
             }
 
@@ -216,6 +232,12 @@ class TakyaConfigJsonTest {
                     codeVirtualizationMethods = emptyList(),
                     codeVirtualizationOnUnsupported = "error",
                     codeVirtualizationEncryptBytecode = true,
+                    arithmeticObfuscationEnabled = false,
+                    arithmeticObfuscationMethods = emptyList(),
+                    arithmeticObfuscationIntensity = "medium",
+                    callHidingEnabled = false,
+                    callHidingMethods = emptyList(),
+                    callHidingTargets = emptyList(),
                 ),
             )
         assertTrue(json.contains("\"enabled\": true"))

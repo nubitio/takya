@@ -93,6 +93,15 @@ omite hot paths solo: la selección es opt-in y explícita.
 - **Fase 3:** llamadas de vuelta a Java vía JNI y excepciones distintas
   de `ArithmeticException`.
 
+## Orden respecto a MBA y ocultación de llamadas
+
+`protect_app` aplica MBA y ocultación de llamadas **antes** de virtualizar.
+Un método seleccionado para `@TakyaVirtualize` (o `codeVirtualization.methods`)
+**no** recibe MBA ni trampolines: la virtualización gana. El traductor ve el
+cuerpo original. Si se aplicara call hiding primero, el cuerpo tendría
+`invoke-*` y la fase 1 lo rechazaría. El informe anota el método omitido
+en `warnings`.
+
 ## Consecuencias
 
 - Nuevo crate `takya-vm`, pase en `protect_app`, vault `TakyaVmVault`.

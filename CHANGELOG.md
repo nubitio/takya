@@ -15,6 +15,18 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   cifrados con ChaCha20 y binding opcional a la firma. `onUnsupported`
   (`error` por defecto) rechaza métodos fuera del subconjunto. Informe:
   `methods_virtualized`. Requiere el AAR y `libtakya_runtime_jni.so`.
+  Si un método también está marcado para MBA u ocultación de llamadas,
+  gana la virtualización.
+- **Ofuscación aritmética MBA** (`arithmeticObfuscation`, `@TakyaObfuscateArithmetic`;
+  [ADR-016](docs/adr/ADR-016-mba-y-ocultacion-de-llamadas.md)): reescribe
+  constantes y operaciones wrapping `int`/`long` con identidades MBA y
+  constantes opacas, polimórficas por build. Intensidad `low` / `medium` /
+  `high`. Opt-in.
+- **Ocultación de llamadas** (`callHiding`, `@TakyaHideCalls`; ADR-016):
+  los `invoke-*` hacia `callHiding.targets` pasan por trampolines
+  generados. `TakyaCalls` descifra los nombres con el vault, cachea
+  `Method`/`Constructor` y usa `MethodHandle` desde API 26. El informe
+  registra `methods_arithmetic_obfuscated` y `calls_hidden`.
 - **Anti-reempaquetado nativo** ([ADR-015](docs/adr/ADR-015-anti-reempaquetado-nativo-integridad-distribuida-y-assets.md)):
   `stringEncryption.signatureBinding` se combina con `vaultMode = "native"`.
   `takya-runtime-jni` calcula el SHA-256 del certificado desde el APK Signing

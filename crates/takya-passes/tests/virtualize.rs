@@ -98,6 +98,37 @@ fn virtualize_static_add_rewrites_stub_and_verifies() {
 }
 
 #[test]
+fn virtualization_wins_over_mba_on_the_same_method() {
+    let bytes = dex_with_add();
+    let mut report = TakyaReport::new();
+    let protected = protect_dex(
+        &bytes,
+        "classes.dex",
+        None,
+        &PassConfig {
+            seed: Some(b"vm-phase1".to_vec()),
+            string_encryption_enabled: false,
+            virtualize_methods: vec!["takya.fixtures.Stage1.add".into()],
+            arithmetic_enabled: true,
+            arithmetic_methods: vec!["takya.fixtures.Stage1.add".into()],
+            min_length: 100,
+            ..PassConfig::default()
+        },
+        &mut report,
+    )
+    .unwrap();
+    verify_dex(&protected).unwrap();
+    assert_eq!(report.methods_virtualized, 1);
+    assert_eq!(report.methods_arithmetic_obfuscated, 0);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.message.contains("virtualization wins over MBA"))
+    );
+}
+
+#[test]
 fn unsupported_selected_method_fails_by_default() {
     let bytes = takya_dex::build_stage1_dex().unwrap();
     let mut report = TakyaReport::new();

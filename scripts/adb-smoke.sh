@@ -24,6 +24,8 @@ markers=(
     "flatten-packed=packed-two"
     "flatten-sparse=sparse-forty-two"
     "static=static-final-secret-takya"
+    "mba=43"
+    "hidden=5"
     "identifier=true"
     "asset=takya-asset-ok"
     "recomposed-0-times"

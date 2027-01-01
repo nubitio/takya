@@ -59,6 +59,12 @@ data class TakyaConfigModel(
     val codeVirtualizationMethods: List<String>,
     val codeVirtualizationOnUnsupported: String,
     val codeVirtualizationEncryptBytecode: Boolean,
+    val arithmeticObfuscationEnabled: Boolean,
+    val arithmeticObfuscationMethods: List<String>,
+    val arithmeticObfuscationIntensity: String,
+    val callHidingEnabled: Boolean,
+    val callHidingMethods: List<String>,
+    val callHidingTargets: List<String>,
 )
 
 /**
@@ -145,6 +151,16 @@ object TakyaConfigJson {
         sb.append("    \"methods\": ").append(stringArray(model.codeVirtualizationMethods)).append(",\n")
         sb.append("    \"onUnsupported\": ").append(quote(model.codeVirtualizationOnUnsupported)).append(",\n")
         sb.append("    \"encryptBytecode\": ").append(model.codeVirtualizationEncryptBytecode).append("\n")
+        sb.append("  },\n")
+        sb.append("  \"arithmeticObfuscation\": {\n")
+        sb.append("    \"enabled\": ").append(model.arithmeticObfuscationEnabled).append(",\n")
+        sb.append("    \"methods\": ").append(stringArray(model.arithmeticObfuscationMethods)).append(",\n")
+        sb.append("    \"intensity\": ").append(quote(model.arithmeticObfuscationIntensity)).append("\n")
+        sb.append("  },\n")
+        sb.append("  \"callHiding\": {\n")
+        sb.append("    \"enabled\": ").append(model.callHidingEnabled).append(",\n")
+        sb.append("    \"methods\": ").append(stringArray(model.callHidingMethods)).append(",\n")
+        sb.append("    \"targets\": ").append(stringArray(model.callHidingTargets)).append("\n")
         sb.append("  }\n")
         sb.append("}\n")
         return sb.toString()

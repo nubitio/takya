@@ -76,6 +76,15 @@ pub struct PassConfig {
     /// `error` (default) or `warn` when a selected method is outside phase 1.
     pub virtualize_on_unsupported: String,
     pub virtualize_encrypt: bool,
+    /// MBA / opaque-constant rewrite. Off by default; annotations still apply.
+    pub arithmetic_enabled: bool,
+    pub arithmetic_methods: Vec<String>,
+    /// `low`, `medium` or `high`.
+    pub arithmetic_intensity: String,
+    /// Hide selected invokes behind trampolines. Off by default.
+    pub call_hiding_enabled: bool,
+    pub call_hiding_methods: Vec<String>,
+    pub call_hiding_targets: Vec<String>,
 }
 
 impl Default for PassConfig {
@@ -111,6 +120,12 @@ impl Default for PassConfig {
             virtualize_methods: Vec::new(),
             virtualize_on_unsupported: "error".into(),
             virtualize_encrypt: true,
+            arithmetic_enabled: false,
+            arithmetic_methods: Vec::new(),
+            arithmetic_intensity: "medium".into(),
+            call_hiding_enabled: false,
+            call_hiding_methods: Vec::new(),
+            call_hiding_targets: Vec::new(),
         }
     }
 }

@@ -75,6 +75,12 @@ class TakyaPlugin : Plugin<Project> {
                 task.distributedIntegrityHotPaths.convention(emptyList())
                 task.assetEncryptionEnabled.convention(false)
                 task.assetEncryptionGlobs.convention(emptyList())
+                task.arithmeticObfuscationEnabled.convention(false)
+                task.arithmeticObfuscationMethods.convention(emptyList())
+                task.arithmeticObfuscationIntensity.convention("medium")
+                task.callHidingEnabled.convention(false)
+                task.callHidingMethods.convention(emptyList())
+                task.callHidingTargets.convention(emptyList())
                 task.configFile.set(project.layout.buildDirectory.file("takya/takya-config.json"))
             }
         project.tasks.register("takyaProtect", TakyaProtectTask::class.java) { task ->
@@ -187,6 +193,12 @@ class TakyaPlugin : Plugin<Project> {
                     task.codeVirtualizationMethods.set(variant.codeVirtualization.methods)
                     task.codeVirtualizationOnUnsupported.set(variant.codeVirtualization.onUnsupported)
                     task.codeVirtualizationEncryptBytecode.set(variant.codeVirtualization.encryptBytecode)
+                    task.arithmeticObfuscationEnabled.set(variant.arithmeticObfuscation.enabled)
+                    task.arithmeticObfuscationMethods.set(variant.arithmeticObfuscation.methods)
+                    task.arithmeticObfuscationIntensity.set(variant.arithmeticObfuscation.intensity)
+                    task.callHidingEnabled.set(variant.callHiding.enabled)
+                    task.callHidingMethods.set(variant.callHiding.methods)
+                    task.callHidingTargets.set(variant.callHiding.targets)
                 }
             }
         }
