@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import io.nubit.takya.runtime.TakyaAssets
 import io.nubit.takya.runtime.TakyaIntegrity
 import io.nubit.takya.runtime.TakyaKeep
 import io.nubit.takya.runtime.TakyaNativeBridge
@@ -35,6 +36,11 @@ class MainActivity : ComponentActivity() {
         // Whitelisted in `resourceObfuscation`, so the lookup by name must keep working.
         val identifierFound = resources.getIdentifier("app_name", "string", packageName) != 0
         Log.i("TakyaSample", "identifier=$identifierFound")
+        val assetText =
+            TakyaAssets.open(this, "secret/hello.txt").bufferedReader().use { reader ->
+                reader.readText().trim()
+            }
+        Log.i("TakyaSample", "asset=$assetText")
         setContent {
             MaterialTheme {
                 var taps by remember { mutableIntStateOf(0) }

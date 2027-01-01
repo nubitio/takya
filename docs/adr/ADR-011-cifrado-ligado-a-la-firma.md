@@ -149,10 +149,12 @@ de la huella del certificado de firma esperado**, en vez de guardarse tal cual.
   con `--bind-cert-sha256` (repetible) o, por defecto, `--expected-cert-sha256`.
   Recuperación por firma en `TakyaSignature`, campo `BIND` en el vault y bit 1 de
   `MODE`. Reglas `-keep` para `TakyaSignature` y el campo `BIND`.
-- **Seguimiento:** desenvolvimiento dentro del `.so` para `vaultMode=native`
-  (hoy binding con `native` se rechaza), y una opción equivalente en el plugin
-  Gradle que derive las huellas del `signingConfig` de la app. Mientras tanto el
-  plugin puede fijar el flag y pasar la huella por la configuración/CLI.
+- **Seguimiento original:** desenvolvimiento dentro del `.so` para
+  `vaultMode=native`. Eso queda cubierto por
+  [ADR-015](ADR-015-anti-reempaquetado-nativo-integridad-distribuida-y-assets.md):
+  el `.so` calcula el digest del certificado desde el APK Signing Block y
+  desenvuelve `BIND`. El plugin Gradle serializa `signatureBinding`. Derivar
+  las huellas solas desde `signingConfig` sigue siendo seguimiento.
 
 ## Validación
 

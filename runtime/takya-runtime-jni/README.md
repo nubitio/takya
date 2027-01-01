@@ -53,7 +53,10 @@ If the `.so` is missing for the device ABI, `TakyaNativeBridge` records `nativeA
 | `nativeDetectHooking` / `nativeDetectHookingDetail` | registered via `JNI_OnLoad` | Bitmask + detail of Frida/Zygisk/LSPosed/Xposed/Substrate maps, thread names and `TracerPid` |
 | `nativeDetectEmulator` / `nativeDetectEmulatorDetail` | registered via `JNI_OnLoad` | Bitmask + detail of emulator properties and `/dev/qemu_pipe` / `/dev/goldfish_pipe` |
 | `nativeConstantTimeEqualsHex` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeConstantTimeEqualsHex` | Constant-time SHA-256 hex comparison |
-| `nativeDecryptString` | `Java_io_nubit_takya_runtime_TakyaNativeBridge_nativeDecryptString` | Unmask the per-build vault key and decrypt one `TKY1` entry; recovered key bytes are wiped afterwards |
+| `nativeDecryptString` | registered via `JNI_OnLoad` | Unmask the per-build vault key and decrypt one vault entry; recovered key bytes are wiped afterwards |
+| `nativeDecryptBoundString` | registered via `JNI_OnLoad` | Recover a signature-bound key using the APK Signing Block digest, then decrypt |
+| `nativeRecoverBoundKey` / `nativeCertSha256` | registered via `JNI_OnLoad` | Unwrap `BIND` or return the native certificate SHA-256 |
+| `nativeDecryptAsset` | registered via `JNI_OnLoad` | Decrypt a `TKA1` asset blob; the master stays in the `.so` when `vaultMode=native` |
 
 ## Native vault (`vaultMode = "native"`)
 
@@ -61,6 +64,10 @@ The protector stores `TakyaStringVault.KEY` XOR-masked and a per-build `NONCE`. 
 `SHA-256(pepper || nonce || "takya-native-vault-mask-v1")`, where the nonce is derived from the
 build key so a fixed seed stays reproducible. Dumping the DEX alone does not yield the raw
 ChaCha20 key. This raises the cost of casual extraction; it is not a hardware-backed secret.
+
+When `signatureBinding` is also on, `KEY` is empty and `BIND` holds wrapped copies of the
+masked key. Unwrapping uses the SHA-256 of the signing certificate read from the APK
+Signing Block, not from `PackageManager`. A re-signed APK does not recover a usable key.
 
 ## Library integrity signal
 

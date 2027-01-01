@@ -40,12 +40,21 @@ data class TakyaConfigModel(
     val telemetryAttestSigningKey: Boolean,
     val vaultMode: String,
     val enumInitializers: Boolean,
+    val signatureBinding: Boolean,
     val flattenEnabled: Boolean,
     val flattenMethods: List<String>,
     val staticStringEncryptionEnabled: Boolean,
     val staticStringFields: List<String>,
     val stripSourceFile: Boolean,
     val stripDebugInfo: Boolean,
+    val distributedIntegrityEnabled: Boolean,
+    val distributedIntegrityDensity: Int,
+    val distributedIntegrityExcludePackages: List<String>,
+    val distributedIntegrityExcludeMethods: List<String>,
+    val distributedIntegrityHotPathAvoidance: Boolean,
+    val distributedIntegrityHotPaths: List<String>,
+    val assetEncryptionEnabled: Boolean,
+    val assetEncryptionGlobs: List<String>,
 )
 
 /**
@@ -69,7 +78,8 @@ object TakyaConfigJson {
         sb.append("    \"minLength\": ").append(model.minLength).append(",\n")
         sb.append("    \"seed\": ").append(nullable(model.seed)).append(",\n")
         sb.append("    \"vaultMode\": ").append(quote(model.vaultMode)).append(",\n")
-        sb.append("    \"enumInitializers\": ").append(model.enumInitializers).append("\n")
+        sb.append("    \"enumInitializers\": ").append(model.enumInitializers).append(",\n")
+        sb.append("    \"signatureBinding\": ").append(model.signatureBinding).append("\n")
         sb.append("  },\n")
         sb.append("  \"resourceObfuscation\": {\n")
         sb.append("    \"enabled\": ").append(model.resourceObfuscationEnabled).append(",\n")
@@ -113,7 +123,19 @@ object TakyaConfigJson {
         sb.append("    \"fields\": ").append(stringArray(model.staticStringFields)).append("\n")
         sb.append("  },\n")
         sb.append("  \"stripSourceFile\": ").append(model.stripSourceFile).append(",\n")
-        sb.append("  \"stripDebugInfo\": ").append(model.stripDebugInfo).append("\n")
+        sb.append("  \"stripDebugInfo\": ").append(model.stripDebugInfo).append(",\n")
+        sb.append("  \"distributedIntegrity\": {\n")
+        sb.append("    \"enabled\": ").append(model.distributedIntegrityEnabled).append(",\n")
+        sb.append("    \"density\": ").append(model.distributedIntegrityDensity).append(",\n")
+        sb.append("    \"excludePackages\": ").append(stringArray(model.distributedIntegrityExcludePackages)).append(",\n")
+        sb.append("    \"excludeMethods\": ").append(stringArray(model.distributedIntegrityExcludeMethods)).append(",\n")
+        sb.append("    \"hotPathAvoidance\": ").append(model.distributedIntegrityHotPathAvoidance).append(",\n")
+        sb.append("    \"hotPaths\": ").append(stringArray(model.distributedIntegrityHotPaths)).append("\n")
+        sb.append("  },\n")
+        sb.append("  \"assetEncryption\": {\n")
+        sb.append("    \"enabled\": ").append(model.assetEncryptionEnabled).append(",\n")
+        sb.append("    \"globs\": ").append(stringArray(model.assetEncryptionGlobs)).append("\n")
+        sb.append("  }\n")
         sb.append("}\n")
         return sb.toString()
     }

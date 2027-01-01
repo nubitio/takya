@@ -87,6 +87,10 @@ takya {
                 whitelist.add("drawable/ic_launcher*")
                 dryRun.set(false)
             }
+            assetEncryption {
+                enabled.set(true)
+                globs.add("secret/**")
+            }
             integrity {
                 enabled.set(true)
                 expectedCertSha256.set("7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91")

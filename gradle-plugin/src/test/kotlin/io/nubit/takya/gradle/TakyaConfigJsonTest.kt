@@ -49,12 +49,21 @@ class TakyaConfigJsonTest {
                     telemetryAttestSigningKey = false,
                     vaultMode = "dex",
                     enumInitializers = false,
+                    signatureBinding = false,
                     flattenEnabled = false,
                     flattenMethods = emptyList(),
                     staticStringEncryptionEnabled = false,
                     staticStringFields = emptyList(),
                     stripSourceFile = false,
                     stripDebugInfo = false,
+                    distributedIntegrityEnabled = false,
+                    distributedIntegrityDensity = 8,
+                    distributedIntegrityExcludePackages = emptyList(),
+                    distributedIntegrityExcludeMethods = emptyList(),
+                    distributedIntegrityHotPathAvoidance = true,
+                    distributedIntegrityHotPaths = emptyList(),
+                    assetEncryptionEnabled = false,
+                    assetEncryptionGlobs = emptyList(),
                 ),
             )
         val expected =
@@ -71,7 +80,8 @@ class TakyaConfigJsonTest {
                 "minLength": 4,
                 "seed": "74616b7961",
                 "vaultMode": "dex",
-                "enumInitializers": false
+                "enumInitializers": false,
+                "signatureBinding": false
               },
               "resourceObfuscation": {
                 "enabled": false,
@@ -115,7 +125,19 @@ class TakyaConfigJsonTest {
                 "fields": []
               },
               "stripSourceFile": false,
-              "stripDebugInfo": false
+              "stripDebugInfo": false,
+              "distributedIntegrity": {
+                "enabled": false,
+                "density": 8,
+                "excludePackages": [],
+                "excludeMethods": [],
+                "hotPathAvoidance": true,
+                "hotPaths": []
+              },
+              "assetEncryption": {
+                "enabled": false,
+                "globs": []
+              }
             }
 
             """.trimIndent()
@@ -165,12 +187,21 @@ class TakyaConfigJsonTest {
                     telemetryAttestSigningKey = true,
                     vaultMode = "dex",
                     enumInitializers = false,
+                    signatureBinding = false,
                     flattenEnabled = false,
                     flattenMethods = emptyList(),
                     staticStringEncryptionEnabled = false,
                     staticStringFields = emptyList(),
                     stripSourceFile = false,
                     stripDebugInfo = false,
+                    distributedIntegrityEnabled = false,
+                    distributedIntegrityDensity = 8,
+                    distributedIntegrityExcludePackages = emptyList(),
+                    distributedIntegrityExcludeMethods = emptyList(),
+                    distributedIntegrityHotPathAvoidance = true,
+                    distributedIntegrityHotPaths = emptyList(),
+                    assetEncryptionEnabled = false,
+                    assetEncryptionGlobs = emptyList(),
                 ),
             )
         assertTrue(json.contains("\"enabled\": true"))

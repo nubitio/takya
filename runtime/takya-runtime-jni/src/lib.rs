@@ -3,15 +3,20 @@
 //! Methods are registered from `JNI_OnLoad` with `RegisterNatives` so the
 //! `Java_io_nubit_takya_*` symbols are not exported from `.dynsym`.
 
+mod apk_cert;
+mod assets;
 mod ct;
 mod detect;
 mod integrity;
 mod maps;
+mod sig_bind;
 mod strings;
 mod tracer;
 mod vault;
 mod wipe;
 
+pub use apk_cert::{cert_sha256_from_apk_bytes, cert_sha256_from_apk_path, own_apk_cert_sha256};
+pub use assets::{decrypt_asset, looks_encrypted};
 pub use ct::constant_time_equals_hex;
 pub use detect::{
     DetectReport, EMU_DEVICES, EMU_PROPS, EnvProbe, HOOK_MAPS, HOOK_THREADS, HOOK_TRACER,
@@ -21,12 +26,15 @@ pub use detect::{
 };
 pub use integrity::{detect_self_library_tamper, maps_library_tampered, prologue_looks_hooked};
 pub use maps::{detect_self_suspicious_maps, find_suspicious_marker, maps_look_suspicious};
-pub use strings::{decrypt_masked_vault_entry, decrypt_vault_entry};
+pub use sig_bind::recover_stored_key;
+pub use strings::{
+    decrypt_bound_vault_entry, decrypt_masked_vault_entry, decrypt_vault_entry, recover_master_key,
+};
 pub use tracer::{is_being_traced, parse_tracer_pid, read_self_tracer_pid};
 pub use vault::unmask_vault_key;
 
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{JNI_VERSION_1_6, jboolean, jint, jstring};
+use jni::sys::{JNI_VERSION_1_6, jboolean, jbyteArray, jint, jstring};
 use jni::{JNIEnv, JavaVM, NativeMethod};
 
 /// Register natives when the JVM / ART loads `libtakya_runtime_jni`.
@@ -95,6 +103,26 @@ pub extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *mut std::ffi::c_void) 
             name: "nativeDecryptString".into(),
             sig: "([B[B[BII)Ljava/lang/String;".into(),
             fn_ptr: native_decrypt_string as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDecryptBoundString".into(),
+            sig: "([B[B[BIIZ)Ljava/lang/String;".into(),
+            fn_ptr: native_decrypt_bound_string as *mut _,
+        },
+        NativeMethod {
+            name: "nativeRecoverBoundKey".into(),
+            sig: "([B)[B".into(),
+            fn_ptr: native_recover_bound_key as *mut _,
+        },
+        NativeMethod {
+            name: "nativeCertSha256".into(),
+            sig: "()[B".into(),
+            fn_ptr: native_cert_sha256 as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDecryptAsset".into(),
+            sig: "([BLjava/lang/String;[B[B[BZZ)[B".into(),
+            fn_ptr: native_decrypt_asset as *mut _,
         },
     ];
     if env
@@ -186,6 +214,110 @@ extern "system" fn native_decrypt_string(
             .new_string(text)
             .map(|s| s.into_raw())
             .unwrap_or(std::ptr::null_mut()),
+        Err(message) => {
+            let _ = env.throw_new("java/lang/IllegalStateException", message);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+extern "system" fn native_decrypt_bound_string(
+    mut env: JNIEnv,
+    _class: JClass,
+    bind_table: JByteArray,
+    nonce: JByteArray,
+    payload: JByteArray,
+    id: jint,
+    salt: jint,
+    native_mode: jboolean,
+) -> jstring {
+    let bind_table = env.convert_byte_array(&bind_table).unwrap_or_default();
+    let mut nonce = env.convert_byte_array(&nonce).unwrap_or_default();
+    let payload = env.convert_byte_array(&payload).unwrap_or_default();
+    let result =
+        decrypt_bound_vault_entry(&bind_table, &nonce, &payload, id, salt, native_mode != 0);
+    crate::wipe::wipe_bytes(&mut nonce);
+    match result {
+        Ok(text) => env
+            .new_string(text)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut()),
+        Err(message) => {
+            let _ = env.throw_new("java/lang/IllegalStateException", message);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+extern "system" fn native_recover_bound_key(
+    env: JNIEnv,
+    _class: JClass,
+    bind_table: JByteArray,
+) -> jbyteArray {
+    let bind_table = env.convert_byte_array(&bind_table).unwrap_or_default();
+    let Some(cert) = own_apk_cert_sha256() else {
+        return std::ptr::null_mut();
+    };
+    match recover_stored_key(&bind_table, &cert) {
+        Some(mut key) => {
+            let array = env
+                .byte_array_from_slice(&key)
+                .map(|a| a.into_raw())
+                .unwrap_or(std::ptr::null_mut());
+            crate::wipe::wipe_key(&mut key);
+            array
+        }
+        None => std::ptr::null_mut(),
+    }
+}
+
+extern "system" fn native_cert_sha256(env: JNIEnv, _class: JClass) -> jbyteArray {
+    match own_apk_cert_sha256() {
+        Some(digest) => env
+            .byte_array_from_slice(&digest)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+extern "system" fn native_decrypt_asset(
+    mut env: JNIEnv,
+    _class: JClass,
+    blob: JByteArray,
+    path: JString,
+    bind_table: JByteArray,
+    vault_key: JByteArray,
+    vault_nonce: JByteArray,
+    native_mode: jboolean,
+    signature_bound: jboolean,
+) -> jbyteArray {
+    let blob = env.convert_byte_array(&blob).unwrap_or_default();
+    let path = jstring_to_string(&mut env, &path).unwrap_or_default();
+    let bind_table = env.convert_byte_array(&bind_table).unwrap_or_default();
+    let mut vault_key = env.convert_byte_array(&vault_key).unwrap_or_default();
+    let mut vault_nonce = env.convert_byte_array(&vault_nonce).unwrap_or_default();
+    let result = decrypt_asset(
+        &blob,
+        &path,
+        &bind_table,
+        &vault_key,
+        &vault_nonce,
+        native_mode != 0,
+        signature_bound != 0,
+    );
+    crate::wipe::wipe_bytes(&mut vault_key);
+    crate::wipe::wipe_bytes(&mut vault_nonce);
+    match result {
+        Ok(mut plain) => {
+            let array = env
+                .byte_array_from_slice(&plain)
+                .map(|a| a.into_raw())
+                .unwrap_or(std::ptr::null_mut());
+            crate::wipe::wipe_bytes(&mut plain);
+            array
+        }
         Err(message) => {
             let _ = env.throw_new("java/lang/IllegalStateException", message);
             std::ptr::null_mut()

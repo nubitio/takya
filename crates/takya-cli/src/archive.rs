@@ -104,6 +104,27 @@ pub fn find_dex_entries(path: &Path, kind: ArchiveKind) -> CliResult<Vec<String>
     Ok(names)
 }
 
+/// Every file entry name in the archive, in stable order.
+pub fn list_zip_names(path: &Path) -> CliResult<Vec<String>> {
+    let file = fs::File::open(path)
+        .map_err(|e| CliError::input(format!("opening {}: {e}", path.display())))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|e| CliError::input(format!("reading {} as ZIP: {e}", path.display())))?;
+    let mut names: Vec<String> = (0..archive.len())
+        .filter_map(|i| {
+            archive.by_index(i).ok().and_then(|f| {
+                if f.is_dir() {
+                    None
+                } else {
+                    f.name().ok().map(|n| n.into_owned())
+                }
+            })
+        })
+        .collect();
+    names.sort();
+    Ok(names)
+}
+
 /// Read one ZIP entry fully.
 pub fn read_zip_entry(path: &Path, name: &str) -> CliResult<Vec<u8>> {
     let file = fs::File::open(path)

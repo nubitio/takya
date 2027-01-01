@@ -19,7 +19,9 @@ Versión publicada: [v1.1.0](https://github.com/nubitio/takya/releases/tag/v1.1.
 | **Pases DEX** | Cifrado de strings, ofuscación de recursos, integridad embebida, aplanado opt-in y recorte de `SourceFile`. |
 | **Polimorfismo por build** | Semilla `OsRng` por defecto, o `--seed` / `TAKYA_BUILD_SEED` para builds reproducibles. Claves, particiones de bóveda y nombres sintéticos cambian entre builds. La semilla no entra en el APK. Principio de Kerckhoffs: el algoritmo es público. |
 | **`@TakyaFlatten`** | Aplanado de control de flujo opt-in, por anotación (plugin) o por lista/patrón en `controlFlowFlattening.methods`. Un gate de liveness prioriza que el DEX pase el verificador de ART. |
-| **Cifrado de strings** | Literales `const-string` elegibles a una bóveda ChaCha20, clave por build, exclusiones para reflexión, enums, Compose y JNI. Modos de bóveda `dex` y `native`. Opt-in `signatureBinding` / `--bind-to-signature` (modo `dex`): la clave se envuelve con la huella del certificado y una re-firma no descifra. |
+| **Cifrado de strings** | Literales `const-string` elegibles a una bóveda ChaCha20, clave por build, exclusiones para reflexión, enums, Compose y JNI. Modos de bóveda `dex` y `native`. Opt-in `signatureBinding` / `--bind-to-signature`: la clave se envuelve con la huella del certificado. En modo `native` el `.so` calcula el digest desde el APK Signing Block. Una re-firma no descifra. |
+| **Integridad distribuida** | Opt-in `distributedIntegrity`: probes polimórficos en métodos de la app (densidad, exclusiones, hot paths). `@TakyaIntegrityProbe` fuerza el probe. |
+| **Cifrado de assets** | Opt-in `assetEncryption.globs`. Lectura con `TakyaAssets.open` / `TakyaAssetInputStream`. |
 | **Pin de integridad DEX** | Política, chequeos y SHA-256 del certificado esperado quedan en `TakyaIntegrityPin.CONFIG` **antes** de hashear. `assets/takya-integrity.json` solo aporta hashes DEX. |
 | **Root, hooking y emulador** | Chequeos opt-in (`checkRoot`, `checkHooking`, `checkEmulator`), apagados por defecto. Heurísticas de cliente, con fallback Java si el `.so` no carga. |
 | **Malware en pantalla** | Opt-in (`checkOverlay`, `checkAccessibility`, `checkScreenCapture`, `checkAppClone`, `checkDeveloperOptions`, `checkVpn`). Helpers `TakyaScreenGuard` para overlay, `FLAG_SECURE` y captura. Ver [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). |
@@ -234,7 +236,7 @@ Takya **no** garantiza, por sí solo:
 
 El pin DEX obliga a tocar código en lugar de reescribir un JSON; el formato es público. Las `.so` no entran en los hashes DEX. Detalle: [ADR-006](docs/adr/ADR-006-integridad-runtime-y-modelo-de-amenazas.md), [ADR-010](docs/adr/ADR-010-key-attestation.md), [ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md), [docs/masvs-mapping.md](docs/masvs-mapping.md).
 
-`stringEncryption.signatureBinding` ([ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md), modo `dex`, apagado por defecto) envuelve la clave del vault con la huella del certificado: una app re-firmada no descifra sus strings y no hay un chequeo booleano que parchear. Hoy no se combina con `vaultMode = "native"`.
+`stringEncryption.signatureBinding` ([ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md), [ADR-015](docs/adr/ADR-015-anti-reempaquetado-nativo-integridad-distribuida-y-assets.md), apagado por defecto) envuelve la clave del vault con la huella del certificado: una app re-firmada no descifra sus strings y no hay un chequeo booleano que parchear. Con `vaultMode = "native"` el digest se calcula en el `.so` a partir del APK Signing Block.
 
 Las defensas frente a malware en pantalla (overlay, accesibilidad, captura, clon) están en [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). Key Attestation en producción (nonce, revocación, raíces 2026, Play Integrity) está en [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md). La telemetría de amenazas opt-in y autoalojada está en [ADR-014](docs/adr/ADR-014-telemetria-de-amenazas.md).
 
@@ -266,7 +268,7 @@ takya/
 | [docs/privacy-telemetry.md](docs/privacy-telemetry.md) | Datos enviados, RGPD y Ley 29733 |
 | [docs/masvs-mapping.md](docs/masvs-mapping.md) | Relación honesta con MASVS v2 RESILIENCE y pruebas MASTG |
 | [RELEASING.md](RELEASING.md) | Artefactos, checksums y publicación (manual) |
-| [docs/adr/](docs/adr/) | Decisiones de arquitectura |
+| [docs/adr/](docs/adr/) | Decisiones de arquitectura (incluye ADR-015) |
 
 ## Licencia
 

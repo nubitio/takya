@@ -457,7 +457,72 @@ fn keep_rules_command_emits_runtime_keeps() {
     assert!(stdout.contains("TakyaNativeBridge"));
     assert!(stdout.contains("TakyaIntegrityPin"));
     assert!(stdout.contains("TakyaKeyAttestation"));
+    assert!(stdout.contains("TakyaAssets"));
     assert!(stdout.contains("native <methods>"));
+}
+
+#[test]
+fn protect_encrypts_selected_assets() {
+    let dir = std::env::temp_dir().join(format!("takya-assets-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    let input = dir.join("in.apk");
+    let output = dir.join("out.apk");
+    let dex = app_dex();
+    write_zip(
+        &input,
+        &[
+            ("classes.dex", &dex, CompressionMethod::Deflated),
+            (
+                "assets/secret/config.json",
+                br#"{"token":"plain-secret"}"#,
+                CompressionMethod::Deflated,
+            ),
+            ("assets/public.txt", b"visible", CompressionMethod::Deflated),
+        ],
+    );
+    let status = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--seed",
+        "74616b79612d6173736574",
+        "--asset-encryption",
+        "true",
+        "--asset-glob",
+        "secret/**",
+    ]);
+    assert!(status.status.success(), "{status:?}");
+    let encrypted = zip_entry(&output, "assets/secret/config.json");
+    assert!(encrypted.starts_with(b"TKA1"), "{encrypted:?}");
+    assert!(!encrypted.windows(12).any(|w| w == b"plain-secret"));
+    let public = zip_entry(&output, "assets/public.txt");
+    assert_eq!(public, b"visible");
+}
+
+#[test]
+fn signature_binding_is_accepted_for_protect() {
+    let dir = std::env::temp_dir().join(format!("takya-bind-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    let input = dir.join("in.dex");
+    let output = dir.join("out.dex");
+    fs::write(&input, app_dex()).unwrap();
+    let status = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--include-package",
+        "takya.fixtures",
+        "--seed",
+        "74616b79612d6e6174697665",
+        "--bind-to-signature",
+        "--bind-cert-sha256",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    ]);
+    assert!(status.status.success(), "{status:?}");
 }
 
 fn app_dex() -> Vec<u8> {

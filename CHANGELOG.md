@@ -8,6 +8,23 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Añadido
 
+- **Anti-reempaquetado nativo** ([ADR-015](docs/adr/ADR-015-anti-reempaquetado-nativo-integridad-distribuida-y-assets.md)):
+  `stringEncryption.signatureBinding` se combina con `vaultMode = "native"`.
+  `takya-runtime-jni` calcula el SHA-256 del certificado desde el APK Signing
+  Block (v2/v3) y desenvuelve `BIND` dentro del `.so`. Una re-firma no
+  descifra strings ni assets. En modo `dex` se intenta primero el digest
+  nativo y se cae a `TakyaSignature` si el `.so` no carga.
+- **Integridad distribuida** (`distributedIntegrity`, opt-in): probes
+  polimórficos `TakyaIntegrity.probe` inyectados por densidad, con
+  exclusiones, evitación de hot paths y `@TakyaIntegrityProbe`. Cada probe
+  mira un fragmento de firma, hash DEX o pin y reacciona según la política.
+- **Cifrado de assets** (`assetEncryption.globs`, opt-in): ficheros
+  `assets/` seleccionados pasan a `TKA1`. Lectura con `TakyaAssets.open` y
+  `TakyaAssetInputStream`. La clave vive en el vault; con binding depende de
+  la firma.
+- Plugin Gradle: `signatureBinding`, `distributedIntegrity { }` y
+  `assetEncryption { }`. Informe: `integrity_probes_injected`,
+  `assets_encrypted`.
 - Telemetría de amenazas opt-in y autoalojada ([ADR-014](docs/adr/ADR-014-telemetria-de-amenazas.md)):
   apagada por defecto, endpoint HTTPS del publicador pinned en
   `TakyaIntegrityPin.CONFIG` (`TKT1`), cola local acotada, lotes firmados con

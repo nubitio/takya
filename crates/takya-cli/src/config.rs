@@ -41,6 +41,10 @@ pub struct TakyaConfig {
     pub strip_source_file: bool,
     #[serde(default)]
     pub strip_debug_info: bool,
+    #[serde(default)]
+    pub distributed_integrity: DistributedIntegrityConfig,
+    #[serde(default)]
+    pub asset_encryption: AssetEncryptionConfig,
 }
 
 /// String-encryption pass settings (Stage 2 engine).
@@ -93,6 +97,52 @@ pub struct StaticStringEncryptionConfig {
     pub enabled: bool,
     #[serde(default)]
     pub fields: Vec<String>,
+}
+
+/// Opt-in distributed integrity probes (ADR-015).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DistributedIntegrityConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Percent of eligible methods that receive a probe (1–100). Default 8.
+    #[serde(default = "default_probe_density")]
+    pub density: u8,
+    #[serde(default)]
+    pub exclude_packages: Vec<String>,
+    #[serde(default)]
+    pub exclude_methods: Vec<String>,
+    #[serde(default = "default_true")]
+    pub hot_path_avoidance: bool,
+    #[serde(default)]
+    pub hot_paths: Vec<String>,
+}
+
+/// Opt-in encryption of selected `assets/` files (ADR-015).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssetEncryptionConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub globs: Vec<String>,
+}
+
+fn default_probe_density() -> u8 {
+    8
+}
+
+impl Default for DistributedIntegrityConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            density: 8,
+            exclude_packages: Vec::new(),
+            exclude_methods: Vec::new(),
+            hot_path_avoidance: true,
+            hot_paths: Vec::new(),
+        }
+    }
 }
 
 /// Resource-obfuscation settings (Stage 4).
@@ -264,6 +314,8 @@ impl Default for TakyaConfig {
             static_string_encryption: StaticStringEncryptionConfig::default(),
             strip_source_file: false,
             strip_debug_info: false,
+            distributed_integrity: DistributedIntegrityConfig::default(),
+            asset_encryption: AssetEncryptionConfig::default(),
         }
     }
 }
@@ -290,6 +342,18 @@ pub fn load_config(path: &Path) -> CliResult<TakyaConfig> {
         }
     }
     validate_telemetry(&config.telemetry, config.integrity.enabled)?;
+    if config.distributed_integrity.enabled
+        && (config.distributed_integrity.density == 0 || config.distributed_integrity.density > 100)
+    {
+        return Err(CliError::config(
+            "distributedIntegrity.density must be between 1 and 100",
+        ));
+    }
+    if config.asset_encryption.enabled && config.asset_encryption.globs.is_empty() {
+        return Err(CliError::config(
+            "assetEncryption.enabled=true requires at least one assetEncryption.globs entry",
+        ));
+    }
     Ok(config)
 }
 
@@ -369,6 +433,10 @@ pub struct ProtectOverrides {
     pub telemetry_max_queue: Option<u16>,
     pub telemetry_include_device_model: Option<bool>,
     pub telemetry_attest_key: Option<bool>,
+    pub distributed_integrity: Option<bool>,
+    pub distributed_integrity_density: Option<u8>,
+    pub asset_encryption: Option<bool>,
+    pub asset_glob: Vec<String>,
 }
 
 /// Effective protect settings after merging config and CLI flags.
@@ -384,6 +452,8 @@ pub struct ResolvedProtect {
     pub static_string_encryption: StaticStringEncryptionConfig,
     pub strip_source_file: bool,
     pub strip_debug_info: bool,
+    pub distributed_integrity: DistributedIntegrityConfig,
+    pub asset_encryption: AssetEncryptionConfig,
     pub variant: Option<String>,
     /// Bind the vault key to the signing certificate (ADR-011).
     pub signature_binding: bool,
@@ -510,6 +580,19 @@ pub fn resolve_protect(
     if let Some(value) = overrides.telemetry_attest_key {
         base.telemetry.attest_signing_key = value;
     }
+    if let Some(value) = overrides.distributed_integrity {
+        base.distributed_integrity.enabled = value;
+    }
+    if let Some(value) = overrides.distributed_integrity_density {
+        base.distributed_integrity.density = value;
+    }
+    if let Some(value) = overrides.asset_encryption {
+        base.asset_encryption.enabled = value;
+    }
+    if !overrides.asset_glob.is_empty() {
+        base.asset_encryption.globs = overrides.asset_glob;
+        base.asset_encryption.enabled = true;
+    }
     ResolvedProtect {
         mapping: base.mapping,
         report: base.report,
@@ -521,6 +604,8 @@ pub fn resolve_protect(
         static_string_encryption: base.static_string_encryption,
         strip_source_file: base.strip_source_file,
         strip_debug_info: base.strip_debug_info,
+        distributed_integrity: base.distributed_integrity,
+        asset_encryption: base.asset_encryption,
         variant: base.variant,
         signature_binding,
         bind_cert_sha256,

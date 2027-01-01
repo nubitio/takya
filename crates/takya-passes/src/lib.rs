@@ -2,7 +2,9 @@
 
 #![forbid(unsafe_code)]
 
+mod assets;
 mod crypto;
+mod distributed;
 mod error;
 mod flatten;
 mod native_vault;
@@ -16,10 +18,15 @@ mod strings;
 mod strip;
 mod vault;
 
+pub use assets::{
+    ASSET_MAGIC, asset_logical_path, decrypt_asset, encrypt_asset, glob_match, looks_encrypted,
+    should_encrypt_asset,
+};
 pub use crypto::{
     PayloadEntry, VaultPayload, decode_payload, decrypt_string, derive_key, encode_payload,
     encrypt_string, parse_seed_hex,
 };
+pub use distributed::{DistributedIntegrityPass, INTEGRITY_CLASS, PROBE_DESC};
 pub use error::{PassError, Result};
 pub use flatten::ControlFlowFlattenPass;
 pub use native_vault::{mask_native_key, unmask_native_key};
@@ -173,14 +180,25 @@ pub fn protect_app(
                 vault: &mut vault,
                 dex_name: name.clone(),
             })?;
+            DistributedIntegrityPass.run(&mut PassContext {
+                dex,
+                mapping,
+                config,
+                report,
+                vault: &mut vault,
+                dex_name: name.clone(),
+            })?;
         }
     }
-    if !vault.is_empty() {
+    let vault_needed = !vault.is_empty()
+        || config.asset_encryption_enabled
+        || (config.signature_binding && config.vault_mode.is_native());
+    if vault_needed {
         if vault_home.is_none() {
             report.warn(
                 "string_encryption",
                 "the app does not contain io.nubit.takya.runtime.TakyaStringVault: add the Takya \
-                 runtime or it will crash on the first encrypted string",
+                 runtime or it will crash on the first encrypted string or asset",
                 None,
                 None,
             );
@@ -188,7 +206,9 @@ pub fn protect_app(
         let (file_i, dex_i) = vault_home.unwrap_or((0, 0));
         vault.install(&mut containers[file_i][dex_i])?;
     }
-    if config.string_encryption_enabled && !vault.is_empty() {
+    if (config.string_encryption_enabled && !vault.is_empty())
+        || (vault_needed && config.string_encryption_enabled)
+    {
         for logical in &mut containers {
             for dex in logical {
                 rename_runtime(dex, &names)?;
