@@ -120,6 +120,68 @@ fn call_hiding_rewrites_invoke_to_trampoline() {
     );
 }
 
+/// ART rejects a class when a `move-result*` does not match what the call before it
+/// returns, and a rejected trampoline class takes down every hidden call site.
+#[test]
+fn trampolines_read_each_result_with_the_matching_move_result() {
+    let bytes = dex_with_hidden_target();
+    let mut report = TakyaReport::new();
+    let protected = protect_dex(
+        &bytes,
+        "classes.dex",
+        None,
+        &PassConfig {
+            seed: Some(b"hide-calls-seed".to_vec()),
+            string_encryption_enabled: true,
+            min_length: 100,
+            call_hiding_enabled: true,
+            call_hiding_targets: vec!["takya.fixtures.Stage1.secretApi".into()],
+            ..PassConfig::default()
+        },
+        &mut report,
+    )
+    .unwrap();
+    let parsed = parse_dex(&protected).unwrap();
+    let trampolines = parsed.class_by_descriptor(TRAMPOLINE_CLASS).unwrap();
+    let data = parsed.classes[trampolines].class_data.as_ref().unwrap();
+    let mut checked = 0;
+    for method in data
+        .direct_methods
+        .iter()
+        .chain(data.virtual_methods.iter())
+    {
+        let Some(code) = method.code.as_ref() else {
+            continue;
+        };
+        let decoded = walk_instructions(&code.insns).unwrap();
+        for pair in decoded.windows(2) {
+            let (call, next) = (&pair[0], &pair[1]);
+            if !matches!(call.opcode, 0x6e..=0x72 | 0x74..=0x78) {
+                continue;
+            }
+            let callee = &parsed.methods[call.index.unwrap() as usize];
+            let returns = parsed
+                .type_descriptor(parsed.protos[callee.proto_idx as usize].return_type_idx)
+                .unwrap();
+            let expected = match returns.as_str() {
+                "V" => continue,
+                "J" | "D" => 0x0b,
+                desc if desc.starts_with('L') || desc.starts_with('[') => 0x0c,
+                _ => 0x0a,
+            };
+            if matches!(next.opcode, 0x0a..=0x0c) {
+                assert_eq!(
+                    next.opcode, expected,
+                    "the result of a call returning {returns} is read with opcode {:#04x}",
+                    next.opcode
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked >= 2, "expected the invoke and the unboxing call");
+}
+
 #[test]
 fn call_hiding_requires_targets() {
     let bytes = dex_with_hidden_target();

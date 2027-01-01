@@ -618,7 +618,7 @@ fn emit_trampoline(ctx: &mut PassContext<'_>, spec: &TrampolineSpec) -> Result<C
     insns.push(0x0977);
     insns.push(invoke_idx);
     insns.push(0);
-    insns.push(0x0a | (10 << 8)); // move-result-object v10
+    insns.push(0x0c | (10 << 8)); // move-result-object v10
     emit_return(ctx, &mut insns, spec)?;
     Ok(CodeItem {
         registers_size,
