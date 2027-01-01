@@ -24,12 +24,13 @@ if missing:
 PY
 
 # Leaf crates (no unpublished Takya dependencies) can dry-run against crates.io.
-for crate in takya-dex takya-mapping takya-res takya-attestation takya-vm; do
+for crate in takya-dex takya-mapping takya-res takya-attestation; do
   cargo publish --dry-run -p "$crate" --locked
 done
 
 # Dependent crates cannot be packaged until their Takya dependencies exist on crates.io.
 # `cargo package --list` still checks that the crate metadata and file list are coherent.
-for crate in takya-passes takya-integrity takya-cli; do
+# takya-vm depends on takya-dex when the default `translate` feature is on.
+for crate in takya-vm takya-passes takya-integrity takya-cli; do
   cargo package -p "$crate" --locked --list >/dev/null
 done
