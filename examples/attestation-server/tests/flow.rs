@@ -216,6 +216,194 @@ async fn revocation_offline_snapshot_loads() {
     assert!(!fetch.list.entries.is_empty());
 }
 
+#[tokio::test]
+async fn ios_challenge_is_single_use() {
+    let generated = generate_chain(&FixtureSpec::default());
+    let state = test_state(
+        &generated,
+        FakePlayIntegrityClient::allowing(&generated.package_name, "unused"),
+    );
+    let app = router(state);
+    let challenge_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/ios/challenge")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(challenge_res.status(), StatusCode::OK);
+    let challenge = json_body(challenge_res).await["challenge"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let body = serde_json::json!({
+        "challenge": challenge,
+        "key_id": "YQ==",
+        "attestation": "YQ==",
+    });
+    let first = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/ios/attest")
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    let first_json = json_body(first).await;
+    assert_eq!(first_json["decision"], "deny");
+
+    let replay = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/ios/attest")
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn ios_real_fixture_attest_and_assert() {
+    use base64::Engine;
+    use takya_app_attest::Environment;
+
+    let generated = generate_chain(&FixtureSpec::default());
+    let state = test_state(
+        &generated,
+        FakePlayIntegrityClient::allowing(&generated.package_name, "unused"),
+    )
+    .with_ios(
+        "6MURL8TA57".into(),
+        "de.vincent-haupert.apple-appattest-poc".into(),
+        Environment::Development,
+        Box::new(takya_attestation_server::FakeDeviceCheckClient {
+            response: Ok(takya_attestation_server::DeviceCheckVerdict {
+                bit0: Some(false),
+                bit1: Some(false),
+                last_update_time: None,
+            }),
+        }),
+    )
+    .with_now_override(1_611_404_013);
+
+    let fixture: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../crates/takya-app-attest/testdata/real/veehaitch-ios-14.4.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let client_data = base64::engine::general_purpose::STANDARD
+        .decode(fixture["attestation"]["clientDataBase64"].as_str().unwrap())
+        .unwrap();
+    let challenge = hex::encode(&client_data);
+    state.seed_challenge(&challenge, 1_611_404_013 + 300);
+
+    let app = router(state.clone());
+    let attest_body = serde_json::json!({
+        "challenge": challenge,
+        "key_id": fixture["attestation"]["keyIdBase64"],
+        "attestation": fixture["attestation"]["attestationBase64"],
+    });
+    let attest = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/ios/attest")
+                .header("content-type", "application/json")
+                .body(Body::from(attest_body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(attest.status(), StatusCode::OK);
+    let attest_json = json_body(attest).await;
+    assert_eq!(attest_json["decision"], "allow", "{attest_json}");
+
+    let assert_challenge = hex::encode(&client_data);
+    state.seed_challenge(&assert_challenge, 1_611_404_013 + 300);
+    let assert_body = serde_json::json!({
+        "challenge": assert_challenge,
+        "key_id": fixture["assertion"]["keyIdBase64"],
+        "assertion": fixture["assertion"]["assertionBase64"],
+        "client_data": fixture["assertion"]["clientDataBase64"],
+    });
+    let asserted = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/ios/assert")
+                .header("content-type", "application/json")
+                .body(Body::from(assert_body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(asserted.status(), StatusCode::OK);
+    let assert_json = json_body(asserted).await;
+    assert_eq!(assert_json["decision"], "allow", "{assert_json}");
+    assert_eq!(assert_json["counter"], 1);
+}
+
+#[tokio::test]
+async fn ios_devicecheck_fallback_without_apple_credentials_denies() {
+    let generated = generate_chain(&FixtureSpec::default());
+    let state = test_state(
+        &generated,
+        FakePlayIntegrityClient::allowing(&generated.package_name, "unused"),
+    );
+    let app = router(state);
+    let challenge_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/ios/challenge")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let challenge = json_body(challenge_res).await["challenge"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let body = serde_json::json!({
+        "challenge": challenge,
+        "device_token": "dG9rZW4=",
+    });
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/ios/devicecheck")
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let json = json_body(res).await;
+    assert_eq!(json["decision"], "deny");
+}
+
 #[allow(dead_code)]
 fn _keep() {
     let _ = Arc::new(1);

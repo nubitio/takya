@@ -410,6 +410,38 @@ cargo run -p takya-telemetry-server
 Un dispositivo comprometido puede no enviar nada. La ausencia de eventos es
 una señal, no una prueba de limpieza.
 
+## 10. App Attest en iOS (fase 2)
+
+Detalle: [ADR-019](adr/ADR-019-app-attest-en-ios.md) y [ios/README.md](../ios/README.md).
+El cliente `TakyaAppAttest` genera la clave, atesta y firma aserciones. El
+backend verifica. No verifiques el objeto solo en el teléfono.
+
+1. Activa App Attest en el App ID y el entitlement
+   `com.apple.developer.devicecheck.appattest-environment`
+   (`development` en depuración, `production` en App Store / TestFlight).
+2. El backend emite un challenge de un solo uso (`POST /v1/ios/challenge`).
+3. La app llama a `attestIfNeeded` una vez y guarda el `keyId` en Keychain.
+4. En peticiones sensibles, `assertion(for:)` firma el payload ligado al
+   challenge. El servidor exige contador estrictamente creciente.
+5. Si App Attest no está soportado (simulador, dispositivo antiguo), el
+   cliente puede caer a DeviceCheck. Validar el token exige credenciales
+   de Apple; sin ellas el servidor de referencia deniega.
+
+```bash
+export TAKYA_IOS_TEAM_ID=ABCDE12345
+export TAKYA_IOS_BUNDLE_ID=com.example.app
+export TAKYA_IOS_APP_ATTEST_ENV=production
+cargo run -p takya-attestation-server
+```
+
+La raíz embebida es la Apple App Attestation Root CA
+(<https://www.apple.com/certificateauthority/Apple_App_Attestation_Root_CA.pem>).
+Desarrollo y producción no se mezclan. El receipt se guarda; el refresco y
+`riskMetric` son opcionales y no se llaman en esta entrega.
+
+**La verificación de extremo a extremo requiere un iPhone físico.** El
+simulador no produce objetos anclados en la raíz de Apple.
+
 ## 7. Polimorfismo por build (principio de Kerckhoffs)
 
 El código de Takya es público. Un APK concreto no debe poder revertirse con un script genérico que asuma nombres, índices o IDs fijos. Cada `takya protect` deriva de una **semilla maestra de 32 bytes**:

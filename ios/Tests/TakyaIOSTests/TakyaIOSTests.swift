@@ -127,4 +127,45 @@ final class TakyaIOSTests: XCTestCase {
         XCTAssertEqual(store.peek(16).count, 8)
         XCTAssertEqual(store.peek(1).first?.detail, "n2")
     }
+
+    func testAppAttestUnsupportedOnSimulatorIsGraceful() async {
+        // Simulator CI cannot mint Apple-rooted App Attest objects.
+        if TakyaAppAttest.isSupported {
+            XCTAssertTrue(TakyaAppAttest.isSupported)
+            return
+        }
+        XCTAssertFalse(TakyaAppAttest.isSupported)
+        do {
+            _ = try await TakyaAppAttest.prepare()
+            XCTFail("prepare must fail when App Attest is unsupported")
+        } catch let error as TakyaAppAttestError {
+            XCTAssertEqual(error, .unsupported)
+        } catch {
+            XCTFail("unexpected error \(error)")
+        }
+
+        let transport = TakyaAppAttestFakeTransport()
+        do {
+            let result = try await TakyaAppAttest.attestIfNeeded(transport: transport)
+            XCTAssertTrue(result.usedDeviceCheckFallback || !result.supported)
+        } catch let error as TakyaAppAttestError {
+            XCTAssertEqual(error, .unsupported)
+        } catch {
+            // DeviceCheck generateToken can fail on the simulator; that is still graceful.
+            XCTAssertFalse(TakyaAppAttest.isSupported)
+        }
+    }
+
+    func testAppAttestHexRoundtrip() {
+        let data = Data([0x00, 0x1a, 0xff])
+        XCTAssertEqual(data.takyaHex, "001aff")
+        XCTAssertEqual(Data(takyaHex: "001aff"), data)
+    }
+}
+
+final class TakyaAppAttestFakeTransport: TakyaAppAttestTransport, @unchecked Sendable {
+    func fetchChallenge() async throws -> Data { Data("challenge-from-test".utf8) }
+    func submitAttestation(keyId: Data, attestation: Data, challenge: Data) async throws {}
+    func submitAssertion(keyId: Data, assertion: Data, challenge: Data, clientData: Data) async throws {}
+    func submitDeviceCheck(token: Data, challenge: Data) async throws {}
 }

@@ -20,9 +20,11 @@ Takya no endurece una app si el integrador no ejecuta `takya protect` / el
 plugin, no incluye `takya-runtime-android` cuando hace falta, o no invoca
 `TakyaIntegrity.check` / no verifica la atestación en el backend.
 
-En iOS (preview, fase 1) el integrador tiene que enlazar `TakyaIOS`, llamar
-a `TakyaIntegrity.check` y, si aplica, verificar App Attest en servidor
-cuando exista la fase 2. **La fase 1 no ofusca código Swift ni Mach-O.**
+En iOS (preview) el integrador tiene que enlazar `TakyaIOS`, llamar
+a `TakyaIntegrity.check` y verificar App Attest en servidor
+([ADR-019](adr/ADR-019-app-attest-en-ios.md)). **La fase 1 no ofusca código
+Swift ni Mach-O.** La verificación real de App Attest requiere un
+dispositivo físico.
 
 ## Controles MASVS-RESILIENCE
 
@@ -57,15 +59,16 @@ mecanismo; no significa que un laboratorio no pueda saltárselo.
 | Overlay / tapjacking, accesibilidad abusiva, captura de pantalla | RESILIENCE-1 / plataforma | **parcial** | Helpers `TakyaScreenGuard` (`filterTouchesWhenObscured`, `FLAG_SECURE`, `HIDE_OVERLAY_WINDOWS`, `ScreenCaptureCallback`) y chequeos opt-in. `QUERY_ALL_PACKAGES` no se usa. La app tiene que llamar a los helpers en las vistas sensibles. |
 | Telemetría de amenazas autoalojada | RESILIENCE-1 / 2 | **parcial** | Opt-in `telemetry { endpoint }` pinned en el DEX ([ADR-014](adr/ADR-014-telemetria-de-amenazas.md)). Lotes firmados, cola local, colector de referencia. Un dispositivo comprometido puede suprimir eventos. |
 
-## Controles iOS (fase 1, preview)
+## Controles iOS (preview, fases 1 y 2)
 
 MASTG tiene pruebas iOS equivalentes. El estado describe el SDK de runtime,
 no un binario ofuscado. Nada de esto se ha medido en un iPhone físico en
-este árbol; CI cubre el simulador.
+este árbol; CI cubre el simulador. App Attest de extremo a extremo no se
+ha ejecutado en hardware.
 
 | Control | Estado | Qué aporta TakyaIOS | Qué falta |
 |---|---|---|---|
-| MASVS-RESILIENCE-1 (plataforma) | **parcial** | Jailbreak opt-in (ficheros, sandbox, dylibs, esquemas URL solo si el host los declara), simulador opt-in, captura `UIScreen.isCaptured`. | Heurísticas de cliente, evadibles. App Attest / DeviceCheck no están en esta fase. |
+| MASVS-RESILIENCE-1 (plataforma) | **parcial** | Jailbreak opt-in (ficheros, sandbox, dylibs, esquemas URL solo si el host los declara), simulador opt-in, captura `UIScreen.isCaptured`. App Attest verificable en backend (`takya-app-attest`, challenge de un solo uso, binding `teamId.bundleId`, contador). DeviceCheck como fallback cuando App Attest no está soportado. | Heurísticas de cliente, evadibles. App Attest no identifica al usuario ni sustituye autorización. DeviceCheck exige credenciales de Apple. Receipt / `riskMetric` no se refrescan aquí. El flujo generateKey → attest → assert no se ha corrido en un iPhone físico en este árbol. |
 | MASVS-RESILIENCE-2 (anti-tampering) | **parcial** | `LC_CODE_SIGNATURE`, pin de Bundle ID / Team ID, señal de `embedded.mobileprovision`. Políticas `report_only` / `callback` / `fail_fast`. | No hay re-firma ligada al vault. App Store omite el perfil: el Team ID puede no leerse. |
 | MASVS-RESILIENCE-3 (anti-análisis estático) | **no cubre** | El vault Rust está preparado, pero la fase 1 **no cifra strings ni ofusca código**. | Fase 3 (pases LLVM). El binario Swift sigue legible. |
 | MASVS-RESILIENCE-4 (anti-análisis dinámico) | **parcial** | `sysctl` `P_TRACED`; Frida (imágenes, puertos 27042/27043, heurística de símbolos); `PT_DENY_ATTACH` opt-in, no App Store. | Sin anti-debug continuo. Frida renombrado puede no verse. |
@@ -98,4 +101,5 @@ Referencias internas: [ADR-006](adr/ADR-006-integridad-runtime-y-modelo-de-amena
 [ADR-017](adr/ADR-017-virtualizacion-de-codigo.md),
 [ADR-016](adr/ADR-016-mba-y-ocultacion-de-llamadas.md),
 [ADR-018](adr/ADR-018-soporte-ios.md),
+[ADR-019](adr/ADR-019-app-attest-en-ios.md),
 [production-guide.md](production-guide.md).

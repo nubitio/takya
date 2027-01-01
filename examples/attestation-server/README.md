@@ -1,7 +1,8 @@
-# Servidor de referencia: Key Attestation + Play Integrity
+# Servidor de referencia: Key Attestation + Play Integrity + App Attest
 
 Backend de ejemplo (`publish = false`) para apps de fintech / microcrédito.
 No contiene secretos. Play Integrity usa `GOOGLE_APPLICATION_CREDENTIALS`.
+Las rutas iOS no mezclan raíces ni políticas con Android.
 
 ## Flujo
 
@@ -19,6 +20,26 @@ No contiene secretos. Play Integrity usa `GOOGLE_APPLICATION_CREDENTIALS`.
 | `PLAY_RECOGNIZED` + `MEETS_DEVICE_INTEGRITY` (o `MEETS_STRONG_INTEGRITY`) + nonce | `allow` |
 | Solo `MEETS_BASIC_INTEGRITY`, o `UNLICENSED` | `step_up` |
 | Token mal ligado, `UNEVALUATED` / app no reconocida, dispositivo sin integridad | `deny` |
+
+## iOS: App Attest
+
+1. `POST /v1/ios/challenge` emite un challenge hex de un solo uso (mismo
+   TTL de 5 minutos que el nonce Android).
+2. `POST /v1/ios/attest` consume el challenge, verifica el objeto con
+   `takya-app-attest` y guarda `keyId`, clave pública, contador y receipt.
+3. `POST /v1/ios/assert` verifica la aserción y exige contador creciente.
+4. `POST /v1/ios/devicecheck` es el fallback. Sin credenciales de Apple
+   (`APPLE_DEVICECHECK_*`) la decisión es `deny`.
+
+```bash
+export TAKYA_IOS_TEAM_ID=ABCDE12345
+export TAKYA_IOS_BUNDLE_ID=com.example.app
+export TAKYA_IOS_APP_ATTEST_ENV=development   # o production
+```
+
+El estado iOS es en memoria, igual que los nonces. Producción debe
+persistirlo. La verificación real de App Attest requiere un dispositivo
+físico; el simulador no produce objetos anclados en la raíz de Apple.
 
 ## Arranque
 
