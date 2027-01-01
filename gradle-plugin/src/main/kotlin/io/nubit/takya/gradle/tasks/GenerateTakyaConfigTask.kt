@@ -168,6 +168,18 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     abstract val assetEncryptionGlobs: ListProperty<String>
 
     @get:Input
+    abstract val codeVirtualizationEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val codeVirtualizationMethods: ListProperty<String>
+
+    @get:Input
+    abstract val codeVirtualizationOnUnsupported: Property<String>
+
+    @get:Input
+    abstract val codeVirtualizationEncryptBytecode: Property<Boolean>
+
+    @get:Input
     abstract val arithmeticObfuscationEnabled: Property<Boolean>
 
     @get:Input
@@ -244,6 +256,10 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 distributedIntegrityHotPaths = distributedIntegrityHotPaths.get(),
                 assetEncryptionEnabled = assetEncryptionEnabled.get(),
                 assetEncryptionGlobs = assetEncryptionGlobs.get(),
+                codeVirtualizationEnabled = codeVirtualizationEnabled.get(),
+                codeVirtualizationMethods = codeVirtualizationMethods.get(),
+                codeVirtualizationOnUnsupported = codeVirtualizationOnUnsupported.get(),
+                codeVirtualizationEncryptBytecode = codeVirtualizationEncryptBytecode.get(),
                 arithmeticObfuscationEnabled = arithmeticObfuscationEnabled.get(),
                 arithmeticObfuscationMethods = arithmeticObfuscationMethods.get(),
                 arithmeticObfuscationIntensity = arithmeticObfuscationIntensity.get(),

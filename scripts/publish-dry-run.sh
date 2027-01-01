@@ -30,6 +30,7 @@ done
 
 # Dependent crates cannot be packaged until their Takya dependencies exist on crates.io.
 # `cargo package --list` still checks that the crate metadata and file list are coherent.
-for crate in takya-passes takya-integrity takya-cli; do
+# takya-vm depends on takya-dex when the default `translate` feature is on.
+for crate in takya-vm takya-passes takya-integrity takya-cli; do
   cargo package -p "$crate" --locked --list >/dev/null
 done

@@ -184,6 +184,23 @@ fn collect_class(
             if !caller_selected {
                 continue;
             }
+            if crate::virtualize::selected_for_virtualize(
+                ctx.dex,
+                ctx.mapping,
+                ctx.config,
+                class_i,
+                method.method_idx,
+            ) {
+                ctx.report.warn(
+                    "call_hiding",
+                    format!(
+                        "{original}.{method_name}: skipped (virtualization wins over call hiding)"
+                    ),
+                    Some(original.clone()),
+                    Some(method_name.clone()),
+                );
+                continue;
+            }
             collect_method(ctx, class_i, direct, method_i, code, hidden)?;
         }
     }

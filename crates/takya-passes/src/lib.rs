@@ -19,6 +19,7 @@ mod statics;
 mod strings;
 mod strip;
 mod vault;
+mod virtualize;
 
 pub use arithmetic::{ARITHMETIC_DESC, ArithmeticIntensity, ArithmeticObfuscationPass};
 pub use assets::{
@@ -44,6 +45,7 @@ pub use vault::{
     ENCRYPT_DESC, FLATTEN_DESC, KEEP_DESC, NATIVE_BRIDGE_CLASS, STRINGS_CLASS, StringVault,
     VAULT_CLASS,
 };
+pub use virtualize::{VIRTUALIZE_DESC, VM_CLASS, VM_VAULT_CLASS, selected_for_virtualize};
 
 use takya_dex::{DexFile, parse_container, verify_container, write_container};
 use takya_mapping::{DexStats, MappingFile, TakyaReport};
@@ -256,6 +258,7 @@ pub fn protect_app(
             })?;
         }
     }
+    crate::virtualize::virtualize_app(&mut containers, mapping, config, &build.master, report)?;
     let vault_needed = !vault.is_empty()
         || config.asset_encryption_enabled
         || (config.signature_binding && config.vault_mode.is_native());

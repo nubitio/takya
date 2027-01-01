@@ -64,6 +64,10 @@ class TakyaConfigJsonTest {
                     distributedIntegrityHotPaths = emptyList(),
                     assetEncryptionEnabled = false,
                     assetEncryptionGlobs = emptyList(),
+                    codeVirtualizationEnabled = false,
+                    codeVirtualizationMethods = emptyList(),
+                    codeVirtualizationOnUnsupported = "error",
+                    codeVirtualizationEncryptBytecode = true,
                     arithmeticObfuscationEnabled = false,
                     arithmeticObfuscationMethods = emptyList(),
                     arithmeticObfuscationIntensity = "medium",
@@ -144,6 +148,12 @@ class TakyaConfigJsonTest {
                 "enabled": false,
                 "globs": []
               },
+              "codeVirtualization": {
+                "enabled": false,
+                "methods": [],
+                "onUnsupported": "error",
+                "encryptBytecode": true
+              },
               "arithmeticObfuscation": {
                 "enabled": false,
                 "methods": [],
@@ -218,6 +228,10 @@ class TakyaConfigJsonTest {
                     distributedIntegrityHotPaths = emptyList(),
                     assetEncryptionEnabled = false,
                     assetEncryptionGlobs = emptyList(),
+                    codeVirtualizationEnabled = false,
+                    codeVirtualizationMethods = emptyList(),
+                    codeVirtualizationOnUnsupported = "error",
+                    codeVirtualizationEncryptBytecode = true,
                     arithmeticObfuscationEnabled = false,
                     arithmeticObfuscationMethods = emptyList(),
                     arithmeticObfuscationIntensity = "medium",

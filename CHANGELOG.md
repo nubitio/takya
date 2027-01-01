@@ -8,6 +8,15 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Añadido
 
+- **Virtualización de código, fase 1** ([ADR-017](docs/adr/ADR-017-virtualizacion-de-codigo.md)):
+  `@TakyaVirtualize` o `codeVirtualization.methods` sustituye el cuerpo de
+  métodos estáticos puros por un stub que llama al intérprete nativo.
+  ISA aleatoria por build (opcodes, operandos, handlers), blobs `TKVA`
+  cifrados con ChaCha20 y binding opcional a la firma. `onUnsupported`
+  (`error` por defecto) rechaza métodos fuera del subconjunto. Informe:
+  `methods_virtualized`. Requiere el AAR y `libtakya_runtime_jni.so`.
+  Si un método también está marcado para MBA u ocultación de llamadas,
+  gana la virtualización.
 - **Ofuscación aritmética MBA** (`arithmeticObfuscation`, `@TakyaObfuscateArithmetic`;
   [ADR-016](docs/adr/ADR-016-mba-y-ocultacion-de-llamadas.md)): reescribe
   constantes y operaciones wrapping `int`/`long` con identidades MBA y

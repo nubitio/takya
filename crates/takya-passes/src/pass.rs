@@ -68,6 +68,14 @@ pub struct PassConfig {
     /// Encrypt matching `assets/` entries. Off by default.
     pub asset_encryption_enabled: bool,
     pub asset_encryption_globs: Vec<String>,
+    /// Virtualize annotated / listed methods (ADR-017). Annotation selection
+    /// still runs when this is false; the flag is reserved for a future
+    /// global switch and currently unused as a hard gate.
+    pub virtualize_enabled: bool,
+    pub virtualize_methods: Vec<String>,
+    /// `error` (default) or `warn` when a selected method is outside phase 1.
+    pub virtualize_on_unsupported: String,
+    pub virtualize_encrypt: bool,
     /// MBA / opaque-constant rewrite. Off by default; annotations still apply.
     pub arithmetic_enabled: bool,
     pub arithmetic_methods: Vec<String>,
@@ -108,6 +116,10 @@ impl Default for PassConfig {
             distributed_integrity_hot_paths: Vec::new(),
             asset_encryption_enabled: false,
             asset_encryption_globs: Vec::new(),
+            virtualize_enabled: false,
+            virtualize_methods: Vec::new(),
+            virtualize_on_unsupported: "error".into(),
+            virtualize_encrypt: true,
             arithmetic_enabled: false,
             arithmetic_methods: Vec::new(),
             arithmetic_intensity: "medium".into(),

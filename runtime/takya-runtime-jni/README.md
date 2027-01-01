@@ -1,6 +1,6 @@
 # takya-runtime-jni
 
-Native integrity checks for Takya, loaded by `io.nubit.takya.runtime.TakyaNativeBridge`.
+Native integrity checks and the phase-1 VM interpreter for Takya, loaded by `io.nubit.takya.runtime.TakyaNativeBridge`.
 
 ## Host Linux build (CI)
 

@@ -17,6 +17,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 jni = { version = "0.21", default-features = false }
 sha2 = "0.10"
+takya-vm = { path = "../../crates/takya-vm", default-features = false }
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }

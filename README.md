@@ -16,9 +16,10 @@ Versión publicada: [v1.1.0](https://github.com/nubitio/takya/releases/tag/v1.1.
 | Capacidad | Qué cubre |
 |---|---|
 | **Motor DEX** | Parseo, IR, reescritura y verificación de DEX v035–v041 (incluye contenedor), multidex, Adler-32 y SHA-1. |
-| **Pases DEX** | Cifrado de strings, ofuscación de recursos, integridad embebida, aplanado opt-in, MBA opt-in, ocultación de llamadas y recorte de `SourceFile`. |
+| **Pases DEX** | Cifrado de strings, ofuscación de recursos, integridad embebida, aplanado opt-in, MBA opt-in, ocultación de llamadas, virtualización opt-in y recorte de `SourceFile`. |
 | **Polimorfismo por build** | Semilla `OsRng` por defecto, o `--seed` / `TAKYA_BUILD_SEED` para builds reproducibles. Claves, particiones de bóveda y nombres sintéticos cambian entre builds. La semilla no entra en el APK. Principio de Kerckhoffs: el algoritmo es público. |
 | **`@TakyaFlatten`** | Aplanado de control de flujo opt-in, por anotación (plugin) o por lista/patrón en `controlFlowFlattening.methods`. Un gate de liveness prioriza que el DEX pase el verificador de ART. |
+| **`@TakyaVirtualize`** | Virtualización opt-in (fase 1): métodos estáticos puros pasan a un stub DEX y un intérprete nativo con ISA aleatoria por build. Ver [ADR-017](docs/adr/ADR-017-virtualizacion-de-codigo.md). |
 | **`@TakyaObfuscateArithmetic`** | MBA y constantes opacas opt-in (`arithmeticObfuscation`). Intensidad `low`/`medium`/`high`. Conserva overflow wrapping y la máscara de desplazamientos. Ver [ADR-016](docs/adr/ADR-016-mba-y-ocultacion-de-llamadas.md). |
 | **`@TakyaHideCalls`** | Ocultación opt-in de `invoke-*` hacia `callHiding.targets`. Trampolines + `TakyaCalls` (vault, caché, `MethodHandle` en API 26+). |
 | **Cifrado de strings** | Literales `const-string` elegibles a una bóveda ChaCha20, clave por build, exclusiones para reflexión, enums, Compose y JNI. Modos de bóveda `dex` y `native`. Opt-in `signatureBinding` / `--bind-to-signature`: la clave se envuelve con la huella del certificado. En modo `native` el `.so` calcula el digest desde el APK Signing Block. Una re-firma no descifra. |
@@ -111,6 +112,7 @@ takya verify-attestation --chain chain.pem --challenge "$NONCE" \
   "stringEncryption": { "enabled": true },
   "resourceObfuscation": { "enabled": true, "dryRun": true },
   "controlFlowFlattening": { "enabled": false },
+  "codeVirtualization": { "enabled": false, "methods": [], "onUnsupported": "error" },
   "integrity": {
     "enabled": true,
     "policy": "report_only",
@@ -159,6 +161,9 @@ takya {
             }
             controlFlowFlattening {
                 enabled.set(true) // también @TakyaFlatten en el código
+            }
+            codeVirtualization {
+                enabled.set(true) // también @TakyaVirtualize en el código
             }
             resourceObfuscation {
                 enabled.set(true)

@@ -100,6 +100,16 @@ fn obfuscate_dex(ctx: &mut PassContext<'_>) -> Result<PassReport> {
                 if !selected {
                     continue;
                 }
+                if crate::virtualize::selected_for_virtualize(
+                    ctx.dex,
+                    ctx.mapping,
+                    ctx.config,
+                    class_i,
+                    method.method_idx,
+                ) {
+                    skip(ctx, &original, &method_name, "virtualization wins over MBA");
+                    continue;
+                }
                 if method.access_flags & ACC_CONSTRUCTOR != 0
                     || method_name == "<init>"
                     || method_name == "<clinit>"
