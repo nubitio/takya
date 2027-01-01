@@ -56,6 +56,159 @@ public final class TakyaIntegrity {
         return check(context, null);
     }
 
+    /**
+     * Distributed integrity probe injected by {@code takya protect}. {@code token}
+     * selects a fragment kind and index so each call-site checks a different
+     * slice of the signature, DEX hash or pin. A mismatch follows the pinned
+     * policy. Host / missing-pin environments return without reacting.
+     */
+    public static void probe(int token) {
+        try {
+            TakyaIntegrityConfig config = TakyaIntegrityConfig.parse(TakyaIntegrityPin.CONFIG);
+            if (config == null) {
+                return;
+            }
+            Context context = currentApplication();
+            if (context == null) {
+                return;
+            }
+            int kind = token & 3;
+            int index = (token >>> 2) & 31;
+            boolean ok = true;
+            if (kind == 0 && config.expectedCertSha256 != null && !config.expectedCertSha256.isEmpty()) {
+                byte[] actual = nativeOrJavaCert(context);
+                byte[] expected = hexToBytes(config.expectedCertSha256);
+                ok = actual != null
+                        && expected != null
+                        && index < actual.length
+                        && index < expected.length
+                        && actual[index] == expected[index];
+            } else if (kind == 1 && config.checkDex) {
+                byte[] digest = cachedDexDigest(context);
+                TakyaIntegrityManifest manifest = loadManifest(context, new ArrayList<String>());
+                if (digest == null || manifest == null || manifest.dexHashes.isEmpty()) {
+                    ok = false;
+                } else {
+                    byte[] expected = hexToBytes(manifest.dexHashes.get(0));
+                    ok = expected != null
+                            && digest[index % digest.length] == expected[index % expected.length];
+                }
+            } else if (kind == 2) {
+                byte[] pin = TakyaIntegrityPin.CONFIG;
+                ok = pin != null && pin.length >= 38 && pin[index % 4] == "TKI1".charAt(index % 4);
+            }
+            if (!ok) {
+                TakyaIntegrityResult result = check(context);
+                if (result != null && !result.valid) {
+                    return;
+                }
+                // Fragment mismatch with an otherwise valid full check still
+                // follows policy so a patched check() is not the only gate.
+                TakyaIntegrityPolicy policy = TakyaIntegrityConfig.policyOf(config);
+                TakyaIntegritySignals.applyPolicy(
+                        policy,
+                        new TakyaIntegrityResult(
+                                false,
+                                false,
+                                kind != 1,
+                                false,
+                                false,
+                                false,
+                                false,
+                                TakyaNativeBridge.isAvailable(),
+                                java.util.Collections.singletonList("distributed integrity probe mismatch")),
+                        null);
+            }
+        } catch (Throwable ignored) {
+            // A probe must not crash a hot path because of a missing API.
+        }
+    }
+
+    private static volatile byte[] cachedDex;
+
+    private static byte[] cachedDexDigest(Context context) {
+        byte[] hit = cachedDex;
+        if (hit != null) {
+            return hit;
+        }
+        try {
+            String dir = context.getApplicationInfo().sourceDir;
+            if (dir == null) {
+                return null;
+            }
+            java.util.zip.ZipFile zip = new java.util.zip.ZipFile(dir);
+            try {
+                java.util.zip.ZipEntry entry = zip.getEntry("classes.dex");
+                if (entry == null) {
+                    return null;
+                }
+                InputStream in = zip.getInputStream(entry);
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    digest.update(buf, 0, n);
+                }
+                in.close();
+                cachedDex = digest.digest();
+                return cachedDex;
+            } finally {
+                zip.close();
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static byte[] nativeOrJavaCert(Context context) {
+        if (TakyaNativeBridge.isAvailable()) {
+            byte[] nativeDigest = TakyaNativeBridge.certSha256();
+            if (nativeDigest != null && nativeDigest.length == 32) {
+                return nativeDigest;
+            }
+        }
+        try {
+            return signingCertSha256Bytes(context);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Context currentApplication() {
+        try {
+            Object app =
+                    Class.forName("android.app.ActivityThread")
+                            .getMethod("currentApplication")
+                            .invoke(null);
+            if (app instanceof Context) {
+                return (Context) app;
+            }
+        } catch (Throwable ignored) {
+            // Fall through.
+        }
+        return null;
+    }
+
+    private static byte[] hexToBytes(String hex) {
+        if (hex == null) {
+            return null;
+        }
+        String normalized = hex.replace(":", "").replace(" ", "");
+        if (normalized.length() != 64) {
+            return null;
+        }
+        byte[] out = new byte[32];
+        for (int i = 0; i < 32; i++) {
+            int hi = Character.digit(normalized.charAt(i * 2), 16);
+            int lo = Character.digit(normalized.charAt(i * 2 + 1), 16);
+            if (hi < 0 || lo < 0) {
+                return null;
+            }
+            out[i] = (byte) ((hi << 4) | lo);
+        }
+        return out;
+    }
+
     public static TakyaIntegrityResult check(Context context, Callback callback) {
         TakyaIntegrityConfig config = TakyaIntegrityConfig.parse(TakyaIntegrityPin.CONFIG);
         TakyaIntegrityResult result = evaluate(context, config);

@@ -57,6 +57,17 @@ pub struct PassConfig {
     pub static_string_fields: Vec<String>,
     pub strip_source_file: bool,
     pub strip_debug_info: bool,
+    /// Inject polymorphic integrity probes (ADR-015). Off by default.
+    pub distributed_integrity_enabled: bool,
+    /// Percent of eligible methods that receive a probe (1–100).
+    pub distributed_integrity_density: u8,
+    pub distributed_integrity_exclude_packages: Vec<String>,
+    pub distributed_integrity_exclude_methods: Vec<String>,
+    pub distributed_integrity_hot_path_avoidance: bool,
+    pub distributed_integrity_hot_paths: Vec<String>,
+    /// Encrypt matching `assets/` entries. Off by default.
+    pub asset_encryption_enabled: bool,
+    pub asset_encryption_globs: Vec<String>,
 }
 
 impl Default for PassConfig {
@@ -80,6 +91,14 @@ impl Default for PassConfig {
             static_string_fields: Vec::new(),
             strip_source_file: false,
             strip_debug_info: false,
+            distributed_integrity_enabled: false,
+            distributed_integrity_density: 8,
+            distributed_integrity_exclude_packages: Vec::new(),
+            distributed_integrity_exclude_methods: Vec::new(),
+            distributed_integrity_hot_path_avoidance: true,
+            distributed_integrity_hot_paths: Vec::new(),
+            asset_encryption_enabled: false,
+            asset_encryption_globs: Vec::new(),
         }
     }
 }

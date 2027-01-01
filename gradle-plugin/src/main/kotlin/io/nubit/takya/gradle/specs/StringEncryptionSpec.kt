@@ -30,4 +30,8 @@ abstract class StringEncryptionSpec @Inject constructor(objects: ObjectFactory) 
     /** Also encrypt enum constant names and constructor arguments. Off by default. */
     @get:Input
     val enumInitializers: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+    /** Bind the vault key to the signing certificate (ADR-011 / ADR-015). Off by default. */
+    @get:Input
+    val signatureBinding: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
 }

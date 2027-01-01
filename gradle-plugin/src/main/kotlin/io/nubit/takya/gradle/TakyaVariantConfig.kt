@@ -1,6 +1,8 @@
 package io.nubit.takya.gradle
 
+import io.nubit.takya.gradle.specs.AssetEncryptionSpec
 import io.nubit.takya.gradle.specs.ControlFlowFlatteningSpec
+import io.nubit.takya.gradle.specs.DistributedIntegritySpec
 import io.nubit.takya.gradle.specs.IntegritySpec
 import io.nubit.takya.gradle.specs.ResourceObfuscationSpec
 import io.nubit.takya.gradle.specs.SigningSpec
@@ -43,6 +45,13 @@ abstract class TakyaVariantConfig @Inject constructor(
     val staticStringEncryption: StaticStringEncryptionSpec =
         objects.newInstance(StaticStringEncryptionSpec::class.java)
 
+    @get:Nested
+    val distributedIntegrity: DistributedIntegritySpec =
+        objects.newInstance(DistributedIntegritySpec::class.java)
+
+    @get:Nested
+    val assetEncryption: AssetEncryptionSpec = objects.newInstance(AssetEncryptionSpec::class.java)
+
     val stripSourceFile: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
     val stripDebugInfo: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
 
@@ -74,5 +83,13 @@ abstract class TakyaVariantConfig @Inject constructor(
 
     fun staticStringEncryption(action: Action<in StaticStringEncryptionSpec>) {
         action.execute(staticStringEncryption)
+    }
+
+    fun distributedIntegrity(action: Action<in DistributedIntegritySpec>) {
+        action.execute(distributedIntegrity)
+    }
+
+    fun assetEncryption(action: Action<in AssetEncryptionSpec>) {
+        action.execute(assetEncryption)
     }
 }

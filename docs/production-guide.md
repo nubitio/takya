@@ -256,6 +256,7 @@ Campos útiles:
 | `warnings` | Llamadas a reflexión/JNI, vault ausente, métodos no aplanados, … |
 | `resources.*` | Plan o resultado de ofuscación; `dry_run: true` si no se reescribió nada |
 | `integrity.*` | Política, hashes DEX y ruta del manifiesto embebido |
+| `integrity_probes_injected` / `assets_encrypted` | Probes distribuidos inyectados y assets cifrados |
 | `notes` | Variante, recorte de `baseline.prof`, avisos de re-firma |
 
 Si la app falla al arrancar con `IllegalStateException: Takya vault key is missing`, el runtime no está en el APK o R8 eliminó `TakyaStringVault`. Si un `Class.forName` deja de encontrar una clase, busca en `excluded_by_reason.reflection_or_jni` y en `warnings`; el literal debió quedar excluido. Tras modificar un APK hay que `zipalign` + `apksigner`; un AAB, `jarsigner`.
@@ -266,9 +267,13 @@ Si la app falla al arrancar con `IllegalStateException: Takya vault key is missi
 2. `resourceObfuscation.dryRun = true`.
 3. Revisar `takya-report.json` y probar el APK firmado.
 4. Desactivar dry-run, fijar `expectedCertSha256` de Play, repetir la prueba.
-5. Activar pases opt-in (`stringEncryption.enumInitializers`, `stringEncryption.signatureBinding`, `vaultMode = "native"`, `@TakyaFlatten`, `@TakyaEncrypt`, `stripSourceFile`) solo en el código que lo necesite. La selección por anotación requiere la opción B; con la opción A, lista los métodos en `controlFlowFlattening.methods` del `takya.json`.
+5. Activar pases opt-in (`stringEncryption.enumInitializers`, `stringEncryption.signatureBinding`, `vaultMode = "native"`, `distributedIntegrity`, `assetEncryption`, `@TakyaFlatten`, `@TakyaEncrypt`, `@TakyaIntegrityProbe`, `stripSourceFile`) solo en el código que lo necesite. La selección por anotación requiere la opción B; con la opción A, lista los métodos en `controlFlowFlattening.methods` del `takya.json`.
 
-`stringEncryption.signatureBinding` (ADR-011, modo `dex`) liga la clave del vault a la firma: la clave no se guarda, sino envuelta por cada huella aceptada, y el runtime la recupera del certificado de la app instalada. Una app re-firmada no descifra sus strings, sin un chequeo booleano que parchear. Pasa las huellas con `--bind-cert-sha256` (repetible) o deja que tome `--expected-cert-sha256`; incluye la *App Signing Key* de Play y, si pruebas el APK de CI, también esa clave. Hoy no se combina con `vaultMode = "native"`.
+`stringEncryption.signatureBinding` (ADR-011 / ADR-015) liga la clave del vault a la firma: la clave no se guarda, sino envuelta por cada huella aceptada, y el runtime la recupera del certificado de la app instalada. Con `vaultMode = "native"` el `.so` calcula el digest desde el APK Signing Block. Una app re-firmada no descifra sus strings ni los assets cifrados, sin un chequeo booleano que parchear. Pasa las huellas con `--bind-cert-sha256` (repetible) o deja que tome `--expected-cert-sha256`; incluye la *App Signing Key* de Play y, si pruebas el APK de CI, también esa clave. El APK tiene que estar firmado con esquema v2 o v3 para el digest nativo.
+
+`distributedIntegrity` inyecta `TakyaIntegrity.probe` en una fracción de métodos (`density`, 1–100, por defecto 8). Evita hot paths (`onDraw`, `onMeasure`, …) salvo que los desactives. Cada probe reacciona según `integrity.policy`.
+
+`assetEncryption.globs` cifra assets (`secret/**`, `*.bin`, …). La app debe leerlos con `TakyaAssets.open(context, path)`, no con `AssetManager.open`. `takya-integrity.json` nunca se cifra.
 
 `@TakyaFlatten` reescribe métodos con `try`/`catch` y `packed-switch` / `sparse-switch`. Se omiten constructores, `fill-array-data` y frames cerca de 255 registros; el motivo queda en `warnings` de `takya-report.json`. `vaultMode = "native"` exige `libtakya_runtime_jni.so` y guarda la clave enmascarada.
 

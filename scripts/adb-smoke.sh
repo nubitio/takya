@@ -25,6 +25,7 @@ markers=(
     "flatten-sparse=sparse-forty-two"
     "static=static-final-secret-takya"
     "identifier=true"
+    "asset=takya-asset-ok"
     "recomposed-0-times"
 )
 

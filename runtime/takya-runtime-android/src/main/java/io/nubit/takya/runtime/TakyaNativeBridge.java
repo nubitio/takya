@@ -232,6 +232,75 @@ public final class TakyaNativeBridge {
 
     static native boolean nativeConstantTimeEqualsHex(String left, String right);
 
+    /**
+     * Decrypt a signature-bound vault entry. The certificate digest is computed
+     * inside the {@code .so} from the APK Signing Block.
+     */
+    public static String decryptBoundString(
+            byte[] bind, byte[] nonce, byte[] payload, int id, int salt, boolean nativeMode) {
+        if (!AVAILABLE) {
+            throw new IllegalStateException(
+                    "signature-bound native decryption requires libtakya_runtime_jni.so");
+        }
+        return nativeDecryptBoundString(bind, nonce, payload, id, salt, nativeMode);
+    }
+
+    /** Recover a bound vault key using the native APK certificate digest. */
+    public static byte[] recoverBoundKey(byte[] bind) {
+        if (!AVAILABLE) {
+            return null;
+        }
+        try {
+            return nativeRecoverBoundKey(bind);
+        } catch (UnsatisfiedLinkError e) {
+            return null;
+        }
+    }
+
+    /** SHA-256 of the APK signing certificate, computed from the Signing Block. */
+    public static byte[] certSha256() {
+        if (!AVAILABLE) {
+            return null;
+        }
+        try {
+            return nativeCertSha256();
+        } catch (UnsatisfiedLinkError e) {
+            return null;
+        }
+    }
+
+    /** Decrypt a {@code TKA1} asset. Fails closed when the native library is missing. */
+    public static byte[] decryptAsset(
+            byte[] blob,
+            String path,
+            byte[] bind,
+            byte[] key,
+            byte[] nonce,
+            boolean nativeMode,
+            boolean signatureBound) {
+        if (!AVAILABLE) {
+            throw new IllegalStateException(
+                    "native asset decryption requires libtakya_runtime_jni.so");
+        }
+        return nativeDecryptAsset(blob, path, bind, key, nonce, nativeMode, signatureBound);
+    }
+
     static native String nativeDecryptString(
             byte[] maskedKey, byte[] nonce, byte[] payload, int id, int salt);
+
+    static native String nativeDecryptBoundString(
+            byte[] bind, byte[] nonce, byte[] payload, int id, int salt, boolean nativeMode);
+
+    static native byte[] nativeRecoverBoundKey(byte[] bind);
+
+    static native byte[] nativeCertSha256();
+
+    static native byte[] nativeDecryptAsset(
+            byte[] blob,
+            String path,
+            byte[] bind,
+            byte[] key,
+            byte[] nonce,
+            boolean nativeMode,
+            boolean signatureBound);
 }

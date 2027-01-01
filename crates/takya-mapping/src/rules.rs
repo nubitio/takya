@@ -25,6 +25,7 @@ pub fn generate_keep_rules() -> String {
 -keep @interface io.nubit.takya.runtime.TakyaKeep
 -keep @interface io.nubit.takya.runtime.TakyaFlatten
 -keep @interface io.nubit.takya.runtime.TakyaEncrypt
+-keep @interface io.nubit.takya.runtime.TakyaIntegrityProbe
 -keepattributes RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations,AnnotationDefault
 -keepclassmembers class * {
     @io.nubit.takya.runtime.TakyaKeep *;
@@ -57,6 +58,13 @@ pub fn generate_keep_rules() -> String {
 
 # Opt-in self-hosted threat telemetry. Off unless the developer pins an endpoint.
 -keep class io.nubit.takya.runtime.TakyaTelemetry { *; }
+
+# Distributed integrity probes and encrypted assets (ADR-015).
+-keep class io.nubit.takya.runtime.TakyaAssets { *; }
+-keep class io.nubit.takya.runtime.TakyaAssetInputStream { *; }
+-keepclassmembers class io.nubit.takya.runtime.TakyaIntegrity {
+    public static void probe(int);
+}
 "
     .to_string()
 }

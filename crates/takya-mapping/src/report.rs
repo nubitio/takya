@@ -26,6 +26,14 @@ pub struct TakyaReport {
     pub methods_flattened: u64,
     #[serde(default)]
     pub static_strings_encrypted: u64,
+    #[serde(default)]
+    pub integrity_probes_injected: u64,
+    #[serde(default)]
+    pub integrity_probes_skipped: u64,
+    #[serde(default)]
+    pub assets_encrypted: u64,
+    #[serde(default)]
+    pub assets_skipped: u64,
     /// Seed-derived runtime names. Private mapping; never embed this in the APK.
     #[serde(default)]
     pub polymorphism: PolymorphismStats,
@@ -144,6 +152,10 @@ impl TakyaReport {
             integrity: IntegrityStats::default(),
             methods_flattened: 0,
             static_strings_encrypted: 0,
+            integrity_probes_injected: 0,
+            integrity_probes_skipped: 0,
+            assets_encrypted: 0,
+            assets_skipped: 0,
             polymorphism: PolymorphismStats::default(),
             notes: Vec::new(),
         }

@@ -123,6 +123,9 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     abstract val enumInitializers: Property<Boolean>
 
     @get:Input
+    abstract val signatureBinding: Property<Boolean>
+
+    @get:Input
     abstract val flattenEnabled: Property<Boolean>
 
     @get:Input
@@ -139,6 +142,30 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
 
     @get:Input
     abstract val stripDebugInfo: Property<Boolean>
+
+    @get:Input
+    abstract val distributedIntegrityEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val distributedIntegrityDensity: Property<Int>
+
+    @get:Input
+    abstract val distributedIntegrityExcludePackages: ListProperty<String>
+
+    @get:Input
+    abstract val distributedIntegrityExcludeMethods: ListProperty<String>
+
+    @get:Input
+    abstract val distributedIntegrityHotPathAvoidance: Property<Boolean>
+
+    @get:Input
+    abstract val distributedIntegrityHotPaths: ListProperty<String>
+
+    @get:Input
+    abstract val assetEncryptionEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val assetEncryptionGlobs: ListProperty<String>
 
     @get:OutputFile
     abstract val configFile: RegularFileProperty
@@ -184,12 +211,21 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 telemetryAttestSigningKey = telemetryAttestSigningKey.get(),
                 vaultMode = vaultMode.get(),
                 enumInitializers = enumInitializers.get(),
+                signatureBinding = signatureBinding.get(),
                 flattenEnabled = flattenEnabled.get(),
                 flattenMethods = flattenMethods.get(),
                 staticStringEncryptionEnabled = staticStringEncryptionEnabled.get(),
                 staticStringFields = staticStringFields.get(),
                 stripSourceFile = stripSourceFile.get(),
                 stripDebugInfo = stripDebugInfo.get(),
+                distributedIntegrityEnabled = distributedIntegrityEnabled.get(),
+                distributedIntegrityDensity = distributedIntegrityDensity.get(),
+                distributedIntegrityExcludePackages = distributedIntegrityExcludePackages.get(),
+                distributedIntegrityExcludeMethods = distributedIntegrityExcludeMethods.get(),
+                distributedIntegrityHotPathAvoidance = distributedIntegrityHotPathAvoidance.get(),
+                distributedIntegrityHotPaths = distributedIntegrityHotPaths.get(),
+                assetEncryptionEnabled = assetEncryptionEnabled.get(),
+                assetEncryptionGlobs = assetEncryptionGlobs.get(),
             )
         TakyaConfigJson.write(configFile.get().asFile, model)
         logger.lifecycle("Takya: wrote {}", configFile.get().asFile)

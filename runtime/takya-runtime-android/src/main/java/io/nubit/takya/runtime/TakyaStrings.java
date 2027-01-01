@@ -56,10 +56,21 @@ public final class TakyaStrings {
             }
             byte[] loadedKey = TakyaStringVault.KEY;
             byte[] payload = TakyaStringVault.PAYLOAD;
-            if ((TakyaStringVault.MODE & 2) != 0) {
-                // Signature-bound (ADR-011): recover the key from the installed
-                // app's own signing certificate. A re-signed app recovers none.
-                loadedKey = TakyaSignature.recoverKey(TakyaStringVault.BIND);
+            boolean bound = (TakyaStringVault.MODE & 2) != 0;
+            boolean nativeMode = (TakyaStringVault.MODE & 1) != 0;
+            if (bound && nativeMode) {
+                // Native vault + binding (ADR-015): unwrap inside the .so using
+                // the APK certificate computed natively. Java never holds the key.
+                loadedKey = new byte[32];
+            } else if (bound) {
+                // Prefer the native certificate digest; fall back to PackageManager
+                // only when the .so is absent (dex vault).
+                if (TakyaNativeBridge.isAvailable()) {
+                    loadedKey = TakyaNativeBridge.recoverBoundKey(TakyaStringVault.BIND);
+                }
+                if (loadedKey == null) {
+                    loadedKey = TakyaSignature.recoverKey(TakyaStringVault.BIND);
+                }
                 if (loadedKey == null) {
                     throw new IllegalStateException(
                             "Takya vault key is not bound to this app's signature");
@@ -83,6 +94,15 @@ public final class TakyaStrings {
             throw new IllegalArgumentException("Takya string id out of range: " + physical);
         }
         if ((TakyaStringVault.MODE & 1) != 0) {
+            if ((TakyaStringVault.MODE & 2) != 0) {
+                return TakyaNativeBridge.decryptBoundString(
+                        TakyaStringVault.BIND,
+                        TakyaStringVault.NONCE,
+                        TakyaStringVault.PAYLOAD,
+                        physical,
+                        salt,
+                        true);
+            }
             return TakyaNativeBridge.decryptString(
                     loadedMaster, TakyaStringVault.NONCE, TakyaStringVault.PAYLOAD, physical, salt);
         }
@@ -144,7 +164,7 @@ public final class TakyaStrings {
         }
     }
 
-    static byte[] chacha20Xor(byte[] keyBytes, byte[] nonce, byte[] input) {
+    public static byte[] chacha20Xor(byte[] keyBytes, byte[] nonce, byte[] input) {
         byte[] out = new byte[input.length];
         int counter = 0;
         int offset = 0;

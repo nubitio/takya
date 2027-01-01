@@ -25,8 +25,8 @@ use takya_passes::{BuildSeed, PassConfig, VaultMode, parse_seed_hex, protect_app
 use takya_res::{ResourceOptions, inspect_resources_bytes, protect_resources_file};
 
 use crate::archive::{
-    ArchiveKind, archive_kind, archive_string_literals, list_dex_entries, read_zip_entry,
-    rewrite_archive,
+    ArchiveKind, archive_kind, archive_string_literals, list_dex_entries, list_zip_names,
+    read_zip_entry, replace_entries, rewrite_archive,
 };
 use crate::config::{
     ProtectOverrides, ResolvedProtect, load_config, resolve_protect, validate_telemetry,
@@ -191,6 +191,18 @@ struct ProtectArgs {
     /// Write takya-metrics/v1 JSON with stage timings and size deltas
     #[arg(long)]
     metrics: Option<PathBuf>,
+    /// Inject distributed integrity probes (ADR-015)
+    #[arg(long = "distributed-integrity")]
+    distributed_integrity: Option<bool>,
+    /// Percent of eligible methods that receive a probe (1-100)
+    #[arg(long = "distributed-integrity-density")]
+    distributed_integrity_density: Option<u8>,
+    /// Encrypt assets matching --asset-glob
+    #[arg(long = "asset-encryption")]
+    asset_encryption: Option<bool>,
+    /// Asset glob to encrypt (repeatable), e.g. `secret/**`
+    #[arg(long = "asset-glob")]
+    asset_glob: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -312,6 +324,10 @@ fn run(cli: Cli) -> CliResult<()> {
                 telemetry_max_queue: args.telemetry_max_queue,
                 telemetry_include_device_model: args.telemetry_include_device_model,
                 telemetry_attest_key: args.telemetry_attest_key,
+                distributed_integrity: args.distributed_integrity,
+                distributed_integrity_density: args.distributed_integrity_density,
+                asset_encryption: args.asset_encryption,
+                asset_glob: args.asset_glob,
             },
         ),
         Commands::VerifyIntegrity {
@@ -555,6 +571,20 @@ fn protect_path(
         static_string_fields: resolved.static_string_encryption.fields.clone(),
         strip_source_file: resolved.strip_source_file,
         strip_debug_info: resolved.strip_debug_info,
+        distributed_integrity_enabled: resolved.distributed_integrity.enabled,
+        distributed_integrity_density: resolved.distributed_integrity.density,
+        distributed_integrity_exclude_packages: resolved
+            .distributed_integrity
+            .exclude_packages
+            .clone(),
+        distributed_integrity_exclude_methods: resolved
+            .distributed_integrity
+            .exclude_methods
+            .clone(),
+        distributed_integrity_hot_path_avoidance: resolved.distributed_integrity.hot_path_avoidance,
+        distributed_integrity_hot_paths: resolved.distributed_integrity.hot_paths.clone(),
+        asset_encryption_enabled: resolved.asset_encryption.enabled,
+        asset_encryption_globs: resolved.asset_encryption.globs.clone(),
     };
     let mut report = TakyaReport::new();
     if let Some(variant) = &resolved.variant {
@@ -567,9 +597,13 @@ fn protect_path(
         || !resolved.control_flow_flattening.methods.is_empty()
         || resolved.static_string_encryption.enabled
         || resolved.strip_source_file
-        || resolved.strip_debug_info;
-    let any_pass =
-        rewrite_dex || resolved.resource_obfuscation.enabled || resolved.integrity.enabled;
+        || resolved.strip_debug_info
+        || resolved.distributed_integrity.enabled
+        || resolved.asset_encryption.enabled;
+    let any_pass = rewrite_dex
+        || resolved.resource_obfuscation.enabled
+        || resolved.integrity.enabled
+        || resolved.asset_encryption.enabled;
     if !any_pass {
         copy_unmodified(input, output)?;
         report.notes.push(
@@ -604,6 +638,10 @@ fn protect_path(
             apply_resource_obfuscation(output, &resolved, literals, &mut report, &build)?;
             clock.mark("resources");
         }
+        if resolved.asset_encryption.enabled {
+            apply_asset_encryption(output, kind, &resolved, &build, &mut report)?;
+            clock.mark("assets");
+        }
         if resolved.integrity.enabled {
             apply_integrity(output, kind, &resolved, &mut report)?;
             clock.mark("integrity");
@@ -611,6 +649,8 @@ fn protect_path(
         if resolved.string_encryption.enabled
             || (resolved.resource_obfuscation.enabled && !resolved.resource_obfuscation.dry_run)
             || resolved.integrity.enabled
+            || resolved.asset_encryption.enabled
+            || resolved.distributed_integrity.enabled
         {
             match kind {
                 ArchiveKind::Apk => {
@@ -784,6 +824,44 @@ fn apply_resource_obfuscation(
     Ok(())
 }
 
+fn apply_asset_encryption(
+    artifact: &Path,
+    kind: ArchiveKind,
+    resolved: &ResolvedProtect,
+    build: &BuildSeed,
+    report: &mut TakyaReport,
+) -> CliResult<()> {
+    let _ = kind;
+    if resolved.asset_encryption.globs.is_empty() {
+        return Err(CliError::config(
+            "assetEncryption.enabled=true requires at least one assetEncryption.globs entry",
+        ));
+    }
+    let mut changes = std::collections::HashMap::new();
+    for name in list_zip_names(artifact)? {
+        if !takya_passes::should_encrypt_asset(&name, &resolved.asset_encryption.globs) {
+            continue;
+        }
+        let bytes = read_zip_entry(artifact, &name)?;
+        if takya_passes::looks_encrypted(&bytes) {
+            report.assets_skipped += 1;
+            continue;
+        }
+        let logical = takya_passes::asset_logical_path(&name).unwrap_or(name.as_str());
+        let encrypted = takya_passes::encrypt_asset(&build.master, logical, &bytes);
+        changes.insert(name, Some(encrypted));
+        report.assets_encrypted += 1;
+    }
+    if !changes.is_empty() {
+        replace_entries(artifact, &changes)?;
+    }
+    report.notes.push(format!(
+        "assetEncryption: encrypted {} file(s)",
+        report.assets_encrypted
+    ));
+    Ok(())
+}
+
 fn apply_integrity(
     artifact: &Path,
     kind: ArchiveKind,
@@ -932,6 +1010,8 @@ fn run_benchmark(output_dir: &Path) -> CliResult<()> {
                     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
                 ),
                 seed: Some("74616b79612d62656e6368".into()),
+                distributed_integrity: Some(true),
+                distributed_integrity_density: Some(100),
                 ..ProtectOverrides::default()
             },
         )?;
@@ -970,12 +1050,7 @@ fn resolve_bind_certs(
     if !resolved.signature_binding {
         return Ok(Vec::new());
     }
-    if vault_mode.is_native() {
-        return Err(CliError::config(
-            "stringEncryption.signatureBinding is not yet supported with vaultMode=native; \
-             use vaultMode=dex (ADR-011)",
-        ));
-    }
+    let _ = vault_mode;
     if resolved.bind_cert_sha256.is_empty() {
         return Err(CliError::config(
             "stringEncryption.signatureBinding needs at least one accepted certificate; \

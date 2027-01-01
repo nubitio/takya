@@ -69,9 +69,11 @@ object TakyaAndroidHook {
                     task.seed.set(strings.seed)
                     task.vaultMode.set(strings.vaultMode)
                     task.enumInitializers.set(strings.enumInitializers)
+                    task.signatureBinding.set(strings.signatureBinding)
                 } else {
                     task.vaultMode.convention("dex")
                     task.enumInitializers.convention(false)
+                    task.signatureBinding.convention(false)
                 }
                 val flatten = variantConfig?.controlFlowFlattening
                 task.flattenEnabled.set(flatten?.enabled ?: project.provider { false })
@@ -81,6 +83,16 @@ object TakyaAndroidHook {
                 task.staticStringFields.set(staticStrings?.fields ?: project.provider { emptyList() })
                 task.stripSourceFile.set(variantConfig?.stripSourceFile ?: project.provider { false })
                 task.stripDebugInfo.set(variantConfig?.stripDebugInfo ?: project.provider { false })
+                val probes = variantConfig?.distributedIntegrity
+                task.distributedIntegrityEnabled.set(probes?.enabled ?: project.provider { false })
+                task.distributedIntegrityDensity.set(probes?.density ?: project.provider { 8 })
+                task.distributedIntegrityExcludePackages.set(probes?.excludePackages ?: project.provider { emptyList() })
+                task.distributedIntegrityExcludeMethods.set(probes?.excludeMethods ?: project.provider { emptyList() })
+                task.distributedIntegrityHotPathAvoidance.set(probes?.hotPathAvoidance ?: project.provider { true })
+                task.distributedIntegrityHotPaths.set(probes?.hotPaths ?: project.provider { emptyList() })
+                val assets = variantConfig?.assetEncryption
+                task.assetEncryptionEnabled.set(assets?.enabled ?: project.provider { false })
+                task.assetEncryptionGlobs.set(assets?.globs ?: project.provider { emptyList() })
                 val resources = variantConfig?.resourceObfuscation
                 task.resourceObfuscationEnabled.set(resources?.enabled ?: project.provider { false })
                 task.resourceWhitelist.set(resources?.whitelist ?: project.provider { emptyList() })

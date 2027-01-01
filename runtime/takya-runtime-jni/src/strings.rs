@@ -39,6 +39,59 @@ pub fn decrypt_masked_vault_entry(
     result
 }
 
+/// Recover a signature-bound stored key using the APK certificate computed
+/// natively, unmask it, then decrypt. A re-signed APK never recovers a key.
+pub fn decrypt_bound_vault_entry(
+    bind_table: &[u8],
+    vault_nonce: &[u8],
+    payload: &[u8],
+    index: i32,
+    salt: i32,
+    native_mode: bool,
+) -> Result<String, String> {
+    let cert = crate::apk_cert::own_apk_cert_sha256()
+        .ok_or_else(|| "Takya could not read the APK signing certificate natively".to_string())?;
+    let mut stored = crate::sig_bind::recover_stored_key(bind_table, &cert)
+        .ok_or_else(|| "Takya vault key is not bound to this app's signature".to_string())?;
+    let result = if native_mode {
+        decrypt_masked_vault_entry(&stored, vault_nonce, payload, index, salt)
+    } else {
+        decrypt_with_key_bytes(&stored, payload, index, salt)
+    };
+    wipe_key(&mut stored);
+    result
+}
+
+/// Recover the ChaCha20 master using a native certificate digest.
+pub fn recover_master_key(
+    bind_table: &[u8],
+    masked_or_plain_key: &[u8],
+    vault_nonce: &[u8],
+    native_mode: bool,
+    signature_bound: bool,
+) -> Result<[u8; 32], String> {
+    let mut stored = if signature_bound {
+        let cert = crate::apk_cert::own_apk_cert_sha256().ok_or_else(|| {
+            "Takya could not read the APK signing certificate natively".to_string()
+        })?;
+        crate::sig_bind::recover_stored_key(bind_table, &cert)
+            .ok_or_else(|| "Takya vault key is not bound to this app's signature".to_string())?
+    } else if masked_or_plain_key.len() == 32 {
+        let mut key = [0u8; 32];
+        key.copy_from_slice(masked_or_plain_key);
+        key
+    } else {
+        return Err("Takya vault key is missing".into());
+    };
+    let master = if native_mode {
+        unmask_vault_key(&stored, vault_nonce)
+    } else {
+        Ok(stored)
+    };
+    wipe_key(&mut stored);
+    master
+}
+
 fn decrypt_with_key_bytes(
     key: &[u8],
     payload: &[u8],
