@@ -85,7 +85,7 @@ pub struct PassConfig {
     pub call_hiding_enabled: bool,
     pub call_hiding_methods: Vec<String>,
     pub call_hiding_targets: Vec<String>,
-    /// Encrypt selected classes into a TKC1 payload (ADR-021). Off by default.
+    /// Encrypt selected classes into a TKC1 payload (ADR-022). Off by default.
     pub class_encryption_enabled: bool,
     pub class_encryption_classes: Vec<String>,
     pub class_encryption_packages: Vec<String>,

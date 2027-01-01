@@ -1,4 +1,4 @@
-# ADR-021: Cifrado de clases y packing DEX (`@TakyaEncryptClass`)
+# ADR-022: Cifrado de clases y packing DEX (`@TakyaEncryptClass`)
 
 - **Estado:** Aceptado
 - **Fecha:** 2027-01-01

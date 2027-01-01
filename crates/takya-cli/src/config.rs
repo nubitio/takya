@@ -193,7 +193,7 @@ fn default_arithmetic_intensity() -> String {
     "medium".into()
 }
 
-/// Opt-in DEX class encryption (ADR-021).
+/// Opt-in DEX class encryption (ADR-022).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ClassEncryptionConfig {

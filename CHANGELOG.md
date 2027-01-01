@@ -8,7 +8,7 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Añadido
 
-- **Cifrado de clases / packing DEX** ([ADR-021](docs/adr/ADR-021-cifrado-de-clases.md)):
+- **Cifrado de clases / packing DEX** ([ADR-022](docs/adr/ADR-022-cifrado-de-clases.md)):
   `@TakyaEncryptClass` o `classEncryption.classes` / `packages` extrae las
   clases seleccionadas a un DEX cifrado `TKC1` (asset empaquetado o vault).
   Cada clase queda como stub; `TakyaClasses` descifra en

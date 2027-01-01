@@ -1,4 +1,4 @@
-//! Opt-in DEX class encryption (`@TakyaEncryptClass`, ADR-021).
+//! Opt-in DEX class encryption (`@TakyaEncryptClass`, ADR-022).
 //!
 //! Selected classes are copied into a standalone DEX, encrypted as `TKC1`,
 //! and replaced in the app DEX by a throwing stub. The runtime decrypts the

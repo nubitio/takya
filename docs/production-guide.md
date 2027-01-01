@@ -411,7 +411,7 @@ cargo run -p takya-telemetry-server
 Un dispositivo comprometido puede no enviar nada. La ausencia de eventos es
 una señal, no una prueba de limpieza.
 
-## 11. Cifrado de clases (ADR-021)
+## 11. Cifrado de clases (ADR-022)
 
 Opt-in. Marca clases con `@TakyaEncryptClass` o lístalas en
 `classEncryption.classes` / `packages`. El resto de la app solo puede

@@ -76,7 +76,7 @@ pub fn generate_keep_rules() -> String {
 # MBA arithmetic obfuscation and call hiding (ADR-016).
 -keep class io.nubit.takya.runtime.TakyaCalls { *; }
 -keep class io.nubit.takya.runtime.TakyaCallTrampoline { *; }
-# Class encryption (ADR-021).
+# Class encryption (ADR-022).
 -keep class io.nubit.takya.runtime.TakyaClasses { *; }
 -keep class io.nubit.takya.runtime.TakyaClasses$EncryptedLoader { *; }
 -keep class io.nubit.takya.runtime.TakyaClassVault { *; }

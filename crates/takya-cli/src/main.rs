@@ -224,7 +224,7 @@ struct ProtectArgs {
     /// Sensitive API to hide (repeatable), e.g. `android.telephony.TelephonyManager.getDeviceId`
     #[arg(long = "hide-call")]
     hide_call: Vec<String>,
-    /// Enable opt-in DEX class encryption (ADR-021)
+    /// Enable opt-in DEX class encryption (ADR-022)
     #[arg(long = "class-encryption")]
     class_encryption: Option<bool>,
     /// Class to encrypt (repeatable): dotted name or `prefix.*`
