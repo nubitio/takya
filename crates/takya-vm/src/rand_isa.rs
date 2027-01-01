@@ -152,3 +152,18 @@ fn derive(master: &[u8; 32], domain: &[u8]) -> [u8; 32] {
 pub fn vm_key(master: &[u8; 32]) -> [u8; 32] {
     derive(master, b"takya-vm-key-v1")
 }
+
+/// ISA seed. When signature binding supplies certificates, mix them in so the
+/// opcode map differs per signed app.
+pub fn isa_seed(master: &[u8; 32], bind_certs: &[[u8; 32]]) -> [u8; 32] {
+    if bind_certs.is_empty() {
+        return *master;
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(master);
+    hasher.update(b"takya-vm-isa-bind-v1");
+    for cert in bind_certs {
+        hasher.update(cert);
+    }
+    hasher.finalize().into()
+}

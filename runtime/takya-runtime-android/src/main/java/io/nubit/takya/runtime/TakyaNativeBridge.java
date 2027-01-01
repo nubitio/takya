@@ -329,6 +329,30 @@ public final class TakyaNativeBridge {
         return nativeVmExecD(id, args);
     }
 
+    public static void vmExecV2(int id, long[] prims, Object[] objs) {
+        nativeVmExecV2(id, prims, objs);
+    }
+
+    public static int vmExecI2(int id, long[] prims, Object[] objs) {
+        return nativeVmExecI2(id, prims, objs);
+    }
+
+    public static long vmExecJ2(int id, long[] prims, Object[] objs) {
+        return nativeVmExecJ2(id, prims, objs);
+    }
+
+    public static float vmExecF2(int id, long[] prims, Object[] objs) {
+        return nativeVmExecF2(id, prims, objs);
+    }
+
+    public static double vmExecD2(int id, long[] prims, Object[] objs) {
+        return nativeVmExecD2(id, prims, objs);
+    }
+
+    public static Object vmExecO2(int id, long[] prims, Object[] objs) {
+        return nativeVmExecO2(id, prims, objs);
+    }
+
     static native void nativeVmInit(byte[] blobs, byte[] key, byte[] isa, byte[] bind, int mode);
 
     static native int nativeVmExecI(int id, long[] args);
@@ -338,4 +362,16 @@ public final class TakyaNativeBridge {
     static native float nativeVmExecF(int id, long[] args);
 
     static native double nativeVmExecD(int id, long[] args);
+
+    static native void nativeVmExecV2(int id, long[] prims, Object[] objs);
+
+    static native int nativeVmExecI2(int id, long[] prims, Object[] objs);
+
+    static native long nativeVmExecJ2(int id, long[] prims, Object[] objs);
+
+    static native float nativeVmExecF2(int id, long[] prims, Object[] objs);
+
+    static native double nativeVmExecD2(int id, long[] prims, Object[] objs);
+
+    static native Object nativeVmExecO2(int id, long[] prims, Object[] objs);
 }

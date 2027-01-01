@@ -89,9 +89,9 @@ omite hot paths solo: la selección es opt-in y explícita.
 
 - **Fase 1 (esta entrega):** estáticos puros, intérprete, stubs, ISA
   aleatoria, blobs cifrados, binding opcional.
-- **Fase 2:** campos de objeto, arrays y strings.
-- **Fase 3:** llamadas de vuelta a Java vía JNI y excepciones distintas
-  de `ArithmeticException`.
+- **Fase 2:** campos, arrays, strings, llamadas y excepciones. Ver
+  [ADR-020](ADR-020-virtualizacion-de-codigo-fase-2.md).
+- **Fase 3:** JIT o handlers ofuscados, y opcodes aún fuera (`invoke-polymorphic`).
 
 ## Orden respecto a MBA y ocultación de llamadas
 

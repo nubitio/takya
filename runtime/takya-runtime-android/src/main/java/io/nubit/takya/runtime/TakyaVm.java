@@ -49,4 +49,34 @@ public final class TakyaVm {
         ensureReady();
         return TakyaNativeBridge.vmExecD(id, args);
     }
+
+    public static void execV2(int id, long[] prims, Object[] objs) {
+        ensureReady();
+        TakyaNativeBridge.vmExecV2(id, prims, objs);
+    }
+
+    public static int execI2(int id, long[] prims, Object[] objs) {
+        ensureReady();
+        return TakyaNativeBridge.vmExecI2(id, prims, objs);
+    }
+
+    public static long execJ2(int id, long[] prims, Object[] objs) {
+        ensureReady();
+        return TakyaNativeBridge.vmExecJ2(id, prims, objs);
+    }
+
+    public static float execF2(int id, long[] prims, Object[] objs) {
+        ensureReady();
+        return TakyaNativeBridge.vmExecF2(id, prims, objs);
+    }
+
+    public static double execD2(int id, long[] prims, Object[] objs) {
+        ensureReady();
+        return TakyaNativeBridge.vmExecD2(id, prims, objs);
+    }
+
+    public static Object execO2(int id, long[] prims, Object[] objs) {
+        ensureReady();
+        return TakyaNativeBridge.vmExecO2(id, prims, objs);
+    }
 }
