@@ -189,3 +189,50 @@ jobs:
           timeout 300 bash -c \
             'until [ "$('"$ANDROID_HOME"'/platform-tools/adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           scripts/adb-smoke.sh samples/sample-kotlin-compose/app/build/outputs/apk/release/app-release.apk
+
+  ios:
+    name: iOS XCFramework and simulator tests
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Inspect Xcode and simulators
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list devices available
+      - name: Build Rust iOS targets and XCFramework
+        run: bash ios/scripts/build-xcframework.sh
+      - name: Host tests for takya-ios-core
+        run: cargo test -p takya-ios-core
+      - name: swift build for the simulator
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          swift build --triple arm64-apple-ios15.0-simulator \
+            --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
+      - name: xcodebuild test on a simulator
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          dest=$(python3 - <<'PY'
+          import json, subprocess, sys
+          raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"])
+          data = json.loads(raw)
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for device in devices:
+                  name = device.get("name", "")
+                  if device.get("isAvailable") and name.startswith("iPhone"):
+                      print(f"platform=iOS Simulator,name={name}")
+                      sys.exit(0)
+          sys.exit("no available iPhone simulator")
+          PY
+          )
+          echo "destination=${dest}"
+          xcodebuild test -scheme TakyaIOS -destination "${dest}" -derivedDataPath /tmp/takya-ios-dd

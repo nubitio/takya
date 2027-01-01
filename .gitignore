@@ -21,3 +21,6 @@ samples/**/.gradle/
 **/.kotlin/
 *.hprof
 *.salive
+ios/.build/
+ios/Frameworks/*.xcframework
+ios/.swiftpm/

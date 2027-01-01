@@ -1,0 +1,21 @@
+[package]
+name = "takya-ios-core"
+description = "Native iOS runtime core for Takya integrity checks, vault helpers and TKT1 telemetry pins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+readme = "README.md"
+publish = false
+
+[lib]
+name = "takya_ios_core"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+sha2 = { workspace = true }
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

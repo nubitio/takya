@@ -20,6 +20,10 @@ Takya no endurece una app si el integrador no ejecuta `takya protect` / el
 plugin, no incluye `takya-runtime-android` cuando hace falta, o no invoca
 `TakyaIntegrity.check` / no verifica la atestación en el backend.
 
+En iOS (preview, fase 1) el integrador tiene que enlazar `TakyaIOS`, llamar
+a `TakyaIntegrity.check` y, si aplica, verificar App Attest en servidor
+cuando exista la fase 2. **La fase 1 no ofusca código Swift ni Mach-O.**
+
 ## Controles MASVS-RESILIENCE
 
 | Control | Enunciado | Estado | Qué aporta Takya | Qué falta |
@@ -53,6 +57,20 @@ mecanismo; no significa que un laboratorio no pueda saltárselo.
 | Overlay / tapjacking, accesibilidad abusiva, captura de pantalla | RESILIENCE-1 / plataforma | **parcial** | Helpers `TakyaScreenGuard` (`filterTouchesWhenObscured`, `FLAG_SECURE`, `HIDE_OVERLAY_WINDOWS`, `ScreenCaptureCallback`) y chequeos opt-in. `QUERY_ALL_PACKAGES` no se usa. La app tiene que llamar a los helpers en las vistas sensibles. |
 | Telemetría de amenazas autoalojada | RESILIENCE-1 / 2 | **parcial** | Opt-in `telemetry { endpoint }` pinned en el DEX ([ADR-014](adr/ADR-014-telemetria-de-amenazas.md)). Lotes firmados, cola local, colector de referencia. Un dispositivo comprometido puede suprimir eventos. |
 
+## Controles iOS (fase 1, preview)
+
+MASTG tiene pruebas iOS equivalentes. El estado describe el SDK de runtime,
+no un binario ofuscado. Nada de esto se ha medido en un iPhone físico en
+este árbol; CI cubre el simulador.
+
+| Control | Estado | Qué aporta TakyaIOS | Qué falta |
+|---|---|---|---|
+| MASVS-RESILIENCE-1 (plataforma) | **parcial** | Jailbreak opt-in (ficheros, sandbox, dylibs, esquemas URL solo si el host los declara), simulador opt-in, captura `UIScreen.isCaptured`. | Heurísticas de cliente, evadibles. App Attest / DeviceCheck no están en esta fase. |
+| MASVS-RESILIENCE-2 (anti-tampering) | **parcial** | `LC_CODE_SIGNATURE`, pin de Bundle ID / Team ID, señal de `embedded.mobileprovision`. Políticas `report_only` / `callback` / `fail_fast`. | No hay re-firma ligada al vault. App Store omite el perfil: el Team ID puede no leerse. |
+| MASVS-RESILIENCE-3 (anti-análisis estático) | **no cubre** | El vault Rust está preparado, pero la fase 1 **no cifra strings ni ofusca código**. | Fase 3 (pases LLVM). El binario Swift sigue legible. |
+| MASVS-RESILIENCE-4 (anti-análisis dinámico) | **parcial** | `sysctl` `P_TRACED`; Frida (imágenes, puertos 27042/27043, heurística de símbolos); `PT_DENY_ATTACH` opt-in, no App Store. | Sin anti-debug continuo. Frida renombrado puede no verse. |
+| Telemetría TKT1 | **parcial** | Mismo esquema y colector que Android, opt-in, HTTPS. | Un dispositivo comprometido puede suprimir eventos. |
+
 ## Controles MASVS que Takya no pretende cubrir
 
 Almacenamiento seguro, criptografía de la app, autenticación, red, privacidad,
@@ -79,4 +97,5 @@ Referencias internas: [ADR-006](adr/ADR-006-integridad-runtime-y-modelo-de-amena
 [ADR-015](adr/ADR-015-anti-reempaquetado-nativo-integridad-distribuida-y-assets.md),
 [ADR-017](adr/ADR-017-virtualizacion-de-codigo.md),
 [ADR-016](adr/ADR-016-mba-y-ocultacion-de-llamadas.md),
+[ADR-018](adr/ADR-018-soporte-ios.md),
 [production-guide.md](production-guide.md).

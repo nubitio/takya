@@ -12,6 +12,15 @@ if [ "$publish_field" != "[]" ]; then
   exit 1
 fi
 
+echo "takya-ios-core must stay unpublished (ships inside the XCFramework)."
+ios_publish=$(cargo metadata --locked --format-version 1 --no-deps \
+  | python3 -c 'import json,sys; pkgs=json.load(sys.stdin)["packages"];
+print(next(p["publish"] for p in pkgs if p["name"]=="takya-ios-core"))')
+if [ "$ios_publish" != "[]" ]; then
+  echo "takya-ios-core is publishable; set publish = false" >&2
+  exit 1
+fi
+
 python3 - <<'PY'
 import tomllib, pathlib, sys
 root = tomllib.loads(pathlib.Path("Cargo.toml").read_text())
