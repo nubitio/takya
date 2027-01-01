@@ -64,7 +64,12 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   [ADR-016](docs/adr/ADR-016-mba-y-ocultacion-de-llamadas.md)): reescribe
   constantes y operaciones wrapping `int`/`long` con identidades MBA y
   constantes opacas, polimórficas por build. Intensidad `low` / `medium` /
-  `high`. Opt-in.
+  `high`. Opt-in: solo métodos anotados o listados; `enabled` por sí solo
+  no selecciona ninguno. Una constante se reescribe solo si se demuestra
+  que es un entero (todas sus lecturas son aritmética entera y no sale de
+  su bloque); un `const` que puede ser `null`, `float` o `double` se
+  conserva, porque reconstruirlo con aritmética entera no pasa el
+  verificador de ART.
 - **Ocultación de llamadas** (`callHiding`, `@TakyaHideCalls`; ADR-016):
   los `invoke-*` hacia `callHiding.targets` pasan por trampolines
   generados. `TakyaCalls` descifra los nombres con el vault, cachea
@@ -115,6 +120,13 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 - Certificados de atestación Keymaster 3 con `BasicConstraints CA:FALSE`.
 - Caducidad ignorada en cadenas de fábrica (claves no rotables); RKP sigue
   exigiendo vigencia. No se exige vigencia de la hoja.
+- Las reglas `-keep` generadas conservan ahora los métodos anotados con
+  `@TakyaFlatten`, `@TakyaVirtualize`, `@TakyaObfuscateArithmetic`,
+  `@TakyaHideCalls` y `@TakyaIntegrityProbe` (o los de una clase anotada)
+  como métodos propios y con su anotación, y las clases
+  `@TakyaEncryptClass` completas y con su nombre. Antes R8 podía integrar
+  el método en sus llamadores o quitarle la anotación y la protección se
+  omitía sin aviso. Se permite renombrar y eliminar código sin uso.
 
 ### Cambiado
 
