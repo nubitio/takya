@@ -50,6 +50,15 @@ que conservar la semántica exacta de Dalvik y la verificación de ART.
 
 - Se omiten constructores, `<clinit>`, el paquete `io.nubit.takya.runtime`
   y frames cerca de 255 registros.
+- Un `const` de Dalvik no tiene tipo: el mismo cero puede ser `null` y los
+  mismos bits un `float` o un `double`. Reconstruirlo con `xor`/`add`/`sub`
+  lo convierte en `int` o `long`, y cualquier otro uso deja de verificar en
+  ART. Una constante solo pasa a forma opaca si todas sus lecturas, hasta
+  que el registro se sobrescribe, son aritmética entera, y el valor no sale
+  de su bloque básico ni puede llegar a un `catch`. El resto conserva su
+  `const`: se prefiere corrección a cobertura.
+- `arithmeticObfuscation.enabled` no selecciona métodos por sí solo: hace
+  falta la anotación o `arithmeticObfuscation.methods`.
 - `replace_instructions` reescribe saltos, `try`/`catch` y debug.
 - `invoke-super`, `invoke-polymorphic`, `invoke-custom` y constructores
   cuyo `new-instance` no es adyacente se dejan intactos y se avisan.

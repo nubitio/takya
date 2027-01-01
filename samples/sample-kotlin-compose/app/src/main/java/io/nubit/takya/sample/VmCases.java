@@ -4,6 +4,7 @@ import io.nubit.takya.runtime.TakyaNativeBridge;
 import io.nubit.takya.runtime.TakyaVirtualize;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.Callable;
 
 /**
  * Phase-1 virtualized helpers. The Compose sample does not always package
@@ -17,18 +18,23 @@ public final class VmCases {
         if (!TakyaNativeBridge.isAvailable()) {
             return Arrays.asList("vm=unavailable");
         }
+        // One case per line, each on its own: a failure names its case and hides no other.
+        return Arrays.asList(
+                run("vm-add", () -> add(20, 22)),
+                run("vm-mix", () -> mix(7, 3)),
+                run("vm-switch", () -> packed(2)),
+                run("vm-div", () -> safeDiv(84, 2)),
+                run("vm-obj", () -> label("takya")),
+                run("vm-arr", () -> sum(new int[] {2, 3, 4})),
+                run("vm-field", () -> new Counter(5).twice()),
+                run("vm-npe", () -> nullSafe(null)));
+    }
+
+    private static String run(String name, Callable<Object> body) {
         try {
-            return Arrays.asList(
-                    "vm-add=" + add(20, 22),
-                    "vm-mix=" + mix(7, 3),
-                    "vm-switch=" + packed(2),
-                    "vm-div=" + safeDiv(84, 2),
-                    "vm-obj=" + label("takya"),
-                    "vm-arr=" + sum(new int[] {2, 3, 4}),
-                    "vm-field=" + new Counter(5).twice(),
-                    "vm-npe=" + nullSafe(null));
+            return name + "=" + body.call();
         } catch (Throwable t) {
-            return Arrays.asList("vm=error:" + t.getClass().getSimpleName());
+            return name + "=error:" + t;
         }
     }
 

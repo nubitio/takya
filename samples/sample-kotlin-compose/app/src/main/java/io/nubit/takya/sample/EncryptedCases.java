@@ -24,7 +24,7 @@ public final class EncryptedCases {
                                     context, "io.nubit.takya.sample.EncryptedSecret");
             return "encrypted=" + api.reveal();
         } catch (RuntimeException e) {
-            return "encrypted=error:" + e.getClass().getSimpleName();
+            return "encrypted=error:" + e;
         }
     }
 }

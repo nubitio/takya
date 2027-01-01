@@ -139,11 +139,10 @@ jobs:
   device:
     name: connectedCheck (sample on an emulator)
     runs-on: ubuntu-latest
-    # KVM-accelerated emulators run on GitHub's Linux runners; keep it off PRs to save minutes.
-    # Best-effort: on-device validation is also covered by scripts/apksim-smoke.sh, so a flaky
-    # emulator does not fail the build. The allow-list has no emulator action, hence the hand-roll.
-    if: github.event_name != 'pull_request'
-    continue-on-error: true
+    # Runs on pull requests and fails the build. It is the only job that compiles the runtime
+    # against the Android SDK, protects a real R8 output and lets ART verify the result; while
+    # it was best-effort and off pull requests, `main` stayed green with a sample that neither
+    # built nor protected. The allow-list has no emulator action, hence the hand-roll.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

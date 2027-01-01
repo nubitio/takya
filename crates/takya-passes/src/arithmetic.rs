@@ -6,11 +6,12 @@
 //! build seed so two protects of the same input diverge (Kerckhoffs polymorphism).
 //! Division, remainder, floating-point and conversion opcodes stay untouched.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sha2::{Digest, Sha256};
 use takya_dex::{
-    add_scratch_registers, encode_const, replace_instructions_with_prologue, walk_instructions,
+    CodeItem, DecodedInsn, add_scratch_registers, encode_const, insn_def_use,
+    replace_instructions_with_prologue, walk_instructions,
 };
 use takya_mapping::descriptor_to_dotted;
 
@@ -172,13 +173,21 @@ fn rewrite_method(
         .code
         .as_mut()
         .ok_or_else(|| PassError::Message("missing code".into()))?;
-    if code.registers_size >= 248 {
+    // The emitted sequences name their scratches v240..v247 until they are relocated, so a
+    // method that already has a register in that range cannot be told apart from them.
+    if code.registers_size > SCRATCH_MARK {
         skip(ctx, class_name, method_name, "registers_size near 255");
         return Ok(false);
     }
     let decoded = walk_instructions(&code.insns)?;
+    let leaders = crate::flatten::block_leaders(code, &decoded);
     let mut replacements = BTreeMap::new();
-    for insn in &decoded {
+    for (index, insn) in decoded.iter().enumerate() {
+        if matches!(insn.opcode, 0x12..=0x19)
+            && !const_is_integer_only(code, &decoded, &leaders, index)?
+        {
+            continue;
+        }
         let units = insn_units(&code.insns, insn.pc, usize::from(insn.width))?;
         if let Some(seq) =
             rewrite_insn(&units, intensity, &master, class_name, method_name, insn.pc)
@@ -201,6 +210,93 @@ fn rewrite_method(
     }
     replace_instructions_with_prologue(code, &patched, &prologue)?;
     Ok(true)
+}
+
+/// Whether the `const` at `decoded[index]` can be computed with integer arithmetic.
+///
+/// A `const` has no type of its own: the verifier lets the same zero be `null` and the same
+/// bits be a `float` or a `double`. The rewrite builds the value with `xor`/`add`/`sub`, which
+/// makes the register an `int` (or a `long`), and any other use then fails to verify on ART.
+/// So the answer is yes only when that is provably all it is: every read before the register
+/// is overwritten is integer arithmetic, and the value can neither leave its basic block nor
+/// reach a catch handler. Anything else keeps the original `const`.
+fn const_is_integer_only(
+    code: &CodeItem,
+    decoded: &[DecodedInsn],
+    leaders: &BTreeSet<u32>,
+    index: usize,
+) -> Result<bool> {
+    let def = &decoded[index];
+    let wide = matches!(def.opcode, 0x16..=0x19);
+    let dest = const_dest(&code.insns[def.pc as usize..]);
+    if in_try(code, def.pc) {
+        return Ok(false);
+    }
+    for insn in &decoded[index + 1..] {
+        if leaders.contains(&insn.pc) || in_try(code, insn.pc) {
+            return Ok(false);
+        }
+        let touched = insn_def_use(&code.insns, insn.pc as usize)?;
+        let holds = |regs: &[u16], reg: u16| regs.contains(&reg);
+        let read = holds(&touched.uses, dest) || (wide && holds(&touched.uses, dest + 1));
+        let reads_as_integer = if wide {
+            reads_longs_only(insn.opcode)
+        } else {
+            reads_ints_only(insn.opcode)
+        };
+        if read && !reads_as_integer {
+            return Ok(false);
+        }
+        let low = holds(&touched.defs, dest);
+        let high = wide && holds(&touched.defs, dest + 1);
+        if low && (high || !wide) {
+            return Ok(true);
+        }
+        if low || high {
+            // Half of a wide pair was overwritten: leave it to the original code.
+            return Ok(false);
+        }
+        if crate::flatten::is_return_or_throw(insn.opcode) {
+            // Outside a `try` the frame dies here, and the instruction did not read the value.
+            return Ok(true);
+        }
+        if crate::flatten::is_terminator(insn.opcode) {
+            return Ok(false);
+        }
+    }
+    Ok(false)
+}
+
+fn in_try(code: &CodeItem, pc: u32) -> bool {
+    code.tries
+        .iter()
+        .any(|item| pc >= item.start_addr && pc < item.start_addr + u32::from(item.insn_count))
+}
+
+/// Opcodes whose every register operand is an `int`.
+fn reads_ints_only(opcode: u8) -> bool {
+    matches!(
+        opcode,
+        0x7b | 0x7c             // neg-int, not-int
+            | 0x81..=0x83       // int-to-long / float / double
+            | 0x8d..=0x8f       // int-to-byte / char / short
+            | 0x90..=0x9a       // int binop
+            | 0xb0..=0xba       // int binop/2addr
+            | 0xd0..=0xe2 // int binop/lit16 and /lit8
+    )
+}
+
+/// Opcodes whose every register operand is a `long`. The long shifts are left out: their
+/// count is an `int`.
+fn reads_longs_only(opcode: u8) -> bool {
+    matches!(
+        opcode,
+        0x31                    // cmp-long
+            | 0x7d | 0x7e       // neg-long, not-long
+            | 0x84..=0x86       // long-to-int / float / double
+            | 0x9b..=0xa2       // long binop
+            | 0xbb..=0xc2 // long binop/2addr
+    )
 }
 
 /// Placeholder registers 0xF0..0xF7 are rewritten onto the allocated scratches.
@@ -533,10 +629,13 @@ fn emit_mba(
     match op {
         BinOp::AddInt | BinOp::AddLong => {
             if choice & 1 == 0 {
-                // (x ^ y) + ((x & y) << 1)
+                // (x ^ y) + ((x & y) << 1). `x` is a scratch copy that is free once both
+                // terms exist, so its low register holds the shift count: the count of a long
+                // shift is an int, and there is no shl-long/lit8.
                 out.extend(binop23(xor, t2, x, y));
                 out.extend(binop23(and, t3, x, y));
-                out.extend(shift_lit(shl, t3, t3, 1));
+                out.extend(encode_const_mark(x, 1));
+                out.extend(binop23(shl, t3, t3, x));
                 out.extend(binop23(add, dest, t2, t3));
             } else {
                 // (x | y) + (x & y)
@@ -569,16 +668,16 @@ fn emit_mba(
         }
         BinOp::XorInt | BinOp::XorLong => {
             if choice & 1 == 0 {
-                // (x | y) & ~(x & y)
+                // (x | y) & ~(x & y). The all-ones mask goes in `x`, a scratch copy that is
+                // free once both terms exist; every other wide scratch is taken.
                 out.extend(binop23(or, t2, x, y));
                 out.extend(binop23(and, t3, x, y));
                 if op.wide() {
-                    out.extend(encode_const_wide_mark(SCRATCH_MARK + 6, -1));
-                    out.extend(binop23(0xa2, t3, t3, SCRATCH_MARK + 6));
+                    out.extend(encode_const_wide_mark(x, -1));
                 } else {
-                    out.extend(encode_const_mark(SCRATCH_MARK + 4, -1));
-                    out.extend(binop23(0x97, t3, t3, SCRATCH_MARK + 4));
+                    out.extend(encode_const_mark(x, -1));
                 }
+                out.extend(binop23(xor, t3, t3, x));
                 out.extend(binop23(and, dest, t2, t3));
             } else {
                 // (x | y) - (x & y)
@@ -735,16 +834,6 @@ fn binop23(op: u8, dest: u16, left: u16, right: u16) -> Vec<u16> {
     vec![u16::from(op) | (dest << 8), left | (right << 8)]
 }
 
-fn shift_lit(op: u8, dest: u16, src: u16, lit: u8) -> Vec<u16> {
-    // emit as 23x with a scratch const instead of lit8 so dest/src may be >15
-    let _ = (op, dest, src, lit);
-    // caller uses shl-int after writing 1 into a temp; keep lit8 only when regs fit.
-    vec![
-        u16::from(op - 0x98 + 0xe0) | (dest << 8),
-        src | (u16::from(lit) << 8),
-    ]
-}
-
 fn move32(dest: u16, src: u16) -> Vec<u16> {
     if dest == src {
         return Vec::new();
@@ -819,12 +908,6 @@ fn method_has_arith(dex: &takya_dex::DexFile, class_i: usize, method_idx: u32) -
 }
 
 fn method_listed(ctx: &PassContext<'_>, class_name: &str, method_name: &str) -> bool {
-    if !ctx.config.arithmetic_enabled && ctx.config.arithmetic_methods.is_empty() {
-        return false;
-    }
-    if ctx.config.arithmetic_methods.is_empty() {
-        return ctx.config.arithmetic_enabled;
-    }
     let dotted = format!("{class_name}.{method_name}");
     ctx.config.arithmetic_methods.iter().any(|pattern| {
         pattern == &dotted

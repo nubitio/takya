@@ -29,7 +29,7 @@ public final class TakyaClasses {
 
     private TakyaClasses() {}
 
-    /** Decrypt the payload if needed and return the child-first loader. */
+    /** Decrypt the payload if needed and return the loader that serves the encrypted classes. */
     public static ClassLoader loader(Context context) {
         ClassLoader existing = loader;
         if (existing != null) {
@@ -80,8 +80,8 @@ public final class TakyaClasses {
         checkHash(plain, TakyaClassVault.HASH);
         Set<String> names = parseNames(TakyaClassVault.NAMES);
         ByteBuffer buffer = ByteBuffer.wrap(plain);
-        ClassLoader parent = context.getClassLoader();
-        return new EncryptedLoader(buffer, parent, names);
+        ClassLoader parent = new StubHidingParent(context.getClassLoader(), names);
+        return new InMemoryDexClassLoader(buffer, parent);
     }
 
     private static byte[] readAsset(Context context, String name) {
@@ -130,28 +130,26 @@ public final class TakyaClasses {
         return names;
     }
 
-    /** Child-first only for names that were extracted into the payload. */
-    private static final class EncryptedLoader extends InMemoryDexClassLoader {
+    /**
+     * Parent of the payload loader. {@link InMemoryDexClassLoader} is final and
+     * asks its parent first, and the app loader answers an encrypted name with
+     * the stub. This loader hides exactly those names, so the payload loader
+     * falls through to its own DEX for them and to the app loader for the rest.
+     * That also covers one encrypted class resolving another: ART asks the
+     * defining loader, which goes through here.
+     */
+    private static final class StubHidingParent extends ClassLoader {
         private final Set<String> encrypted;
 
-        EncryptedLoader(ByteBuffer dex, ClassLoader parent, Set<String> encrypted) {
-            super(dex, parent);
+        StubHidingParent(ClassLoader appLoader, Set<String> encrypted) {
+            super(appLoader);
             this.encrypted = encrypted;
         }
 
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             if (encrypted.contains(name)) {
-                synchronized (this) {
-                    Class<?> loaded = findLoadedClass(name);
-                    if (loaded == null) {
-                        loaded = findClass(name);
-                    }
-                    if (resolve) {
-                        resolveClass(loaded);
-                    }
-                    return loaded;
-                }
+                throw new ClassNotFoundException(name);
             }
             return super.loadClass(name, resolve);
         }

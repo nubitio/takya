@@ -3,8 +3,14 @@ use takya_mapping::TakyaReport;
 use takya_passes::{PassConfig, protect_dex};
 
 fn dex_with_add() -> Vec<u8> {
+    // add-int v0, v0, v1; return v0
+    dex_with_static("add", "I", &["I", "I"], 2, vec![0x0090, 0x0100, 0x000f])
+}
+
+/// The stage-1 fixture plus one static method whose registers are all parameters.
+fn dex_with_static(name: &str, ret: &str, params: &[&str], ins: u16, insns: Vec<u16>) -> Vec<u8> {
     let mut dex = takya_dex::build_stage1_ir();
-    let method_idx = dex.intern_method("Ltakya/fixtures/Stage1;", "add", "I", &["I", "I"]);
+    let method_idx = dex.intern_method("Ltakya/fixtures/Stage1;", name, ret, params);
     let class_i = dex
         .classes
         .iter()
@@ -21,16 +27,157 @@ fn dex_with_add() -> Vec<u8> {
             method_idx,
             access_flags: 0x0001 | 0x0008,
             code: Some(CodeItem {
-                registers_size: 2,
-                ins_size: 2,
+                registers_size: ins,
+                ins_size: ins,
                 outs_size: 0,
                 debug_info: None,
-                insns: vec![0x0090, 0x0100, 0x000f],
+                insns,
                 tries: vec![],
                 handlers: vec![],
             }),
         });
     write_dex(&dex).unwrap()
+}
+
+/// One call of a stub: the callee as `Class.name` and the registers it passes, in order.
+type Call = (String, Vec<u16>);
+
+/// Virtualize `Stage1.<name>` and return its stub with the calls it makes.
+fn virtualized_stub(bytes: &[u8], name: &str) -> (Vec<u16>, Vec<Call>) {
+    let mut report = TakyaReport::new();
+    let protected = protect_dex(
+        bytes,
+        "classes.dex",
+        None,
+        &PassConfig {
+            seed: Some(b"vm-stub".to_vec()),
+            string_encryption_enabled: false,
+            virtualize_methods: vec![format!("takya.fixtures.Stage1.{name}")],
+            min_length: 100,
+            ..PassConfig::default()
+        },
+        &mut report,
+    )
+    .unwrap();
+    verify_dex(&protected).unwrap();
+    assert_eq!(report.methods_virtualized, 1);
+    let dex = parse_dex(&protected).unwrap();
+    let class = dex
+        .classes
+        .iter()
+        .find(|c| dex.type_descriptor(c.class_idx).as_deref() == Some("Ltakya/fixtures/Stage1;"))
+        .unwrap();
+    let data = class.class_data.as_ref().unwrap();
+    let method = data
+        .direct_methods
+        .iter()
+        .chain(&data.virtual_methods)
+        .find(|m| {
+            dex.string_lossy(dex.methods[m.method_idx as usize].name_idx)
+                .as_deref()
+                == Some(name)
+        })
+        .unwrap();
+    let insns = method.code.as_ref().unwrap().insns.clone();
+    let mut calls = Vec::new();
+    for insn in walk_instructions(&insns).unwrap() {
+        let at = insn.pc as usize;
+        let regs: Vec<u16> = match insn.opcode {
+            // 35c: the count sits in the top nibble, registers C..F in the third unit, G in the first.
+            0x71 => {
+                let count = (insns[at] >> 12) as usize;
+                let list = insns[at + 2];
+                let all = [
+                    list & 0xf,
+                    (list >> 4) & 0xf,
+                    (list >> 8) & 0xf,
+                    list >> 12,
+                    (insns[at] >> 8) & 0xf,
+                ];
+                all[..count].to_vec()
+            }
+            // 3rc: a count and the first register of a run.
+            0x77 => (0..insns[at] >> 8).map(|i| insns[at + 2] + i).collect(),
+            _ => continue,
+        };
+        let id = &dex.methods[insns[at + 1] as usize];
+        let class = dex.type_descriptor(u32::from(id.class_idx)).unwrap();
+        let class = class
+            .trim_end_matches(';')
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .to_string();
+        calls.push((
+            format!("{class}.{}", dex.string_lossy(id.name_idx).unwrap()),
+            regs,
+        ));
+    }
+    (insns, calls)
+}
+
+fn call<'a>(calls: &'a [Call], callee: &str) -> &'a [u16] {
+    &calls
+        .iter()
+        .find(|(name, _)| name == callee)
+        .unwrap_or_else(|| panic!("the stub does not call {callee}: {calls:?}"))
+        .1
+}
+
+#[test]
+fn object_stub_passes_the_id_then_the_primitives_then_the_objects() {
+    // v0 holds the method id, v1 the long[] of primitives and v5 the Object[]: execO2(int,
+    // long[], Object[]) must receive them in that order.
+    let (insns, calls) = virtualized_stub(&takya_dex::build_stage1_dex().unwrap(), "greet");
+    assert_eq!(call(&calls, "TakyaVm.execO2"), [0, 1, 5]);
+
+    // execO2 returns Object and greet is declared to return String: without the cast the
+    // verifier rejects the return.
+    let tail: Vec<u8> = walk_instructions(&insns)
+        .unwrap()
+        .iter()
+        .rev()
+        .take(3)
+        .rev()
+        .map(|insn| insn.opcode)
+        .collect();
+    assert_eq!(
+        tail,
+        [0x0c, 0x1f, 0x11],
+        "move-result-object, check-cast, return-object"
+    );
+}
+
+#[test]
+fn stubs_pass_both_registers_of_a_double_argument() {
+    // static double half(double) { return p0; }
+    let bytes = dex_with_static("half", "D", &["D"], 2, vec![0x0010]);
+    let (_, calls) = virtualized_stub(&bytes, "half");
+    let regs = call(&calls, "Double.doubleToRawLongBits");
+    assert_eq!(regs.len(), 2, "a double takes its register pair");
+    assert_eq!(regs[1], regs[0] + 1);
+
+    // static double pick(Object, double) { return p1; } goes through the object stub.
+    let bytes = dex_with_static("pick", "D", &["Ljava/lang/Object;", "D"], 3, vec![0x0110]);
+    let (_, calls) = virtualized_stub(&bytes, "pick");
+    let regs = call(&calls, "Double.doubleToRawLongBits");
+    assert_eq!(regs.len(), 2, "a double takes its register pair");
+    assert_eq!(regs[1], regs[0] + 1);
+}
+
+#[test]
+fn object_stub_widens_an_int_argument_from_its_own_register() {
+    // static int second(Object, int) { return p1; }: the int is copied to v6 and widened
+    // into the v2/v3 pair that aput-wide stores.
+    let bytes = dex_with_static("second", "I", &["Ljava/lang/Object;", "I"], 2, vec![0x010f]);
+    let (insns, _) = virtualized_stub(&bytes, "second");
+    let widen: Vec<u16> = walk_instructions(&insns)
+        .unwrap()
+        .iter()
+        .filter(|insn| insn.opcode == 0x81)
+        .map(|insn| insns[insn.pc as usize])
+        .collect();
+    assert_eq!(widen, [0x6281], "int-to-long v2, v6");
 }
 
 #[test]

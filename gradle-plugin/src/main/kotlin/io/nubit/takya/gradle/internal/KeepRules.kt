@@ -41,6 +41,26 @@ object KeepRules {
             @io.nubit.takya.runtime.TakyaKeep *;
         }
         -keep @io.nubit.takya.runtime.TakyaKeep class * { *; }
+        # Annotated code has to reach `takya protect` as its own method and with its
+        # annotation. Without a rule R8 inlines small methods into their callers and,
+        # in full mode, drops the annotations of anything that is not kept; the pass
+        # then skips the method without a word. These rules only forbid optimising
+        # the annotated item: renaming and removing unused code stay allowed.
+        -keepclassmembers,allowobfuscation,allowshrinking class * {
+            @io.nubit.takya.runtime.TakyaFlatten <methods>;
+            @io.nubit.takya.runtime.TakyaVirtualize <methods>;
+            @io.nubit.takya.runtime.TakyaObfuscateArithmetic <methods>;
+            @io.nubit.takya.runtime.TakyaHideCalls <methods>;
+            @io.nubit.takya.runtime.TakyaIntegrityProbe <methods>;
+        }
+        -keep,allowobfuscation,allowshrinking @io.nubit.takya.runtime.TakyaFlatten class * { <methods>; }
+        -keep,allowobfuscation,allowshrinking @io.nubit.takya.runtime.TakyaVirtualize class * { <methods>; }
+        -keep,allowobfuscation,allowshrinking @io.nubit.takya.runtime.TakyaObfuscateArithmetic class * { <methods>; }
+        -keep,allowobfuscation,allowshrinking @io.nubit.takya.runtime.TakyaHideCalls class * { <methods>; }
+        -keep,allowobfuscation,allowshrinking @io.nubit.takya.runtime.TakyaIntegrityProbe class * { <methods>; }
+        # An encrypted class is only reached by name through TakyaClasses, so R8 sees
+        # no use of it: keep it whole and under its own name.
+        -keep @io.nubit.takya.runtime.TakyaEncryptClass class * { *; }
 
         # Runtime integrity + JNI. Native method names are the JNI ABI; R8 must not
         # strip or rename TakyaNativeBridge or its native methods.
@@ -86,7 +106,7 @@ object KeepRules {
         -keep class io.nubit.takya.runtime.TakyaCallTrampoline { *; }
         # Class encryption (ADR-022).
         -keep class io.nubit.takya.runtime.TakyaClasses { *; }
-        -keep class io.nubit.takya.runtime.TakyaClasses${'$'}EncryptedLoader { *; }
+        -keep class io.nubit.takya.runtime.TakyaClasses${'$'}StubHidingParent { *; }
         -keep class io.nubit.takya.runtime.TakyaClassVault { *; }
         -keepclassmembers class io.nubit.takya.runtime.TakyaClassVault {
             public static byte[] PAYLOAD;

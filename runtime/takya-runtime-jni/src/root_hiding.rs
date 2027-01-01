@@ -640,8 +640,9 @@ mod tests {
         assert_eq!(parsed.2, "magisk");
     }
 
+    // procfs: Linux and Android only, so not on a macOS development host.
     #[test]
-    #[cfg(unix)]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     fn live_probe_reads_self_maps_without_panicking() {
         let report = detect_root_hiding();
         let _ = report.detail_line();
