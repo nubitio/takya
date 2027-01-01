@@ -65,6 +65,13 @@ data class TakyaConfigModel(
     val callHidingEnabled: Boolean,
     val callHidingMethods: List<String>,
     val callHidingTargets: List<String>,
+    val classEncryptionEnabled: Boolean,
+    val classEncryptionClasses: List<String>,
+    val classEncryptionPackages: List<String>,
+    val classEncryptionEntryPoints: List<String>,
+    val classEncryptionOnDirectReference: String,
+    val classEncryptionPayloadLocation: String,
+    val classEncryptionMinSdkPolicy: String,
 )
 
 /**
@@ -161,6 +168,15 @@ object TakyaConfigJson {
         sb.append("    \"enabled\": ").append(model.callHidingEnabled).append(",\n")
         sb.append("    \"methods\": ").append(stringArray(model.callHidingMethods)).append(",\n")
         sb.append("    \"targets\": ").append(stringArray(model.callHidingTargets)).append("\n")
+        sb.append("  },\n")
+        sb.append("  \"classEncryption\": {\n")
+        sb.append("    \"enabled\": ").append(model.classEncryptionEnabled).append(",\n")
+        sb.append("    \"classes\": ").append(stringArray(model.classEncryptionClasses)).append(",\n")
+        sb.append("    \"packages\": ").append(stringArray(model.classEncryptionPackages)).append(",\n")
+        sb.append("    \"entryPoints\": ").append(stringArray(model.classEncryptionEntryPoints)).append(",\n")
+        sb.append("    \"onDirectReference\": ").append(quote(model.classEncryptionOnDirectReference)).append(",\n")
+        sb.append("    \"payloadLocation\": ").append(quote(model.classEncryptionPayloadLocation)).append(",\n")
+        sb.append("    \"minSdkPolicy\": ").append(quote(model.classEncryptionMinSdkPolicy)).append("\n")
         sb.append("  }\n")
         sb.append("}\n")
         return sb.toString()

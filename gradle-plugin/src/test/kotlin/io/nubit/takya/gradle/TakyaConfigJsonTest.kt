@@ -74,6 +74,13 @@ class TakyaConfigJsonTest {
                     callHidingEnabled = false,
                     callHidingMethods = emptyList(),
                     callHidingTargets = emptyList(),
+                    classEncryptionEnabled = false,
+                    classEncryptionClasses = emptyList(),
+                    classEncryptionPackages = emptyList(),
+                    classEncryptionEntryPoints = emptyList(),
+                    classEncryptionOnDirectReference = "error",
+                    classEncryptionPayloadLocation = "asset",
+                    classEncryptionMinSdkPolicy = "refuse",
                 ),
             )
         val expected =
@@ -163,6 +170,15 @@ class TakyaConfigJsonTest {
                 "enabled": false,
                 "methods": [],
                 "targets": []
+              },
+              "classEncryption": {
+                "enabled": false,
+                "classes": [],
+                "packages": [],
+                "entryPoints": [],
+                "onDirectReference": "error",
+                "payloadLocation": "asset",
+                "minSdkPolicy": "refuse"
               }
             }
 
@@ -238,6 +254,13 @@ class TakyaConfigJsonTest {
                     callHidingEnabled = false,
                     callHidingMethods = emptyList(),
                     callHidingTargets = emptyList(),
+                    classEncryptionEnabled = false,
+                    classEncryptionClasses = emptyList(),
+                    classEncryptionPackages = emptyList(),
+                    classEncryptionEntryPoints = emptyList(),
+                    classEncryptionOnDirectReference = "error",
+                    classEncryptionPayloadLocation = "asset",
+                    classEncryptionMinSdkPolicy = "refuse",
                 ),
             )
         assertTrue(json.contains("\"enabled\": true"))

@@ -6,3 +6,5 @@
 -keep class io.nubit.takya.runtime.TakyaTelemetry { *; }
 -keep class io.nubit.takya.runtime.TakyaCalls { *; }
 -keep class io.nubit.takya.runtime.TakyaCallTrampoline { *; }
+-keep class io.nubit.takya.runtime.TakyaClasses { *; }
+-keep class io.nubit.takya.runtime.TakyaClassVault { *; }

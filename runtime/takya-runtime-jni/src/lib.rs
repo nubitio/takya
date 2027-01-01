@@ -5,6 +5,7 @@
 
 mod apk_cert;
 mod assets;
+mod classes;
 mod ct;
 mod detect;
 mod integrity;
@@ -19,6 +20,7 @@ mod wipe;
 
 pub use apk_cert::{cert_sha256_from_apk_bytes, cert_sha256_from_apk_path, own_apk_cert_sha256};
 pub use assets::{decrypt_asset, looks_encrypted};
+pub use classes::decrypt_class_payload;
 pub use ct::constant_time_equals_hex;
 pub use detect::{
     DetectReport, EMU_DEVICES, EMU_PROPS, EnvProbe, HOOK_MAPS, HOOK_THREADS, HOOK_TRACER,
@@ -180,6 +182,11 @@ pub extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *mut std::ffi::c_void) 
             name: "nativeVmExecO2".into(),
             sig: "(I[J[Ljava/lang/Object;)Ljava/lang/Object;".into(),
             fn_ptr: native_vm_exec_o2 as *mut _,
+        },
+        NativeMethod {
+            name: "nativeDecryptClassPayload".into(),
+            sig: "([B[B[BZ)[B".into(),
+            fn_ptr: native_decrypt_class_payload as *mut _,
         },
     ];
     if env
@@ -366,6 +373,35 @@ extern "system" fn native_decrypt_asset(
     );
     crate::wipe::wipe_bytes(&mut vault_key);
     crate::wipe::wipe_bytes(&mut vault_nonce);
+    match result {
+        Ok(mut plain) => {
+            let array = env
+                .byte_array_from_slice(&plain)
+                .map(|a| a.into_raw())
+                .unwrap_or(std::ptr::null_mut());
+            crate::wipe::wipe_bytes(&mut plain);
+            array
+        }
+        Err(message) => {
+            let _ = env.throw_new("java/lang/IllegalStateException", message);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+extern "system" fn native_decrypt_class_payload(
+    mut env: JNIEnv,
+    _class: JClass,
+    blob: JByteArray,
+    key: JByteArray,
+    bind_table: JByteArray,
+    signature_bound: jboolean,
+) -> jbyteArray {
+    let blob = env.convert_byte_array(&blob).unwrap_or_default();
+    let mut key = env.convert_byte_array(&key).unwrap_or_default();
+    let bind_table = env.convert_byte_array(&bind_table).unwrap_or_default();
+    let result = decrypt_class_payload(&blob, &key, &bind_table, signature_bound != 0);
+    crate::wipe::wipe_bytes(&mut key);
     match result {
         Ok(mut plain) => {
             let array = env

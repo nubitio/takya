@@ -374,4 +374,17 @@ public final class TakyaNativeBridge {
     static native double nativeVmExecD2(int id, long[] prims, Object[] objs);
 
     static native Object nativeVmExecO2(int id, long[] prims, Object[] objs);
+
+    /** Decrypt a {@code TKC1} class payload. Fails closed when the native library is missing. */
+    public static byte[] decryptClassPayload(
+            byte[] blob, byte[] key, byte[] bind, boolean signatureBound) {
+        if (!AVAILABLE) {
+            throw new IllegalStateException(
+                    "native class decryption requires libtakya_runtime_jni.so");
+        }
+        return nativeDecryptClassPayload(blob, key, bind, signatureBound);
+    }
+
+    static native byte[] nativeDecryptClassPayload(
+            byte[] blob, byte[] key, byte[] bind, boolean signatureBound);
 }

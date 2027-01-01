@@ -106,6 +106,7 @@ pub fn should_encrypt_asset(entry: &str, globs: &[String]) -> bool {
     };
     if logical.is_empty()
         || logical == "takya-integrity.json"
+        || logical == "takya-classes.tkc"
         || logical.starts_with("dexopt/")
         || logical.ends_with('/')
     {

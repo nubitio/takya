@@ -197,6 +197,27 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     @get:Input
     abstract val callHidingTargets: ListProperty<String>
 
+    @get:Input
+    abstract val classEncryptionEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val classEncryptionClasses: ListProperty<String>
+
+    @get:Input
+    abstract val classEncryptionPackages: ListProperty<String>
+
+    @get:Input
+    abstract val classEncryptionEntryPoints: ListProperty<String>
+
+    @get:Input
+    abstract val classEncryptionOnDirectReference: Property<String>
+
+    @get:Input
+    abstract val classEncryptionPayloadLocation: Property<String>
+
+    @get:Input
+    abstract val classEncryptionMinSdkPolicy: Property<String>
+
     @get:OutputFile
     abstract val configFile: RegularFileProperty
 
@@ -266,6 +287,13 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 callHidingEnabled = callHidingEnabled.get(),
                 callHidingMethods = callHidingMethods.get(),
                 callHidingTargets = callHidingTargets.get(),
+                classEncryptionEnabled = classEncryptionEnabled.get(),
+                classEncryptionClasses = classEncryptionClasses.get(),
+                classEncryptionPackages = classEncryptionPackages.get(),
+                classEncryptionEntryPoints = classEncryptionEntryPoints.get(),
+                classEncryptionOnDirectReference = classEncryptionOnDirectReference.get(),
+                classEncryptionPayloadLocation = classEncryptionPayloadLocation.get(),
+                classEncryptionMinSdkPolicy = classEncryptionMinSdkPolicy.get(),
             )
         TakyaConfigJson.write(configFile.get().asFile, model)
         logger.lifecycle("Takya: wrote {}", configFile.get().asFile)

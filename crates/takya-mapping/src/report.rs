@@ -40,6 +40,11 @@ pub struct TakyaReport {
     pub methods_arithmetic_obfuscated: u64,
     #[serde(default)]
     pub calls_hidden: u64,
+    #[serde(default)]
+    pub classes_encrypted: u64,
+    /// Encrypted class payload (`TKC1`). Not serialized: the CLI writes it as an asset.
+    #[serde(skip)]
+    pub class_encryption_payload: Vec<u8>,
     /// Seed-derived runtime names. Private mapping; never embed this in the APK.
     #[serde(default)]
     pub polymorphism: PolymorphismStats,
@@ -165,6 +170,8 @@ impl TakyaReport {
             methods_virtualized: 0,
             methods_arithmetic_obfuscated: 0,
             calls_hidden: 0,
+            classes_encrypted: 0,
+            class_encryption_payload: Vec::new(),
             polymorphism: PolymorphismStats::default(),
             notes: Vec::new(),
         }

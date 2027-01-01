@@ -15,6 +15,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -59,6 +60,8 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }
 
 takya {
@@ -90,6 +93,11 @@ takya {
             callHiding {
                 enabled.set(true)
                 targets.add("io.nubit.takya.sample.ArithmeticCases.secretApi")
+            }
+            classEncryption {
+                enabled.set(true)
+                classes.add("io.nubit.takya.sample.EncryptedSecret")
+                entryPoints.add("io.nubit.takya.sample.EncryptedCases")
             }
             resourceObfuscation {
                 enabled.set(true)

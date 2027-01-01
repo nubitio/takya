@@ -8,6 +8,17 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Añadido
 
+- **Cifrado de clases / packing DEX** ([ADR-021](docs/adr/ADR-021-cifrado-de-clases.md)):
+  `@TakyaEncryptClass` o `classEncryption.classes` / `packages` extrae las
+  clases seleccionadas a un DEX cifrado `TKC1` (asset empaquetado o vault).
+  Cada clase queda como stub; `TakyaClasses` descifra en
+  `libtakya_runtime_jni.so` y carga con `InMemoryDexClassLoader` (API 26+;
+  por debajo se rechaza). Clave por build, binding de firma opcional e
+  integridad SHA-256. `protect` aborta si una clase no cifrada nombra un
+  tipo cifrado fuera de `entryPoints`. Informe: `classes_encrypted`.
+  El DEX en memoria se interpreta o pasa por JIT, no por AOT. Un volcado
+  de memoria tras el descifrado sigue siendo posible: esto sube el listón
+  del análisis estático.
 - **Virtualización de código, fase 2** ([ADR-020](docs/adr/ADR-020-virtualizacion-de-codigo-fase-2.md)):
   `@TakyaVirtualize` acepta métodos de instancia y cuerpos con referencias,
   arrays, campos, strings, llamadas y `try`/`catch`. El host JNI usa

@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
                 reader.readText().trim()
             }
         Log.i("TakyaSample", "asset=$assetText")
+        Log.i("TakyaSample", EncryptedCases.load(this))
         setContent {
             MaterialTheme {
                 var taps by remember { mutableIntStateOf(0) }

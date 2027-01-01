@@ -106,6 +106,14 @@ object TakyaAndroidHook {
                 task.callHidingEnabled.set(hiding?.enabled ?: project.provider { false })
                 task.callHidingMethods.set(hiding?.methods ?: project.provider { emptyList() })
                 task.callHidingTargets.set(hiding?.targets ?: project.provider { emptyList() })
+                val classes = variantConfig?.classEncryption
+                task.classEncryptionEnabled.set(classes?.enabled ?: project.provider { false })
+                task.classEncryptionClasses.set(classes?.classes ?: project.provider { emptyList() })
+                task.classEncryptionPackages.set(classes?.packages ?: project.provider { emptyList() })
+                task.classEncryptionEntryPoints.set(classes?.entryPoints ?: project.provider { emptyList() })
+                task.classEncryptionOnDirectReference.set(classes?.onDirectReference ?: project.provider { "error" })
+                task.classEncryptionPayloadLocation.set(classes?.payloadLocation ?: project.provider { "asset" })
+                task.classEncryptionMinSdkPolicy.set(classes?.minSdkPolicy ?: project.provider { "refuse" })
                 val resources = variantConfig?.resourceObfuscation
                 task.resourceObfuscationEnabled.set(resources?.enabled ?: project.provider { false })
                 task.resourceWhitelist.set(resources?.whitelist ?: project.provider { emptyList() })

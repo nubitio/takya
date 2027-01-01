@@ -176,6 +176,26 @@ pub fn replace_entries(path: &Path, changes: &HashMap<String, Option<Vec<u8>>>) 
             }
         }
     }
+    let mut written = std::collections::HashSet::new();
+    {
+        let file = fs::File::open(path).map_err(|e| fail(&e))?;
+        let mut original = zip::ZipArchive::new(file).map_err(|e| fail(&e))?;
+        for i in 0..original.len() {
+            let entry = original.by_index_raw(i).map_err(|e| fail(&e))?;
+            written.insert(entry.name().map_err(|e| fail(&e))?.into_owned());
+        }
+    }
+    for (name, data) in changes {
+        if written.contains(name) {
+            continue;
+        }
+        if let Some(bytes) = data {
+            let options =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            writer.start_file(name, options).map_err(|e| fail(&e))?;
+            writer.write_all(bytes).map_err(|e| fail(&e))?;
+        }
+    }
     writer.finish().map_err(|e| fail(&e))?;
     fs::rename(&tmp, path).map_err(|e| fail(&e))
 }

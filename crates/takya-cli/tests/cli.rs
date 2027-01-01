@@ -459,6 +459,8 @@ fn keep_rules_command_emits_runtime_keeps() {
     assert!(stdout.contains("TakyaKeyAttestation"));
     assert!(stdout.contains("TakyaAssets"));
     assert!(stdout.contains("TakyaCalls"));
+    assert!(stdout.contains("TakyaEncryptClass"));
+    assert!(stdout.contains("TakyaClassVault"));
     assert!(stdout.contains("TakyaObfuscateArithmetic"));
     assert!(stdout.contains("native <methods>"));
 }
@@ -501,6 +503,41 @@ fn protect_encrypts_selected_assets() {
     assert!(!encrypted.windows(12).any(|w| w == b"plain-secret"));
     let public = zip_entry(&output, "assets/public.txt");
     assert_eq!(public, b"visible");
+}
+
+#[test]
+fn protect_encrypts_selected_classes_into_asset() {
+    let dir = std::env::temp_dir().join(format!("takya-classes-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    let input = dir.join("in.apk");
+    let output = dir.join("out.apk");
+    write_zip(
+        &input,
+        &[("classes.dex", &app_dex(), CompressionMethod::Deflated)],
+    );
+    let status = run(&[
+        "protect",
+        "--input",
+        input.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--seed",
+        "74616b79612d636c617373",
+        "--class-encryption",
+        "true",
+        "--encrypt-class",
+        "takya.fixtures.Helper",
+    ]);
+    assert!(status.status.success(), "{status:?}");
+    let payload = zip_entry(&output, "assets/takya-classes.tkc");
+    assert!(payload.starts_with(b"TKC1"), "{payload:?}");
+    let dex = zip_entry(&output, "classes.dex");
+    let parsed = parse_container(&dex).unwrap();
+    assert!(
+        parsed[0]
+            .class_by_descriptor("Lio/nubit/takya/runtime/TakyaClassVault;")
+            .is_some()
+    );
 }
 
 #[test]
