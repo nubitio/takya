@@ -309,6 +309,42 @@ fn greet_translates_with_try_catch() {
 }
 
 #[test]
+fn try_catch_handles_division_by_zero() {
+    let mut dex = build_stage1_ir();
+    let catch_ty = dex.intern_type("Ljava/lang/ArithmeticException;");
+    // div-int v0, v0, v1; return v0; handler: const/4 v0, #7; return v0
+    let body = takya_dex::CodeItem {
+        registers_size: 2,
+        ins_size: 2,
+        outs_size: 0,
+        debug_info: None,
+        insns: vec![0x0093, 0x0100, 0x000f, 0x7012, 0x000f],
+        tries: vec![takya_dex::TryItem {
+            start_addr: 0,
+            insn_count: 2,
+            handler_idx: 0,
+        }],
+        handlers: vec![takya_dex::CatchHandler {
+            typed: vec![(catch_ty, 3)],
+            catch_all: None,
+        }],
+    };
+    let isa = IsaKeys::from_master(&[5u8; 32]);
+    let blob = translate_method(1, &dex, &body, "III", true, &isa).unwrap();
+    assert_eq!(blob.tries.len(), 1);
+    let vault = takya_vm::VmVault {
+        isa,
+        encrypted: false,
+        methods: vec![blob],
+    };
+    let mut host = MockHost::new();
+    let caught = execute_with_host(&vault, 1, &[8, 0], &mut host).unwrap();
+    assert_eq!(caught.as_i32(), 7);
+    let ok = execute_with_host(&vault, 1, &[8, 2], &mut host).unwrap();
+    assert_eq!(ok.as_i32(), 4);
+}
+
+#[test]
 fn signature_binding_changes_isa_seed() {
     let master = [9u8; 32];
     let plain = takya_vm::isa_seed(&master, &[]);

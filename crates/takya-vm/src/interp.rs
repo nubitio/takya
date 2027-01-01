@@ -117,279 +117,284 @@ pub fn execute_method(
                 opcode: encoded,
             });
         }
-        match op {
-            Op::Nop | Op::MoveResultPad | Op::Halt | Op::Break => {
-                pc += 1;
-            }
-            Op::Move => {
-                let (d, s) = read_dd(isa, code, pc)?;
-                let value = get32(&regs, s)?;
-                set32(&mut regs, d, value)?;
-                pc += 3;
-            }
-            Op::MoveWide => {
-                let (d, s) = read_dd(isa, code, pc)?;
-                let value = get64(&regs, s)?;
-                set64(&mut regs, d, value)?;
-                pc += 3;
-            }
-            Op::Const32 | Op::Const32High => {
-                need(code, pc, 6)?;
-                let d = isa.decode_reg(code[pc + 1]);
-                let imm =
-                    isa.decode_imm32(u32::from_le_bytes(code[pc + 2..pc + 6].try_into().unwrap()));
-                set32(&mut regs, d, imm as i32)?;
-                pc += 6;
-            }
-            Op::Const64 => {
-                need(code, pc, 10)?;
-                let d = isa.decode_reg(code[pc + 1]);
-                let lo =
-                    isa.decode_imm32(u32::from_le_bytes(code[pc + 2..pc + 6].try_into().unwrap()));
-                let hi = isa.decode_imm32(u32::from_le_bytes(
-                    code[pc + 6..pc + 10].try_into().unwrap(),
-                ));
-                set64(&mut regs, d, ((hi as u64) << 32) | u64::from(lo))?;
-                pc += 10;
-            }
-            Op::AddI
-            | Op::SubI
-            | Op::MulI
-            | Op::DivI
-            | Op::RemI
-            | Op::AndI
-            | Op::OrI
-            | Op::XorI
-            | Op::ShlI
-            | Op::ShrI
-            | Op::UshrI
-            | Op::RsubI => {
-                let (d, a, b) = read_ddd(isa, code, pc)?;
-                let lhs = get32(&regs, a)?;
-                let rhs = get32(&regs, b)?;
-                let value = bin_i(op, lhs, rhs)?;
-                set32(&mut regs, d, value)?;
-                pc += 4;
-            }
-            Op::AddL
-            | Op::SubL
-            | Op::MulL
-            | Op::DivL
-            | Op::RemL
-            | Op::AndL
-            | Op::OrL
-            | Op::XorL
-            | Op::ShlL
-            | Op::ShrL
-            | Op::UshrL => {
-                let (d, a, b) = read_ddd(isa, code, pc)?;
-                let lhs = get64(&regs, a)? as i64;
-                let rhs = get64(&regs, b)? as i64;
-                let value = bin_l(op, lhs, rhs)?;
-                set64(&mut regs, d, value as u64)?;
-                pc += 4;
-            }
-            Op::AddF | Op::SubF | Op::MulF | Op::DivF | Op::RemF => {
-                let (d, a, b) = read_ddd(isa, code, pc)?;
-                let lhs = f32::from_bits(get32(&regs, a)? as u32);
-                let rhs = f32::from_bits(get32(&regs, b)? as u32);
-                let value = match op {
-                    Op::AddF => lhs + rhs,
-                    Op::SubF => lhs - rhs,
-                    Op::MulF => lhs * rhs,
-                    Op::DivF => lhs / rhs,
-                    Op::RemF => lhs % rhs,
-                    _ => unreachable!(),
-                };
-                set32(&mut regs, d, value.to_bits() as i32)?;
-                pc += 4;
-            }
-            Op::AddD | Op::SubD | Op::MulD | Op::DivD | Op::RemD => {
-                let (d, a, b) = read_ddd(isa, code, pc)?;
-                let lhs = f64::from_bits(get64(&regs, a)?);
-                let rhs = f64::from_bits(get64(&regs, b)?);
-                let value = match op {
-                    Op::AddD => lhs + rhs,
-                    Op::SubD => lhs - rhs,
-                    Op::MulD => lhs * rhs,
-                    Op::DivD => lhs / rhs,
-                    Op::RemD => lhs % rhs,
-                    _ => unreachable!(),
-                };
-                set64(&mut regs, d, value.to_bits())?;
-                pc += 4;
-            }
-            Op::NegI | Op::NotI | Op::NegL | Op::NotL | Op::NegF | Op::NegD => {
-                let (d, s) = read_dd(isa, code, pc)?;
-                match op {
-                    Op::NegI => {
-                        let value = get32(&regs, s)?.wrapping_neg();
-                        set32(&mut regs, d, value)?;
-                    }
-                    Op::NotI => {
-                        let value = !get32(&regs, s)?;
-                        set32(&mut regs, d, value)?;
-                    }
-                    Op::NegL => {
-                        let value = (get64(&regs, s)? as i64).wrapping_neg() as u64;
-                        set64(&mut regs, d, value)?;
-                    }
-                    Op::NotL => {
-                        let value = !get64(&regs, s)?;
-                        set64(&mut regs, d, value)?;
-                    }
-                    Op::NegF => {
-                        let v = f32::from_bits(get32(&regs, s)? as u32);
-                        set32(&mut regs, d, (-v).to_bits() as i32)?;
-                    }
-                    Op::NegD => {
-                        let v = f64::from_bits(get64(&regs, s)?);
-                        set64(&mut regs, d, (-v).to_bits())?;
-                    }
-                    _ => unreachable!(),
+        let step: Result<Option<VmValue>> = (|| {
+            match op {
+                Op::Nop | Op::MoveResultPad | Op::Halt | Op::Break => {
+                    pc += 1;
                 }
-                pc += 3;
-            }
-            Op::IntToLong
-            | Op::IntToFloat
-            | Op::IntToDouble
-            | Op::LongToInt
-            | Op::LongToFloat
-            | Op::LongToDouble
-            | Op::FloatToInt
-            | Op::FloatToLong
-            | Op::FloatToDouble
-            | Op::DoubleToInt
-            | Op::DoubleToLong
-            | Op::DoubleToFloat
-            | Op::IntToByte
-            | Op::IntToChar
-            | Op::IntToShort => {
-                let (d, s) = read_dd(isa, code, pc)?;
-                convert(op, &mut regs, d, s)?;
-                pc += 3;
-            }
-            Op::CmpL | Op::CmplF | Op::CmpgF | Op::CmplD | Op::CmpgD => {
-                let (d, a, b) = read_ddd(isa, code, pc)?;
-                let value = match op {
-                    Op::CmpL => {
-                        let lhs = get64(&regs, a)? as i64;
-                        let rhs = get64(&regs, b)? as i64;
-                        (lhs > rhs) as i32 - (lhs < rhs) as i32
-                    }
-                    Op::CmplF | Op::CmpgF => {
-                        let lhs = f32::from_bits(get32(&regs, a)? as u32);
-                        let rhs = f32::from_bits(get32(&regs, b)? as u32);
-                        cmp_f32(lhs, rhs, matches!(op, Op::CmpgF))
-                    }
-                    Op::CmplD | Op::CmpgD => {
-                        let lhs = f64::from_bits(get64(&regs, a)?);
-                        let rhs = f64::from_bits(get64(&regs, b)?);
-                        cmp_f64(lhs, rhs, matches!(op, Op::CmpgD))
-                    }
-                    _ => unreachable!(),
-                };
-                set32(&mut regs, d, value)?;
-                pc += 4;
-            }
-            Op::IfEq | Op::IfNe | Op::IfLt | Op::IfGe | Op::IfGt | Op::IfLe => {
-                need(code, pc, 5)?;
-                let a = isa.decode_reg(code[pc + 1]);
-                let b = isa.decode_reg(code[pc + 2]);
-                let off = i16::from_le_bytes([code[pc + 3], code[pc + 4]]) as i32;
-                let lhs = get32(&regs, a)?;
-                let rhs = get32(&regs, b)?;
-                let take = match op {
-                    Op::IfEq => get_slot(&regs, a)? == get_slot(&regs, b)?,
-                    Op::IfNe => get_slot(&regs, a)? != get_slot(&regs, b)?,
-                    Op::IfLt => lhs < rhs,
-                    Op::IfGe => lhs >= rhs,
-                    Op::IfGt => lhs > rhs,
-                    Op::IfLe => lhs <= rhs,
-                    _ => unreachable!(),
-                };
-                pc = branch(pc, 5, off, take, code.len())?;
-            }
-            Op::IfEqz | Op::IfNez | Op::IfLtz | Op::IfGez | Op::IfGtz | Op::IfLez => {
-                need(code, pc, 4)?;
-                let a = isa.decode_reg(code[pc + 1]);
-                let off = i16::from_le_bytes([code[pc + 2], code[pc + 3]]) as i32;
-                let lhs = get32(&regs, a)?;
-                let wide = get_slot(&regs, a)?;
-                let take = match op {
-                    Op::IfEqz => wide == 0,
-                    Op::IfNez => wide != 0,
-                    Op::IfLtz => lhs < 0,
-                    Op::IfGez => lhs >= 0,
-                    Op::IfGtz => lhs > 0,
-                    Op::IfLez => lhs <= 0,
-                    _ => unreachable!(),
-                };
-                pc = branch(pc, 4, off, take, code.len())?;
-            }
-            Op::Goto => {
-                need(code, pc, 5)?;
-                let off = i32::from_le_bytes(code[pc + 1..pc + 5].try_into().unwrap());
-                pc = branch(pc, 5, off, true, code.len())?;
-            }
-            Op::PackedSwitch => {
-                pc = packed_switch(isa, code, pc, &regs)?;
-            }
-            Op::SparseSwitch => {
-                pc = sparse_switch(isa, code, pc, &regs)?;
-            }
-            Op::RetVoid => {
-                return Ok(VmValue {
-                    kind: Prim::Void,
-                    bits: 0,
-                });
-            }
-            Op::Ret32 => {
-                need(code, pc, 2)?;
-                let s = isa.decode_reg(code[pc + 1]);
-                return Ok(VmValue {
-                    kind: method.ret,
-                    bits: get32(&regs, s)? as u32 as u64,
-                });
-            }
-            Op::Ret64 => {
-                need(code, pc, 2)?;
-                let s = isa.decode_reg(code[pc + 1]);
-                return Ok(VmValue {
-                    kind: method.ret,
-                    bits: get64(&regs, s)?,
-                });
-            }
-            Op::RetObject => {
-                need(code, pc, 2)?;
-                let s = isa.decode_reg(code[pc + 1]);
-                return Ok(VmValue {
-                    kind: Prim::Object,
-                    bits: get_slot(&regs, s)?,
-                });
-            }
-            other => {
-                match step_host(
-                    other,
-                    isa,
-                    method,
-                    code,
-                    &mut regs,
-                    &mut pc,
-                    host,
-                    &mut pending_result,
-                    &mut pending_exception,
-                ) {
-                    Ok(()) => {}
-                    Err(err) => {
-                        if let Some(next) =
-                            dispatch_exception(method, host, insn_pc, &err, &mut pending_exception)?
-                        {
-                            pc = next;
-                        } else {
-                            return Err(err);
+                Op::Move => {
+                    let (d, s) = read_dd(isa, code, pc)?;
+                    let value = get32(&regs, s)?;
+                    set32(&mut regs, d, value)?;
+                    pc += 3;
+                }
+                Op::MoveWide => {
+                    let (d, s) = read_dd(isa, code, pc)?;
+                    let value = get64(&regs, s)?;
+                    set64(&mut regs, d, value)?;
+                    pc += 3;
+                }
+                Op::Const32 | Op::Const32High => {
+                    need(code, pc, 6)?;
+                    let d = isa.decode_reg(code[pc + 1]);
+                    let imm = isa
+                        .decode_imm32(u32::from_le_bytes(code[pc + 2..pc + 6].try_into().unwrap()));
+                    set32(&mut regs, d, imm as i32)?;
+                    pc += 6;
+                }
+                Op::Const64 => {
+                    need(code, pc, 10)?;
+                    let d = isa.decode_reg(code[pc + 1]);
+                    let lo = isa
+                        .decode_imm32(u32::from_le_bytes(code[pc + 2..pc + 6].try_into().unwrap()));
+                    let hi = isa.decode_imm32(u32::from_le_bytes(
+                        code[pc + 6..pc + 10].try_into().unwrap(),
+                    ));
+                    set64(&mut regs, d, ((hi as u64) << 32) | u64::from(lo))?;
+                    pc += 10;
+                }
+                Op::AddI
+                | Op::SubI
+                | Op::MulI
+                | Op::DivI
+                | Op::RemI
+                | Op::AndI
+                | Op::OrI
+                | Op::XorI
+                | Op::ShlI
+                | Op::ShrI
+                | Op::UshrI
+                | Op::RsubI => {
+                    let (d, a, b) = read_ddd(isa, code, pc)?;
+                    let lhs = get32(&regs, a)?;
+                    let rhs = get32(&regs, b)?;
+                    let value = bin_i(op, lhs, rhs)?;
+                    set32(&mut regs, d, value)?;
+                    pc += 4;
+                }
+                Op::AddL
+                | Op::SubL
+                | Op::MulL
+                | Op::DivL
+                | Op::RemL
+                | Op::AndL
+                | Op::OrL
+                | Op::XorL
+                | Op::ShlL
+                | Op::ShrL
+                | Op::UshrL => {
+                    let (d, a, b) = read_ddd(isa, code, pc)?;
+                    let lhs = get64(&regs, a)? as i64;
+                    let rhs = get64(&regs, b)? as i64;
+                    let value = bin_l(op, lhs, rhs)?;
+                    set64(&mut regs, d, value as u64)?;
+                    pc += 4;
+                }
+                Op::AddF | Op::SubF | Op::MulF | Op::DivF | Op::RemF => {
+                    let (d, a, b) = read_ddd(isa, code, pc)?;
+                    let lhs = f32::from_bits(get32(&regs, a)? as u32);
+                    let rhs = f32::from_bits(get32(&regs, b)? as u32);
+                    let value = match op {
+                        Op::AddF => lhs + rhs,
+                        Op::SubF => lhs - rhs,
+                        Op::MulF => lhs * rhs,
+                        Op::DivF => lhs / rhs,
+                        Op::RemF => lhs % rhs,
+                        _ => unreachable!(),
+                    };
+                    set32(&mut regs, d, value.to_bits() as i32)?;
+                    pc += 4;
+                }
+                Op::AddD | Op::SubD | Op::MulD | Op::DivD | Op::RemD => {
+                    let (d, a, b) = read_ddd(isa, code, pc)?;
+                    let lhs = f64::from_bits(get64(&regs, a)?);
+                    let rhs = f64::from_bits(get64(&regs, b)?);
+                    let value = match op {
+                        Op::AddD => lhs + rhs,
+                        Op::SubD => lhs - rhs,
+                        Op::MulD => lhs * rhs,
+                        Op::DivD => lhs / rhs,
+                        Op::RemD => lhs % rhs,
+                        _ => unreachable!(),
+                    };
+                    set64(&mut regs, d, value.to_bits())?;
+                    pc += 4;
+                }
+                Op::NegI | Op::NotI | Op::NegL | Op::NotL | Op::NegF | Op::NegD => {
+                    let (d, s) = read_dd(isa, code, pc)?;
+                    match op {
+                        Op::NegI => {
+                            let value = get32(&regs, s)?.wrapping_neg();
+                            set32(&mut regs, d, value)?;
                         }
+                        Op::NotI => {
+                            let value = !get32(&regs, s)?;
+                            set32(&mut regs, d, value)?;
+                        }
+                        Op::NegL => {
+                            let value = (get64(&regs, s)? as i64).wrapping_neg() as u64;
+                            set64(&mut regs, d, value)?;
+                        }
+                        Op::NotL => {
+                            let value = !get64(&regs, s)?;
+                            set64(&mut regs, d, value)?;
+                        }
+                        Op::NegF => {
+                            let v = f32::from_bits(get32(&regs, s)? as u32);
+                            set32(&mut regs, d, (-v).to_bits() as i32)?;
+                        }
+                        Op::NegD => {
+                            let v = f64::from_bits(get64(&regs, s)?);
+                            set64(&mut regs, d, (-v).to_bits())?;
+                        }
+                        _ => unreachable!(),
                     }
+                    pc += 3;
+                }
+                Op::IntToLong
+                | Op::IntToFloat
+                | Op::IntToDouble
+                | Op::LongToInt
+                | Op::LongToFloat
+                | Op::LongToDouble
+                | Op::FloatToInt
+                | Op::FloatToLong
+                | Op::FloatToDouble
+                | Op::DoubleToInt
+                | Op::DoubleToLong
+                | Op::DoubleToFloat
+                | Op::IntToByte
+                | Op::IntToChar
+                | Op::IntToShort => {
+                    let (d, s) = read_dd(isa, code, pc)?;
+                    convert(op, &mut regs, d, s)?;
+                    pc += 3;
+                }
+                Op::CmpL | Op::CmplF | Op::CmpgF | Op::CmplD | Op::CmpgD => {
+                    let (d, a, b) = read_ddd(isa, code, pc)?;
+                    let value = match op {
+                        Op::CmpL => {
+                            let lhs = get64(&regs, a)? as i64;
+                            let rhs = get64(&regs, b)? as i64;
+                            (lhs > rhs) as i32 - (lhs < rhs) as i32
+                        }
+                        Op::CmplF | Op::CmpgF => {
+                            let lhs = f32::from_bits(get32(&regs, a)? as u32);
+                            let rhs = f32::from_bits(get32(&regs, b)? as u32);
+                            cmp_f32(lhs, rhs, matches!(op, Op::CmpgF))
+                        }
+                        Op::CmplD | Op::CmpgD => {
+                            let lhs = f64::from_bits(get64(&regs, a)?);
+                            let rhs = f64::from_bits(get64(&regs, b)?);
+                            cmp_f64(lhs, rhs, matches!(op, Op::CmpgD))
+                        }
+                        _ => unreachable!(),
+                    };
+                    set32(&mut regs, d, value)?;
+                    pc += 4;
+                }
+                Op::IfEq | Op::IfNe | Op::IfLt | Op::IfGe | Op::IfGt | Op::IfLe => {
+                    need(code, pc, 5)?;
+                    let a = isa.decode_reg(code[pc + 1]);
+                    let b = isa.decode_reg(code[pc + 2]);
+                    let off = i16::from_le_bytes([code[pc + 3], code[pc + 4]]) as i32;
+                    let lhs = get32(&regs, a)?;
+                    let rhs = get32(&regs, b)?;
+                    let take = match op {
+                        Op::IfEq => get_slot(&regs, a)? == get_slot(&regs, b)?,
+                        Op::IfNe => get_slot(&regs, a)? != get_slot(&regs, b)?,
+                        Op::IfLt => lhs < rhs,
+                        Op::IfGe => lhs >= rhs,
+                        Op::IfGt => lhs > rhs,
+                        Op::IfLe => lhs <= rhs,
+                        _ => unreachable!(),
+                    };
+                    pc = branch(pc, 5, off, take, code.len())?;
+                }
+                Op::IfEqz | Op::IfNez | Op::IfLtz | Op::IfGez | Op::IfGtz | Op::IfLez => {
+                    need(code, pc, 4)?;
+                    let a = isa.decode_reg(code[pc + 1]);
+                    let off = i16::from_le_bytes([code[pc + 2], code[pc + 3]]) as i32;
+                    let lhs = get32(&regs, a)?;
+                    let wide = get_slot(&regs, a)?;
+                    let take = match op {
+                        Op::IfEqz => wide == 0,
+                        Op::IfNez => wide != 0,
+                        Op::IfLtz => lhs < 0,
+                        Op::IfGez => lhs >= 0,
+                        Op::IfGtz => lhs > 0,
+                        Op::IfLez => lhs <= 0,
+                        _ => unreachable!(),
+                    };
+                    pc = branch(pc, 4, off, take, code.len())?;
+                }
+                Op::Goto => {
+                    need(code, pc, 5)?;
+                    let off = i32::from_le_bytes(code[pc + 1..pc + 5].try_into().unwrap());
+                    pc = branch(pc, 5, off, true, code.len())?;
+                }
+                Op::PackedSwitch => {
+                    pc = packed_switch(isa, code, pc, &regs)?;
+                }
+                Op::SparseSwitch => {
+                    pc = sparse_switch(isa, code, pc, &regs)?;
+                }
+                Op::RetVoid => {
+                    return Ok(Some(VmValue {
+                        kind: Prim::Void,
+                        bits: 0,
+                    }));
+                }
+                Op::Ret32 => {
+                    need(code, pc, 2)?;
+                    let s = isa.decode_reg(code[pc + 1]);
+                    return Ok(Some(VmValue {
+                        kind: method.ret,
+                        bits: get32(&regs, s)? as u32 as u64,
+                    }));
+                }
+                Op::Ret64 => {
+                    need(code, pc, 2)?;
+                    let s = isa.decode_reg(code[pc + 1]);
+                    return Ok(Some(VmValue {
+                        kind: method.ret,
+                        bits: get64(&regs, s)?,
+                    }));
+                }
+                Op::RetObject => {
+                    need(code, pc, 2)?;
+                    let s = isa.decode_reg(code[pc + 1]);
+                    return Ok(Some(VmValue {
+                        kind: Prim::Object,
+                        bits: get_slot(&regs, s)?,
+                    }));
+                }
+                other => {
+                    step_host(
+                        other,
+                        isa,
+                        method,
+                        code,
+                        &mut regs,
+                        &mut pc,
+                        host,
+                        &mut pending_result,
+                        &mut pending_exception,
+                    )?;
+                }
+            }
+            Ok(None)
+        })();
+        match step {
+            Ok(Some(value)) => return Ok(value),
+            Ok(None) => {}
+            Err(err) => {
+                if let Some(next) =
+                    dispatch_exception(method, host, insn_pc, &err, &mut pending_exception)?
+                {
+                    pc = next;
+                } else {
+                    return Err(err);
                 }
             }
         }
