@@ -30,6 +30,7 @@ Versión publicada: [v1.1.0](https://github.com/nubitio/takya/releases/tag/v1.1.
 | **Key Attestation** | Helper `TakyaKeyAttestation` / `TakyaServerNonce` y verificación en backend (`takya verify-attestation` o `examples/attestation-server`). Contrastado con cadenas reales de fábrica, RKP y la raíz ECDSA de 2026. Play Integrity es opcional y vive fuera del AAR. Ver [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md). |
 | **Telemetría de amenazas** | Opt-in, apagada por defecto. El desarrollador pinea un endpoint HTTPS propio; lotes firmados, cola local, colector `examples/telemetry-server`. Sin servidor de Takya. Ver [ADR-014](docs/adr/ADR-014-telemetria-de-amenazas.md). |
 | **Políticas** | `report_only`, `callback` y `fail_fast`. La ausencia del manifiesto no degrada `fail_fast` a `report_only`. |
+| **iOS (preview)** | Fase 1: SDK RASP `TakyaIOS` (SPM, iOS 15+) y núcleo Rust `takya-ios-core`. **Sin ofuscación de código.** Ver [ADR-018](docs/adr/ADR-018-soporte-ios.md) y [ios/README.md](ios/README.md). |
 
 Otras piezas del mismo pipeline: reglas `-keep` para R8, ofuscación de `resources.arsc` / AXML (APK) y `resources.pb` (AAB) con lista blanca, informe JSON y HTML, y verificación offline (`takya verify-integrity`).
 
@@ -240,7 +241,24 @@ El pin DEX obliga a tocar código en lugar de reescribir un JSON; el formato es 
 
 `stringEncryption.signatureBinding` ([ADR-011](docs/adr/ADR-011-cifrado-ligado-a-la-firma.md), [ADR-015](docs/adr/ADR-015-anti-reempaquetado-nativo-integridad-distribuida-y-assets.md), apagado por defecto) envuelve la clave del vault con la huella del certificado: una app re-firmada no descifra sus strings y no hay un chequeo booleano que parchear. Con `vaultMode = "native"` el digest se calcula en el `.so` a partir del APK Signing Block.
 
-Las defensas frente a malware en pantalla (overlay, accesibilidad, captura, clon) están en [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). Key Attestation en producción (nonce, revocación, raíces 2026, Play Integrity) está en [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md). La telemetría de amenazas opt-in y autoalojada está en [ADR-014](docs/adr/ADR-014-telemetria-de-amenazas.md).
+Las defensas frente a malware en pantalla (overlay, accesibilidad, captura, clon) están en [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). Key Attestation en producción (nonce, revocación, raíces 2026, Play Integrity) está en [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md). La telemetría de amenazas opt-in y autoalojada está en [ADR-014](docs/adr/ADR-014-telemetria-de-amenazas.md). El soporte iOS (preview, fase 1 sin ofuscación) está en [ADR-018](docs/adr/ADR-018-soporte-ios.md).
+
+## iOS (preview)
+
+La fase 1 entrega un SDK de runtime, no un `takya protect` para IPA. El
+paquete SPM `TakyaIOS` (iOS 15+) expone un builder de configuración, las
+políticas `report_only` / `callback` / `fail_fast` y un callback con
+hallazgos. El núcleo Rust se compila para `aarch64-apple-ios`,
+`aarch64-apple-ios-sim` y `x86_64-apple-ios` y se empaqueta como
+XCFramework.
+
+Chequeos (opt-in salvo depurador e integridad): jailbreak, Frida/hooking,
+`P_TRACED`, simulador, `LC_CODE_SIGNATURE` / pin de bundle y team,
+captura de pantalla y `TakyaScreenGuard`. Telemetría opcional compatible
+con TKT1 y `examples/telemetry-server`. Solo APIs públicas.
+
+**La fase 1 no incluye ofuscación de código.** App Attest queda para la
+fase 2; los pases LLVM, para la fase 3. Integración: [ios/README.md](ios/README.md).
 
 ## Desarrollo
 
@@ -258,7 +276,8 @@ takya/
 ├── crates/                 # dex, mapping, passes, res, integrity, attestation, cli
 ├── examples/               # servidores de referencia: atestación y telemetría
 ├── gradle-plugin/          # plugin io.nubit.takya
-├── runtime/                # AAR Android + JNI Rust (+ Play Integrity opcional)
+├── runtime/                # AAR Android + JNI Rust + núcleo iOS (+ Play Integrity opcional)
+├── ios/                    # Paquete SPM TakyaIOS (preview, fase 1)
 ├── samples/                # Compose y JNI
 ├── docs/                   # ADRs, guía de producción, mapeo MASVS
 └── RELEASING.md
@@ -270,7 +289,8 @@ takya/
 | [docs/privacy-telemetry.md](docs/privacy-telemetry.md) | Datos enviados, RGPD y Ley 29733 |
 | [docs/masvs-mapping.md](docs/masvs-mapping.md) | Relación honesta con MASVS v2 RESILIENCE y pruebas MASTG |
 | [RELEASING.md](RELEASING.md) | Artefactos, checksums y publicación (manual) |
-| [docs/adr/](docs/adr/) | Decisiones de arquitectura (incluye ADR-016) |
+| [ios/README.md](ios/README.md) | Integración SPM de TakyaIOS (preview; fase 1 sin ofuscación) |
+| [docs/adr/](docs/adr/) | Decisiones de arquitectura (incluye ADR-016 y ADR-018) |
 
 ## Licencia
 

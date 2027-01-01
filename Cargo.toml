@@ -9,6 +9,7 @@ members = [
     "crates/takya-attestation",
     "crates/takya-cli",
     "runtime/takya-runtime-jni",
+    "runtime/takya-ios-core",
     "examples/attestation-server",
     "examples/telemetry-server",
 ]

@@ -1,0 +1,4 @@
+module TakyaIOSCore {
+    header "takya_ios_core.h"
+    export *
+}

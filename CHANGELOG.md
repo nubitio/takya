@@ -8,6 +8,16 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Añadido
 
+- **Soporte iOS, fase 1** ([ADR-018](docs/adr/ADR-018-soporte-ios.md)): SDK
+  RASP de runtime `TakyaIOS` (SPM, iOS 15+) y crate `takya-ios-core`
+  empaquetado como XCFramework (`aarch64-apple-ios`,
+  `aarch64-apple-ios-sim`, `x86_64-apple-ios`). API espejo de Android:
+  builder, `report_only` / `callback` / `fail_fast`, flags y callback con
+  hallazgos. Chequeos de jailbreak, Frida/hooking, depurador, simulador,
+  firma/integridad y captura. Telemetría opcional compatible con TKT1.
+  **La fase 1 no incluye ofuscación de código.** App Attest y los pases
+  LLVM quedan para fases posteriores. ADR-017 sigue reservado a
+  `@TakyaVirtualize`.
 - **Ofuscación aritmética MBA** (`arithmeticObfuscation`, `@TakyaObfuscateArithmetic`;
   [ADR-016](docs/adr/ADR-016-mba-y-ocultacion-de-llamadas.md)): reescribe
   constantes y operaciones wrapping `int`/`long` con identidades MBA y
