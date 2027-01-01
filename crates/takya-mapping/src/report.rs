@@ -34,6 +34,10 @@ pub struct TakyaReport {
     pub assets_encrypted: u64,
     #[serde(default)]
     pub assets_skipped: u64,
+    #[serde(default)]
+    pub methods_arithmetic_obfuscated: u64,
+    #[serde(default)]
+    pub calls_hidden: u64,
     /// Seed-derived runtime names. Private mapping; never embed this in the APK.
     #[serde(default)]
     pub polymorphism: PolymorphismStats,
@@ -156,6 +160,8 @@ impl TakyaReport {
             integrity_probes_skipped: 0,
             assets_encrypted: 0,
             assets_skipped: 0,
+            methods_arithmetic_obfuscated: 0,
+            calls_hidden: 0,
             polymorphism: PolymorphismStats::default(),
             notes: Vec::new(),
         }

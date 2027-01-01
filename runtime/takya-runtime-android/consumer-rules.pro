@@ -4,3 +4,5 @@
 -keep class io.nubit.takya.runtime.TakyaScreenGuard { *; }
 -keep class io.nubit.takya.runtime.TakyaScreenSignals { *; }
 -keep class io.nubit.takya.runtime.TakyaTelemetry { *; }
+-keep class io.nubit.takya.runtime.TakyaCalls { *; }
+-keep class io.nubit.takya.runtime.TakyaCallTrampoline { *; }

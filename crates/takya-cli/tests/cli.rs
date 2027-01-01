@@ -458,6 +458,8 @@ fn keep_rules_command_emits_runtime_keeps() {
     assert!(stdout.contains("TakyaIntegrityPin"));
     assert!(stdout.contains("TakyaKeyAttestation"));
     assert!(stdout.contains("TakyaAssets"));
+    assert!(stdout.contains("TakyaCalls"));
+    assert!(stdout.contains("TakyaObfuscateArithmetic"));
     assert!(stdout.contains("native <methods>"));
 }
 

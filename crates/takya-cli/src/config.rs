@@ -45,6 +45,10 @@ pub struct TakyaConfig {
     pub distributed_integrity: DistributedIntegrityConfig,
     #[serde(default)]
     pub asset_encryption: AssetEncryptionConfig,
+    #[serde(default)]
+    pub arithmetic_obfuscation: ArithmeticObfuscationConfig,
+    #[serde(default)]
+    pub call_hiding: CallHidingConfig,
 }
 
 /// String-encryption pass settings (Stage 2 engine).
@@ -126,6 +130,45 @@ pub struct AssetEncryptionConfig {
     pub enabled: bool,
     #[serde(default)]
     pub globs: Vec<String>,
+}
+
+/// Opt-in MBA / opaque-constant rewrite (ADR-016).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArithmeticObfuscationConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub methods: Vec<String>,
+    /// `low`, `medium` (default) or `high`.
+    #[serde(default = "default_arithmetic_intensity")]
+    pub intensity: String,
+}
+
+impl Default for ArithmeticObfuscationConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            methods: Vec::new(),
+            intensity: default_arithmetic_intensity(),
+        }
+    }
+}
+
+fn default_arithmetic_intensity() -> String {
+    "medium".into()
+}
+
+/// Opt-in call hiding for selected APIs (ADR-016).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CallHidingConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub methods: Vec<String>,
+    #[serde(default)]
+    pub targets: Vec<String>,
 }
 
 fn default_probe_density() -> u8 {
@@ -316,6 +359,8 @@ impl Default for TakyaConfig {
             strip_debug_info: false,
             distributed_integrity: DistributedIntegrityConfig::default(),
             asset_encryption: AssetEncryptionConfig::default(),
+            arithmetic_obfuscation: ArithmeticObfuscationConfig::default(),
+            call_hiding: CallHidingConfig::default(),
         }
     }
 }
@@ -352,6 +397,19 @@ pub fn load_config(path: &Path) -> CliResult<TakyaConfig> {
     if config.asset_encryption.enabled && config.asset_encryption.globs.is_empty() {
         return Err(CliError::config(
             "assetEncryption.enabled=true requires at least one assetEncryption.globs entry",
+        ));
+    }
+    match config.arithmetic_obfuscation.intensity.as_str() {
+        "low" | "medium" | "high" => {}
+        other => {
+            return Err(CliError::config(format!(
+                "unsupported arithmeticObfuscation.intensity '{other}'; expected low, medium or high"
+            )));
+        }
+    }
+    if config.call_hiding.enabled && config.call_hiding.targets.is_empty() {
+        return Err(CliError::config(
+            "callHiding.enabled=true requires at least one callHiding.targets entry",
         ));
     }
     Ok(config)
@@ -437,6 +495,10 @@ pub struct ProtectOverrides {
     pub distributed_integrity_density: Option<u8>,
     pub asset_encryption: Option<bool>,
     pub asset_glob: Vec<String>,
+    pub arithmetic_obfuscation: Option<bool>,
+    pub arithmetic_intensity: Option<String>,
+    pub call_hiding: Option<bool>,
+    pub hide_call: Vec<String>,
 }
 
 /// Effective protect settings after merging config and CLI flags.
@@ -454,6 +516,8 @@ pub struct ResolvedProtect {
     pub strip_debug_info: bool,
     pub distributed_integrity: DistributedIntegrityConfig,
     pub asset_encryption: AssetEncryptionConfig,
+    pub arithmetic_obfuscation: ArithmeticObfuscationConfig,
+    pub call_hiding: CallHidingConfig,
     pub variant: Option<String>,
     /// Bind the vault key to the signing certificate (ADR-011).
     pub signature_binding: bool,
@@ -593,6 +657,19 @@ pub fn resolve_protect(
         base.asset_encryption.globs = overrides.asset_glob;
         base.asset_encryption.enabled = true;
     }
+    if let Some(value) = overrides.arithmetic_obfuscation {
+        base.arithmetic_obfuscation.enabled = value;
+    }
+    if let Some(value) = overrides.arithmetic_intensity {
+        base.arithmetic_obfuscation.intensity = value;
+    }
+    if let Some(value) = overrides.call_hiding {
+        base.call_hiding.enabled = value;
+    }
+    if !overrides.hide_call.is_empty() {
+        base.call_hiding.targets = overrides.hide_call;
+        base.call_hiding.enabled = true;
+    }
     ResolvedProtect {
         mapping: base.mapping,
         report: base.report,
@@ -606,6 +683,8 @@ pub fn resolve_protect(
         strip_debug_info: base.strip_debug_info,
         distributed_integrity: base.distributed_integrity,
         asset_encryption: base.asset_encryption,
+        arithmetic_obfuscation: base.arithmetic_obfuscation,
+        call_hiding: base.call_hiding,
         variant: base.variant,
         signature_binding,
         bind_cert_sha256,

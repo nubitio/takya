@@ -8,6 +8,16 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Añadido
 
+- **Ofuscación aritmética MBA** (`arithmeticObfuscation`, `@TakyaObfuscateArithmetic`;
+  [ADR-016](docs/adr/ADR-016-mba-y-ocultacion-de-llamadas.md)): reescribe
+  constantes y operaciones wrapping `int`/`long` con identidades MBA y
+  constantes opacas, polimórficas por build. Intensidad `low` / `medium` /
+  `high`. Opt-in.
+- **Ocultación de llamadas** (`callHiding`, `@TakyaHideCalls`; ADR-016):
+  los `invoke-*` hacia `callHiding.targets` pasan por trampolines
+  generados. `TakyaCalls` descifra los nombres con el vault, cachea
+  `Method`/`Constructor` y usa `MethodHandle` desde API 26. El informe
+  registra `methods_arithmetic_obfuscated` y `calls_hidden`.
 - **Anti-reempaquetado nativo** ([ADR-015](docs/adr/ADR-015-anti-reempaquetado-nativo-integridad-distribuida-y-assets.md)):
   `stringEncryption.signatureBinding` se combina con `vaultMode = "native"`.
   `takya-runtime-jni` calcula el SHA-256 del certificado desde el APK Signing

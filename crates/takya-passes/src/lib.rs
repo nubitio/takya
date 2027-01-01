@@ -2,7 +2,9 @@
 
 #![forbid(unsafe_code)]
 
+mod arithmetic;
 mod assets;
+mod calls;
 mod crypto;
 mod distributed;
 mod error;
@@ -18,10 +20,12 @@ mod strings;
 mod strip;
 mod vault;
 
+pub use arithmetic::{ARITHMETIC_DESC, ArithmeticIntensity, ArithmeticObfuscationPass};
 pub use assets::{
     ASSET_MAGIC, asset_logical_path, decrypt_asset, encrypt_asset, glob_match, looks_encrypted,
     should_encrypt_asset,
 };
+pub use calls::{CALLS_CLASS, CallHidingPass, HIDE_CALLS_DESC, TRAMPOLINE_CLASS};
 pub use crypto::{
     PayloadEntry, VaultPayload, decode_payload, decrypt_string, derive_key, encode_payload,
     encrypt_string, parse_seed_hex,
@@ -44,6 +48,7 @@ pub use vault::{
 use takya_dex::{DexFile, parse_container, verify_container, write_container};
 use takya_mapping::{DexStats, MappingFile, TakyaReport};
 
+use crate::calls::{collect_call_hiding, rewrite_call_hiding};
 use crate::rename::rename_runtime;
 use crate::strings::{collect_dex, rewrite_collected};
 
@@ -123,7 +128,7 @@ pub fn protect_app(
             })?;
         }
     }
-    if config.string_encryption_enabled {
+    let hidden_calls = if config.string_encryption_enabled {
         let mut collected = Vec::new();
         for ((name, _), logical) in files.iter().zip(&mut containers) {
             let mut per_file = Vec::new();
@@ -139,6 +144,21 @@ pub fn protect_app(
                 per_file.push(candidates);
             }
             collected.push(per_file);
+        }
+        let mut hidden_calls = Vec::new();
+        for ((name, _), logical) in files.iter().zip(&mut containers) {
+            let mut per_file = Vec::new();
+            for dex in logical {
+                per_file.push(collect_call_hiding(&mut PassContext {
+                    dex,
+                    mapping,
+                    config,
+                    report,
+                    vault: &mut vault,
+                    dex_name: name.clone(),
+                })?);
+            }
+            hidden_calls.push(per_file);
         }
         vault.finalize_layout();
         report.polymorphism.vault_shards = u64::from(vault.shard_count());
@@ -159,8 +179,54 @@ pub fn protect_app(
                 )?;
             }
         }
+        hidden_calls
     } else {
+        let mut hidden_calls = Vec::new();
+        for ((name, _), logical) in files.iter().zip(&mut containers) {
+            let mut per_file = Vec::new();
+            for dex in logical {
+                per_file.push(collect_call_hiding(&mut PassContext {
+                    dex,
+                    mapping,
+                    config,
+                    report,
+                    vault: &mut vault,
+                    dex_name: name.clone(),
+                })?);
+            }
+            hidden_calls.push(per_file);
+        }
         vault.finalize_layout();
+        hidden_calls
+    };
+    for ((name, _), logical) in files.iter().zip(&mut containers) {
+        for dex in logical {
+            ArithmeticObfuscationPass.run(&mut PassContext {
+                dex,
+                mapping,
+                config,
+                report,
+                vault: &mut vault,
+                dex_name: name.clone(),
+            })?;
+        }
+    }
+    for (((name, _), logical), per_file) in
+        files.iter().zip(&mut containers).zip(hidden_calls.iter())
+    {
+        for (dex, hidden) in logical.iter_mut().zip(per_file.iter()) {
+            rewrite_call_hiding(
+                &mut PassContext {
+                    dex,
+                    mapping,
+                    config,
+                    report,
+                    vault: &mut vault,
+                    dex_name: name.clone(),
+                },
+                hidden,
+            )?;
+        }
     }
     for ((name, _), logical) in files.iter().zip(&mut containers) {
         for dex in logical {
@@ -206,8 +272,10 @@ pub fn protect_app(
         let (file_i, dex_i) = vault_home.unwrap_or((0, 0));
         vault.install(&mut containers[file_i][dex_i])?;
     }
-    if (config.string_encryption_enabled && !vault.is_empty())
-        || (vault_needed && config.string_encryption_enabled)
+    if !vault.is_empty()
+        && (config.string_encryption_enabled
+            || config.call_hiding_enabled
+            || !config.call_hiding_targets.is_empty())
     {
         for logical in &mut containers {
             for dex in logical {
