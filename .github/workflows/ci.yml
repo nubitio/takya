@@ -59,6 +59,7 @@ jobs:
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaScreenSignals.java \
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaRootHidingSignals.java \
             runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaMalwareSignals.java \
+            runtime/takya-runtime-android/src/main/java/io/nubit/takya/runtime/TakyaRemoteList.java \
             runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaIntegrityConfigCheck.java \
             runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaIntegritySignalsCheck.java \
             runtime/takya-runtime-android/src/test/java/io/nubit/takya/runtime/TakyaScreenSignalsCheck.java \
@@ -189,9 +190,19 @@ jobs:
           cargo ndk -t x86_64 \
             -o samples/sample-kotlin-compose/app/src/main/jniLibs \
             build -p takya-runtime-jni --release
+      # Twice: as it ships, and as a repackaged app looks to the runtime (a pinned certificate
+      # that is not the signer's, under fail_fast), to check on a device that it is stopped.
       - name: Build the protected sample
         working-directory: samples/sample-kotlin-compose
-        run: ./gradlew :app:assembleRelease
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/takya-sample"
+          mkdir -p "$out"
+          ./gradlew :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$out/app-release.apk"
+          cp app/build/takya/release/apk-reports/takya-report.json "$out/takya-report.json"
+          ./gradlew :app:assembleRelease -PtakyaSampleTampered=true
+          cp app/build/outputs/apk/release/app-release.apk "$out/app-tampered.apk"
       - name: Boot an emulator and smoke-test the protected APK
         env:
           API: ${{ matrix.api }}
@@ -224,8 +235,9 @@ jobs:
           timeout 300 bash -c \
             'until [ "$('"$ANDROID_HOME"'/platform-tools/adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           scripts/adb-smoke.sh \
-            samples/sample-kotlin-compose/app/build/outputs/apk/release/app-release.apk \
-            samples/sample-kotlin-compose/app/build/takya/release/apk-reports/takya-report.json
+            "$RUNNER_TEMP/takya-sample/app-release.apk" \
+            "$RUNNER_TEMP/takya-sample/takya-report.json"
+          TAKYA_SMOKE_TAMPERED=1 scripts/adb-smoke.sh "$RUNNER_TEMP/takya-sample/app-tampered.apk"
 
   ios:
     name: iOS XCFramework and simulator tests

@@ -11,6 +11,10 @@
 # TAKYA_SMOKE_REQUIRE_NATIVE=1 fails the smoke when the library is missing, and then the second
 # argument, the protect report, is required: a `vm-*` line is also right when R8 removed the
 # annotated method and the plain Java ran, so only the report says that the VM was used.
+#
+# TAKYA_SMOKE_TAMPERED=1 is for the sample built with -PtakyaSampleTampered: its pinned
+# certificate is not the one that signs it and the policy is fail_fast, as in a repackaged app.
+# The smoke then asserts one thing, that the integrity check and the probes stop it.
 set -euo pipefail
 
 apk=${1:?usage: adb-smoke.sh app-release.apk [takya-report.json]}
@@ -37,6 +41,7 @@ markers=(
     "identifier=true"
     "asset=takya-asset-ok"
     "recomposed-0-times"
+    "probe=passed"
 )
 native_markers=(
     "vm-add=42"
@@ -64,7 +69,16 @@ native_markers=(
 # valid, while the signature and the DEX still match: TAKYA_SMOKE_EXPECT_ROOT=1 asserts that.
 # Whether `su` is there cannot be asked from the shell: the API 34 image has it too, and
 # SELinux hides it from apps.
-if [ "${TAKYA_SMOKE_EXPECT_ROOT:-0}" = 1 ]; then
+tampered=${TAKYA_SMOKE_TAMPERED:-0}
+if [ "$tampered" = 1 ]; then
+    markers=(
+        "integrity=aborted"
+        "valid=false, signatureMatches=false"
+        "probe=aborted"
+    )
+    native_markers=()
+    report=
+elif [ "${TAKYA_SMOKE_EXPECT_ROOT:-0}" = 1 ]; then
     markers+=(
         "valid=false, signatureMatches=true, dexMatches=true"
         "rootHidingDetected=true"
@@ -76,7 +90,9 @@ fi
 status=0
 # `unzip -l` into a variable, not a pipe: with pipefail, grep -q closing the pipe early fails it.
 entries=$(unzip -l "$apk")
-if grep -q 'lib/[^/]*/libtakya_runtime_jni\.so' <<<"$entries"; then
+if [ "$tampered" = 1 ]; then
+    native=0
+elif grep -q 'lib/[^/]*/libtakya_runtime_jni\.so' <<<"$entries"; then
     native=1
 elif [ "${TAKYA_SMOKE_REQUIRE_NATIVE:-0}" = 1 ]; then
     echo "  FAIL  the APK does not package libtakya_runtime_jni.so"
@@ -96,8 +112,12 @@ if [ "$native" = 1 ] && [ -z "$report" ] && [ "${TAKYA_SMOKE_REQUIRE_NATIVE:-0}"
     echo "  FAIL  pass the protect report as the second argument"
     exit 1
 fi
-if [ "$native" = 1 ] && [ -n "$report" ]; then
-    for counter in methods_virtualized classes_encrypted; do
+counters=()
+# The probes are plain DEX: they are injected with or without the native library.
+[ -n "$report" ] && counters+=(integrity_probes_injected)
+[ "$native" = 1 ] && [ -n "$report" ] && counters+=(methods_virtualized classes_encrypted)
+if [ "${#counters[@]}" -gt 0 ]; then
+    for counter in "${counters[@]}"; do
         count=$(report_count "$counter")
         if [ "$count" -gt 0 ]; then
             echo "  ok    report $counter=$count"

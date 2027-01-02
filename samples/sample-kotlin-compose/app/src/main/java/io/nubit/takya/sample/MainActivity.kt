@@ -15,14 +15,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import io.nubit.takya.runtime.TakyaAssets
 import io.nubit.takya.runtime.TakyaIntegrity
+import io.nubit.takya.runtime.TakyaIntegrityException
 import io.nubit.takya.runtime.TakyaKeep
 import io.nubit.takya.runtime.TakyaNativeBridge
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val integrity = TakyaIntegrity.check(this)
+        // `fail_fast` throws: only the build with -PtakyaSampleTampered pins that policy.
+        val integrity =
+            try {
+                TakyaIntegrity.check(this)
+            } catch (e: TakyaIntegrityException) {
+                Log.i("TakyaSample", "integrity=aborted")
+                e.result
+            }
         Log.i("TakyaSample", integrity.toString())
+        Log.i("TakyaSample", ProbeCases.run())
         Log.i("TakyaSample", "endpoint=" + ApiClient.endpoint())
         val native =
             if (TakyaNativeBridge.isAvailable()) {
