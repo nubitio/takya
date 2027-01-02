@@ -1,3 +1,5 @@
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -6,8 +8,8 @@ use std::sync::OnceLock;
 use takya_dex::{parse_dex, verify_dex};
 use takya_mapping::TakyaReport;
 use takya_passes::{
-    PassConfig, PayloadEntry, VaultPayload, decode_payload, derive_key, encode_payload,
-    encrypt_string, protect_dex,
+    PassConfig, PayloadEntry, VaultPayload, class_payload_key, decode_payload,
+    decrypt_class_payload, derive_key, encode_payload, encrypt_string, protect_dex,
 };
 
 fn repo_root() -> PathBuf {
@@ -386,6 +388,63 @@ fn signature_binding_removes_the_raw_key_from_the_dex() {
     assert!(
         !bound.windows(32).any(|w| w == master),
         "bound vault must not store the raw key"
+    );
+}
+
+/// Compiled code, with enums, static initializers, try/catch and debug info: each class of the
+/// payload names what it named in the app, and the payload has none of the runtime's strings.
+#[test]
+fn encrypted_classes_keep_what_they_name_and_leave_the_rest_behind() {
+    let Some(dex_path) = compile_stage2_dex() else {
+        eprintln!("skipping stage2 integration: javac or d8 unavailable");
+        return;
+    };
+    let bytes = fs::read(&dex_path).unwrap();
+    let original = parse_dex(&bytes).unwrap();
+    let mut report = TakyaReport::new();
+    let config = PassConfig {
+        seed: Some(b"stage2-classes".to_vec()),
+        string_encryption_enabled: false,
+        class_encryption_enabled: true,
+        class_encryption_packages: vec!["takya.fixtures".into()],
+        ..PassConfig::default()
+    };
+    let protected = protect_dex(&bytes, "classes.dex", None, &config, &mut report).unwrap();
+    verify_dex(&protected).unwrap();
+    assert!(
+        report.classes_encrypted >= 4,
+        "{}",
+        report.classes_encrypted
+    );
+
+    let master = derive_key(Some(b"stage2-classes")).unwrap();
+    let plain = decrypt_class_payload(
+        &class_payload_key(&master),
+        &report.class_encryption_payload,
+    )
+    .unwrap();
+    verify_dex(&plain).unwrap();
+    let payload = parse_dex(&plain).unwrap();
+    assert_eq!(payload.classes.len() as u64, report.classes_encrypted);
+    for class in &payload.classes {
+        let descriptor = payload.type_descriptor(class.class_idx).unwrap();
+        assert_eq!(
+            common::named_code(&payload, &descriptor),
+            common::named_code(&original, &descriptor),
+            "{descriptor}"
+        );
+    }
+    let has = |dex: &takya_dex::DexFile, text: &str| {
+        dex.strings.iter().any(|s| s.to_string_lossy() == text)
+    };
+    // A literal of TakyaStrings, which is in the same DEX and is not encrypted.
+    assert!(has(&original, "takya-string-v2"));
+    assert!(!has(&payload, "takya-string-v2"));
+    assert!(
+        plain.len() * 2 < bytes.len(),
+        "payload {} bytes, app {} bytes",
+        plain.len(),
+        bytes.len()
     );
 }
 

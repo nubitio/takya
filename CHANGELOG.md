@@ -131,6 +131,13 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   informe tenía 2.487 avisos, ninguno sobre el código de la app, y ahora
   tiene 4. Un aviso idéntico (misma categoría, mensaje, clase y método) se
   guarda una sola vez. Lo que se cifra y lo que se excluye no cambia.
+- **Cifrado de clases**: el payload `TKC1` lleva solo los strings, tipos,
+  prototipos, campos y métodos que nombran las clases cifradas. Antes era una
+  copia de las tablas de todo el DEX con las demás clases quitadas: en el
+  sample, una clase pequeña ocupaba 359.476 bytes y ahora 1.240, y quien
+  descifraba el payload obtenía los nombres de toda la app. Si una clase
+  cifrada usa un call site o un method handle, las tablas se conservan enteras
+  como antes.
 - Verificación ECDSA cuando un emisor P-384 firma con SHA-256 (cadenas Pixel
   de fábrica).
 - PEM con `END` y `BEGIN` en la misma línea.
