@@ -96,6 +96,7 @@ object KeepRules {
         -keep class io.nubit.takya.runtime.TakyaAssetInputStream { *; }
         -keepclassmembers class io.nubit.takya.runtime.TakyaIntegrity {
             public static void probe(int);
+            public static void probeExpected(int);
         }
 
         # Code virtualization (ADR-017).

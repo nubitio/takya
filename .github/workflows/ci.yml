@@ -201,6 +201,9 @@ jobs:
           ./gradlew :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$out/app-release.apk"
           cp app/build/takya/release/apk-reports/takya-report.json "$out/takya-report.json"
+          ./gradlew :app:assembleRelease -PtakyaSampleStrict=true
+          cp app/build/outputs/apk/release/app-release.apk "$out/app-strict.apk"
+          cp app/build/takya/release/apk-reports/takya-report.json "$out/takya-report-strict.json"
           ./gradlew :app:assembleRelease -PtakyaSampleTampered=true
           cp app/build/outputs/apk/release/app-release.apk "$out/app-tampered.apk"
       - name: Boot an emulator and smoke-test the protected APK
@@ -237,6 +240,10 @@ jobs:
           scripts/adb-smoke.sh \
             "$RUNNER_TEMP/takya-sample/app-release.apk" \
             "$RUNNER_TEMP/takya-sample/takya-report.json"
+          # The same app under fail_fast: no probe may stop it.
+          scripts/adb-smoke.sh \
+            "$RUNNER_TEMP/takya-sample/app-strict.apk" \
+            "$RUNNER_TEMP/takya-sample/takya-report-strict.json"
           TAKYA_SMOKE_TAMPERED=1 scripts/adb-smoke.sh "$RUNNER_TEMP/takya-sample/app-tampered.apk"
 
   ios:

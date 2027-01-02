@@ -1,7 +1,7 @@
 use std::io::{Cursor, Write};
 
 use takya_dex::write_dex;
-use takya_dex::{build_stage1_dex, build_stage1_ir, parse_container};
+use takya_dex::{add_static_int_stubs, build_stage1_dex, build_stage1_ir, parse_container};
 use takya_integrity::{
     ArchiveKind, IntegrityChecks, IntegrityOptions, IntegrityPolicy, normalize_cert_sha256,
     protect_integrity_bytes, sha256_hex, verify_archive_bytes, verify_split_apks,
@@ -385,6 +385,78 @@ fn pin_survives_unseeded_and_seeded_polymorphic_builds() {
         let ok = verify_archive_bytes(&protected, ArchiveKind::Apk, None).unwrap();
         assert!(ok.is_valid(), "{:?}", ok.findings);
     }
+}
+
+#[test]
+fn a_pin_that_the_probes_of_the_app_contradict_is_refused() {
+    let mut ir = build_stage1_ir();
+    install_pin(&mut ir, &PinConfig::default()).unwrap();
+    add_static_int_stubs(
+        &mut ir,
+        takya_passes::INTEGRITY_CLASS,
+        &["probe", takya_passes::EXPECTED_PROBE],
+    );
+    let app = write_dex(&ir).unwrap();
+    // Another policy, other checks and another certificate: whatever a probe expects, it is
+    // not in this pin.
+    let other = IntegrityOptions {
+        policy: IntegrityPolicy::ReportOnly,
+        expected_cert_sha256: Some("fedcba9876543210".repeat(4)),
+        checks: IntegrityChecks {
+            check_debug: !IntegrityChecks::default().check_debug,
+            ..IntegrityChecks::default()
+        },
+        telemetry: takya_integrity::TelemetryManifest::default(),
+    };
+    let mut refused = 0;
+    // The fixture has few methods: several builds, so that some probe carries what it expects.
+    for build in 0..24u8 {
+        let mut report = TakyaReport::new();
+        let probed = protect_dex(
+            &app,
+            "classes.dex",
+            None,
+            &PassConfig {
+                seed: Some(vec![b'p', b'i', b'n', build]),
+                string_encryption_enabled: false,
+                distributed_integrity_enabled: true,
+                distributed_integrity_density: 100,
+                distributed_integrity_pin_head: Some(
+                    takya_integrity::pinned_head(&options()).unwrap(),
+                ),
+                ..PassConfig::default()
+            },
+            &mut report,
+        )
+        .unwrap();
+        let apk = zip_apk(&[("classes.dex", &probed)]);
+
+        // The settings the probes were written for, twice over.
+        let (protected, _) = protect_integrity_bytes(&apk, ArchiveKind::Apk, &options()).unwrap();
+        assert_eq!(pinned_from_apk(&protected).policy, 2);
+        protect_integrity_bytes(&protected, ArchiveKind::Apk, &options()).unwrap();
+
+        for archive in [&apk, &protected] {
+            let again = protect_integrity_bytes(archive, ArchiveKind::Apk, &other);
+            if report.integrity_probes_pinned == 0 {
+                again.unwrap();
+                continue;
+            }
+            let err = again.unwrap_err().to_string();
+            assert!(
+                err.starts_with(&format!(
+                    "{} integrity probes in classes.dex expect",
+                    report.integrity_probes_pinned
+                )),
+                "{err}"
+            );
+            refused += 1;
+        }
+    }
+    assert!(
+        refused > 0,
+        "no build had a probe that carries what it expects"
+    );
 }
 
 fn takya_integrity_test_rewrite(archive: &[u8]) -> Vec<(String, Vec<u8>)> {

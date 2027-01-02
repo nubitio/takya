@@ -29,7 +29,7 @@ pub use encoded::{
     remap_annotations_directory, remap_debug_info, remap_encoded_value,
 };
 pub use error::{DexError, Result};
-pub use fixture::{build_stage1_dex, build_stage1_ir};
+pub use fixture::{add_static_int_stubs, build_stage1_dex, build_stage1_ir};
 pub use ir::{
     ACC_NATIVE, CatchHandler, ClassData, ClassDef, CodeItem, DexFile, EncodedField, EncodedMethod,
     FieldId, MethodId, ProtoId, TryItem,

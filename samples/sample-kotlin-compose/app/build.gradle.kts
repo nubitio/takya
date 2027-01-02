@@ -69,6 +69,11 @@ dependencies {
 // on a device that the integrity check and the probes stop it (TAKYA_SMOKE_TAMPERED=1).
 val tampered = providers.gradleProperty("takyaSampleTampered").isPresent
 
+// -PtakyaSampleStrict builds the sample as it is, but under `fail_fast`. Under `report_only` a
+// probe that fails on an app nobody touched goes unseen; here it stops a method and the smoke
+// misses its line.
+val strict = providers.gradleProperty("takyaSampleStrict").isPresent
+
 takya {
     enabled.set(true)
     localBinaryPath.set(rootProject.layout.projectDirectory.file("../../target/debug/takya"))
@@ -129,7 +134,7 @@ takya {
                         "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91"
                     },
                 )
-                policy.set(if (tampered) "fail_fast" else "report_only")
+                policy.set(if (tampered || strict) "fail_fast" else "report_only")
                 checkSignature.set(true)
                 checkDex.set(true)
                 checkDebug.set(true)

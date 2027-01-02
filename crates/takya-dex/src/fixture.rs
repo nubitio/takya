@@ -337,3 +337,42 @@ pub fn build_stage1_ir() -> DexFile {
         hiddenapi: None,
     }
 }
+
+/// Add a public final class with `public static void name(int)` methods that only return: a
+/// stand-in for a runtime class that a pass looks for or calls. Give the names in ascending
+/// order.
+pub fn add_static_int_stubs(dex: &mut DexFile, class_desc: &str, names: &[&str]) {
+    let class_idx = dex.intern_type(class_desc);
+    let superclass_idx = dex.intern_type("Ljava/lang/Object;");
+    let direct_methods = names
+        .iter()
+        .map(|name| EncodedMethod {
+            method_idx: dex.intern_method(class_desc, name, "V", &["I"]),
+            access_flags: ACC_PUBLIC | ACC_STATIC,
+            code: Some(CodeItem {
+                registers_size: 1,
+                ins_size: 1,
+                outs_size: 0,
+                debug_info: None,
+                insns: vec![0x000e],
+                tries: vec![],
+                handlers: vec![],
+            }),
+        })
+        .collect();
+    dex.classes.push(ClassDef {
+        class_idx,
+        access_flags: ACC_PUBLIC | 0x0010,
+        superclass_idx,
+        interfaces: vec![],
+        source_file_idx: crate::reader::NO_INDEX,
+        annotations: None,
+        class_data: Some(ClassData {
+            static_fields: vec![],
+            instance_fields: vec![],
+            direct_methods,
+            virtual_methods: vec![],
+        }),
+        static_values: None,
+    });
+}

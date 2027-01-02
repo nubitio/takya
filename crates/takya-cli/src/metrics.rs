@@ -152,6 +152,13 @@ pub fn write_benchmark_fixtures(dir: &Path) -> CliResult<(std::path::PathBuf, st
     let mut ir = build_stage1_ir();
     install_pin(&mut ir, &PinConfig::default())
         .map_err(|e| CliError::protect(format!("fixture dex: {e}")))?;
+    // The runtime methods the probes call: without them in the app the pass falls back to the
+    // probes of an older runtime and the benchmark would not measure what an app gets.
+    takya_dex::add_static_int_stubs(
+        &mut ir,
+        takya_passes::INTEGRITY_CLASS,
+        &["probe", takya_passes::EXPECTED_PROBE],
+    );
     let dex = write_dex(&ir).map_err(|e| CliError::protect(format!("fixture dex: {e}")))?;
     let apk_bytes = inject_dex(
         &build_fixture_apk(false).map_err(|e| CliError::protect(format!("fixture apk: {e}")))?,

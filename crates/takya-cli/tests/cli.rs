@@ -3,6 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use takya_dex::add_static_int_stubs;
 use takya_dex::build_stage1_dex;
 use takya_dex::build_stage1_ir;
 use takya_dex::{parse_container, write_dex};
@@ -658,6 +659,121 @@ fn protect_embeds_integrity_manifest_and_detects_tamper() {
     assert!(
         stderr.contains("tamper") || stdout.contains("tamper") || stdout.contains("DEX"),
         "stdout={stdout} stderr={stderr}"
+    );
+}
+
+#[test]
+fn probes_carry_the_pin_of_the_build_and_another_pin_is_refused() {
+    let mut ir = build_stage1_ir();
+    install_pin(&mut ir, &PinConfig::default()).unwrap();
+    add_static_int_stubs(
+        &mut ir,
+        takya_passes::INTEGRITY_CLASS,
+        &["probe", takya_passes::EXPECTED_PROBE],
+    );
+    let dex = write_dex(&ir).unwrap();
+    let input = temp_path("pinned-probes-in.apk");
+    write_zip(
+        &input,
+        &[
+            ("classes.dex", &dex, CompressionMethod::Deflated),
+            (
+                "AndroidManifest.xml",
+                b"apk-manifest",
+                CompressionMethod::Stored,
+            ),
+        ],
+    );
+    let cert = "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91";
+    let other_cert: String = decode_sha256_hex(cert)
+        .unwrap()
+        .iter()
+        .map(|byte| format!("{:02x}", !byte))
+        .collect();
+    let mut refused = 0;
+    // The fixture has few methods: several builds, so that some probe carries what it expects.
+    for build in 0..16u8 {
+        let output = temp_path(&format!("pinned-probes-out-{build}.apk"));
+        let report = temp_path(&format!("pinned-probes-report-{build}.json"));
+        let seed = format!("70726f6265{build:02x}");
+        let protect = run(&[
+            "protect",
+            "--input",
+            input.to_str().unwrap(),
+            "--output",
+            output.to_str().unwrap(),
+            "--integrity",
+            "--expected-cert-sha256",
+            cert,
+            "--integrity-policy",
+            "fail_fast",
+            "--distributed-integrity",
+            "true",
+            "--distributed-integrity-density",
+            "100",
+            "--seed",
+            &seed,
+            "--report",
+            report.to_str().unwrap(),
+        ]);
+        assert!(protect.status.success(), "{protect:?}");
+        let report_json: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+        let pinned = report_json["integrity_probes_pinned"].as_u64().unwrap();
+        assert!(pinned <= report_json["integrity_probes_injected"].as_u64().unwrap());
+        assert!(
+            !report_json["warnings"]
+                .to_string()
+                .contains("probeExpected"),
+            "{}",
+            report_json["warnings"]
+        );
+
+        // The pin the probes were written for is the one installed.
+        let head = pinned_config(&output).encode();
+        for container in parse_container(&zip_entry(&output, "classes.dex")).unwrap() {
+            assert_eq!(
+                takya_passes::probes_contradicting(&container, head[..38].try_into().unwrap())
+                    .unwrap(),
+                0
+            );
+        }
+        let verify = run(&["verify-integrity", output.to_str().unwrap()]);
+        assert!(verify.status.success(), "{verify:?}");
+
+        // Pinning the protected APK again with a softer policy, the signature check off and a
+        // certificate that differs in every byte: whatever a probe expects, it is not there.
+        let again = run(&[
+            "protect",
+            "--input",
+            output.to_str().unwrap(),
+            "--output",
+            temp_path(&format!("pinned-probes-again-{build}.apk"))
+                .to_str()
+                .unwrap(),
+            "--integrity",
+            "--check-signature",
+            "false",
+            "--expected-cert-sha256",
+            &other_cert,
+            "--integrity-policy",
+            "report_only",
+        ]);
+        if pinned == 0 {
+            assert!(again.status.success(), "{again:?}");
+            continue;
+        }
+        assert!(!again.status.success(), "{again:?}");
+        let stderr = String::from_utf8_lossy(&again.stderr);
+        assert!(
+            stderr.contains("integrity probes in classes.dex expect"),
+            "{stderr}"
+        );
+        refused += 1;
+    }
+    assert!(
+        refused > 0,
+        "no build had a probe that carries what it expects"
     );
 }
 

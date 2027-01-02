@@ -22,7 +22,8 @@ import io.nubit.takya.runtime.TakyaNativeBridge
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // `fail_fast` throws: only the build with -PtakyaSampleTampered pins that policy.
+        // `fail_fast` throws: the builds with -PtakyaSampleTampered and -PtakyaSampleStrict pin
+        // that policy.
         val integrity =
             try {
                 TakyaIntegrity.check(this)
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
             }
         Log.i("TakyaSample", integrity.toString())
         Log.i("TakyaSample", ProbeCases.run())
+        Log.i("TakyaSample", ProbeCases.expected())
         Log.i("TakyaSample", "endpoint=" + ApiClient.endpoint())
         val native =
             if (TakyaNativeBridge.isAvailable()) {

@@ -163,6 +163,17 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   comparaba un solo hash DEX, así que podía discrepar de `check` en una app
   legítima. Los datos se leen una vez por proceso, no en cada llamada al
   método que lleva el probe.
+- La mitad de los probes de `distributedIntegrity` no comparaba nada (un
+  cuarto) o solo la cabecera `TKI1` del pin (otro cuarto), y el resto
+  comparaba la app con lo que dice el pin. Reescribir el pin con otro
+  certificado y refirmar dejaba `check` y todos los probes conformes. Ahora,
+  con `integrity` en la misma ejecución, esa mitad llama a
+  `TakyaIntegrity.probeExpected` con un token que lleva el byte que el build
+  espera (política, flags o certificado del pin, o el certificado que firma
+  la app) y la política del build. Informe: `integrity_probes_pinned`.
+  Requiere el runtime de esta versión; con uno anterior los probes quedan
+  como estaban y el informe lo avisa. `protect --integrity` rechaza un pin
+  que contradiga a los probes que el APK ya lleva.
 - `TakyaIntegrity.check` calculaba el SHA-256 de todos los `classes*.dex`
   instalados en cada llamada. Ahora lo hace una vez por proceso.
 - Con `malwareListUrl`, `TakyaIntegrity.check` descargaba la lista en el hilo

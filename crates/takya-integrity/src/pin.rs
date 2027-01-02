@@ -1,7 +1,9 @@
 //! Build-side handling of the settings pinned in the DEX.
 
 use takya_dex::{DexFile, parse_container, verify_container, write_container};
-use takya_passes::{PIN_CLASS, PinConfig, TelemetryPin, install_pin, read_pin};
+use takya_passes::{
+    PIN_CLASS, PIN_HEAD_LEN, PinConfig, TelemetryPin, install_pin, probes_contradicting, read_pin,
+};
 
 use crate::cert::decode_sha256_hex;
 use crate::error::{IntegrityError, Result};
@@ -76,12 +78,20 @@ fn parse_dex(entry: &ZipEntry) -> Result<Vec<DexFile>> {
         .map_err(|e| IntegrityError::msg(format!("cannot parse {}: {e}", entry.name)))
 }
 
+/// `TKI1 | policy | flags | cert`: the bytes of the pin that integrity probes may expect.
+pub(crate) fn pin_head(config: &PinConfig) -> [u8; PIN_HEAD_LEN] {
+    let mut head = [0u8; PIN_HEAD_LEN];
+    head.copy_from_slice(&config.encode()[..PIN_HEAD_LEN]);
+    head
+}
+
 /// Rewrite the DEX that holds the pin class. Must run before the DEX files are hashed.
 pub(crate) fn pin_entries(
     kind: ArchiveKind,
     entries: &mut [ZipEntry],
     config: &PinConfig,
 ) -> Result<()> {
+    let head = pin_head(config);
     let mut pinned = false;
     for entry in entries.iter_mut() {
         if !is_archive_dex(kind, &entry.name) {
@@ -90,6 +100,17 @@ pub(crate) fn pin_entries(
         let mut container = parse_dex(entry)?;
         let mut changed = false;
         for dex in &mut container {
+            let contradicting = probes_contradicting(dex, &head)
+                .map_err(|e| IntegrityError::msg(format!("reading {}: {e}", entry.name)))?;
+            if contradicting > 0 {
+                return Err(IntegrityError::msg(format!(
+                    "{} integrity probes in {} expect another policy, other checks or another \
+                     certificate than the ones given now, and the app would fail them: it was \
+                     protected with distributedIntegrity under other integrity settings. \
+                     Protect the build that R8 wrote again with the new settings",
+                    contradicting, entry.name
+                )));
+            }
             if dex.class_by_descriptor(PIN_CLASS).is_some() {
                 install_pin(dex, config).map_err(|e| IntegrityError::msg(e.to_string()))?;
                 changed = true;

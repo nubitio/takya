@@ -65,6 +65,10 @@ pub struct PassConfig {
     pub distributed_integrity_exclude_methods: Vec<String>,
     pub distributed_integrity_hot_path_avoidance: bool,
     pub distributed_integrity_hot_paths: Vec<String>,
+    /// First bytes of the pin this build installs (`TKI1 | policy | flags | cert`), when the
+    /// integrity stage runs in the same invocation. With it, part of the probes carry the byte
+    /// they expect instead of reading it from the pin at run time. `None`: no probe does.
+    pub distributed_integrity_pin_head: Option<[u8; crate::PIN_HEAD_LEN]>,
     /// Encrypt matching `assets/` entries. Off by default.
     pub asset_encryption_enabled: bool,
     pub asset_encryption_globs: Vec<String>,
@@ -125,6 +129,7 @@ impl Default for PassConfig {
             distributed_integrity_exclude_methods: Vec::new(),
             distributed_integrity_hot_path_avoidance: true,
             distributed_integrity_hot_paths: Vec::new(),
+            distributed_integrity_pin_head: None,
             asset_encryption_enabled: false,
             asset_encryption_globs: Vec::new(),
             virtualize_enabled: false,

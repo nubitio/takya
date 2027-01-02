@@ -160,6 +160,38 @@ final class TakyaIntegritySignals {
         findings.add(formatSignal("EMULATOR_DETECTED", bits, detail, emulatorLabels(bits)));
     }
 
+    /** Token of {@link TakyaIntegrity#probeExpected}: source 1 reads the pin, 0 the certificate. */
+    static boolean expectedProbeReadsPin(int token) {
+        return (token & 0x4000) != 0;
+    }
+
+    /**
+     * Whether the app has the byte a {@link TakyaIntegrity#probeExpected} token expects. Token,
+     * low bit first: {@code expected:8 | index:6 | source:1 | policy:2}; the bits above carry
+     * nothing. {@code cert} is the SHA-256 of the signing certificate, or {@code null} when it
+     * could not be read: that is no finding here. A pin without that byte is one.
+     */
+    static boolean expectedProbeHolds(int token, byte[] pin, byte[] cert) {
+        int expected = token & 0xff;
+        int index = (token >>> 8) & 63;
+        if (expectedProbeReadsPin(token)) {
+            return pin != null && index < pin.length && (pin[index] & 0xff) == expected;
+        }
+        return cert == null || index >= cert.length || (cert[index] & 0xff) == expected;
+    }
+
+    /**
+     * The policy for a {@link TakyaIntegrity#probeExpected} token that does not hold: the one of
+     * the build, which the token carries. Not the pinned one: the pin is what these probes do
+     * not trust.
+     */
+    static TakyaIntegrityPolicy expectedProbePolicy(int token) {
+        int policy = (token >>> 15) & 3;
+        return policy == 2
+                ? TakyaIntegrityPolicy.FAIL_FAST
+                : policy == 1 ? TakyaIntegrityPolicy.CALLBACK : TakyaIntegrityPolicy.REPORT_ONLY;
+    }
+
     /**
      * Apply the pinned policy. {@code report_only} never throws. {@code callback}
      * invokes the host callback when present. {@code fail_fast} throws only when

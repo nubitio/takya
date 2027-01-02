@@ -8,7 +8,7 @@ use crate::error::{IntegrityError, Result};
 use crate::hash::{ArchiveKind, hash_dex_entries};
 use crate::malware_list::{BUNDLED_MALWARE_LIST, bundled_malware_entry_count};
 use crate::manifest::IntegrityManifest;
-use crate::pin::{pin_config, pin_entries};
+use crate::pin::{pin_config, pin_entries, pin_head};
 use crate::policy::{IntegrityChecks, IntegrityPolicy, TelemetryManifest};
 use crate::verify::verify_archive_bytes;
 use crate::ziprw::{find_entry, read_zip, write_zip_with_entries, write_zip_with_entry};
@@ -48,12 +48,8 @@ pub struct IntegrityReport {
     pub warnings: Vec<String>,
 }
 
-/// Hash final DEX files, embed the manifest and re-verify the archive.
-pub fn protect_integrity_bytes(
-    archive: &[u8],
-    kind: ArchiveKind,
-    options: &IntegrityOptions,
-) -> Result<(Vec<u8>, IntegrityReport)> {
+/// The certificate `options` expects, normalized.
+fn expected_cert(options: &IntegrityOptions) -> Result<Option<String>> {
     let expected = match options.expected_cert_sha256.as_deref() {
         Some(value) if !value.trim().is_empty() => Some(normalize_cert_sha256(value)?),
         _ => None,
@@ -63,6 +59,30 @@ pub fn protect_integrity_bytes(
             "integrity.checkSignature=true requires expectedCertSha256 (Play App Signing or local keystore SHA-256)",
         ));
     }
+    Ok(expected)
+}
+
+/// The first bytes of the pin that [`protect_integrity_bytes`] installs for `options`:
+/// `TKI1 | policy | flags | cert`. The probes of `distributedIntegrity` carry bytes of it, so
+/// the DEX passes ask for it before the pin exists.
+pub fn pinned_head(options: &IntegrityOptions) -> Result<[u8; takya_passes::PIN_HEAD_LEN]> {
+    let expected = expected_cert(options)?;
+    let pin = pin_config(
+        options.policy,
+        &options.checks,
+        &options.telemetry,
+        expected.as_deref(),
+    )?;
+    Ok(pin_head(&pin))
+}
+
+/// Hash final DEX files, embed the manifest and re-verify the archive.
+pub fn protect_integrity_bytes(
+    archive: &[u8],
+    kind: ArchiveKind,
+    options: &IntegrityOptions,
+) -> Result<(Vec<u8>, IntegrityReport)> {
+    let expected = expected_cert(options)?;
 
     let mut entries = read_zip(archive)?;
     if options.telemetry.enabled {
