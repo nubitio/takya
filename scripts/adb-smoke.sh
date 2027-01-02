@@ -18,7 +18,6 @@ report=${2:-}
 pkg=io.nubit.takya.sample
 activity=$pkg/.MainActivity
 markers=(
-    "valid=true, signatureMatches=true, dexMatches=true"
     "endpoint=https://api.takya.example/v1/sample-secret"
     "params=literal-with-params|7|1099511627776|2.5|arg"
     "catch=before-parse-stage/handler-literal"
@@ -59,6 +58,19 @@ native_markers=(
     "vm-private=true"
     "encrypted=takya-class-ok"
 )
+
+# The sample turns checkRootHiding on, and an emulator image that ships `su` is a rooted device:
+# the API 26 google_apis image has /system/xbin/su. There the signature and the DEX must still
+# match and the check has to say what it found, so the result is not valid.
+if [ -n "$(adb shell 'ls /system/xbin/su /system/bin/su 2>/dev/null' | tr -d '\r')" ]; then
+    echo "  note  the device has su: expecting the root finding instead of a valid result"
+    markers+=(
+        "valid=false, signatureMatches=true, dexMatches=true"
+        "rootHidingDetected=true"
+    )
+else
+    markers+=("valid=true, signatureMatches=true, dexMatches=true")
+fi
 
 status=0
 # `unzip -l` into a variable, not a pipe: with pipefail, grep -q closing the pipe early fails it.
