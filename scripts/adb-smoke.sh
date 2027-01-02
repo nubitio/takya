@@ -129,12 +129,23 @@ if [ "${#counters[@]}" -gt 0 ]; then
 fi
 
 adb install -r -g "$apk"
-# Read the log from this moment on instead of clearing it first: on an API 26 emulator that has
-# just booted `adb logcat -c` fails with "failed to clear the 'main' log" and, under `set -e`,
-# took the smoke down before the app was started. The clear stays as a courtesy.
-adb logcat -c >/dev/null 2>&1 || true
-since=$(adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')
+adb shell am force-stop "$pkg" >/dev/null 2>&1 || true
 adb shell am start -W -n "$activity" >/dev/null
+# The log of this launch is the log of its process. It was "the log since the time the device
+# gave before the launch" (`logcat -T`), and on the API 26 emulator, in its first minutes, that
+# came back empty now and then for a sample that was running and had logged everything: the
+# smoke failed on every marker with nothing to show. Clearing the log first is no alternative,
+# `adb logcat -c` fails on that image right after boot.
+# `am start -W` can return before the process exists, so its id is asked for until there is one.
+pid=
+find_pid() {
+    adb shell pidof "$pkg" | tr -d '\r' || true
+}
+app_log() {
+    if [ -n "$pid" ]; then
+        adb logcat -d --pid="$pid" "$@"
+    fi
+}
 # The activity logs everything in onCreate and in its first composition. Wait for the last line
 # it writes, not for a fixed time: an emulator that has just booted can need much longer than a
 # warm one, and a fixed wait then reads an empty log. A process that is gone ends the wait.
@@ -146,7 +157,10 @@ fi
 deadline=$((SECONDS + ${TAKYA_SMOKE_TIMEOUT:-90}))
 while :; do
     sleep 3
-    log=$(adb logcat -d -T "$since" -s TakyaSample:I '*:S')
+    if [ -z "$pid" ]; then
+        pid=$(find_pid)
+    fi
+    log=$(app_log -s TakyaSample:I '*:S')
     if grep -qF -- "$last_marker" <<<"$log"; then
         break
     fi
@@ -154,16 +168,16 @@ while :; do
         echo "  note  no \"$last_marker\" line after ${TAKYA_SMOKE_TIMEOUT:-90}s"
         break
     fi
-    if [ -z "$(adb shell pidof "$pkg" | tr -d '\r')" ]; then
+    if [ -n "$pid" ] && [ -z "$(find_pid)" ]; then
         echo "  note  the process is gone"
         # What it logged before it died.
-        log=$(adb logcat -d -T "$since" -s TakyaSample:I '*:S')
+        log=$(app_log -s TakyaSample:I '*:S')
         break
     fi
 done
 
 # A VerifyError would abort the launch before any marker is logged.
-if adb logcat -d -T "$since" '*:E' | grep -q 'VerifyError'; then
+if app_log '*:E' | grep -q 'VerifyError'; then
     echo "  FAIL  ART reported a VerifyError"
     status=1
 fi
@@ -189,23 +203,26 @@ if [ "$native" = 1 ]; then
     done
 fi
 if [ "$status" != 0 ]; then
-    # Without a device at hand the markers alone do not say why: show what crashed.
-    echo "--- what the sample logged ---"
+    # Without a device at hand the markers alone do not say why: show what happened.
+    echo "--- what the sample logged (process ${pid:-not found}) ---"
     sed 's/^.*TakyaSample: //' <<<"$log" | head -n 80
-    echo "--- fatal and AndroidRuntime lines since the launch ---"
-    adb logcat -d -T "$since" AndroidRuntime:E '*:F' | tail -n 60 || true
-    # Neither a marker nor a crash means a process that never started or that hangs.
-    echo "--- process: $(adb shell pidof "$pkg" | tr -d '\r' || true) ---"
-    echo "--- warnings of the system and the runtime about the app since the launch ---"
-    adb logcat -d -T "$since" '*:W' | grep -E "$pkg|ANR|dex2oat|Zygote" | tail -n 40 || true
+    echo "--- errors of the process ---"
+    app_log '*:E' | tail -n 40 || true
+    # By count, not by time or process: a crash is reported by other processes too.
+    echo "--- last fatal and AndroidRuntime lines of the device ---"
+    adb logcat -d -t 400 AndroidRuntime:E DEBUG:I '*:F' | tail -n 60 || true
+    echo "--- last warnings of the system about the app ---"
+    adb logcat -d -t 2000 '*:W' | grep -E "$pkg|ANR" | tail -n 30 || true
+    echo "--- device clock: $(adb shell date | tr -d '\r' || true); its last log lines ---"
+    adb logcat -d -t 5 || true
     # A process that is alive and silent hangs somewhere: ask it where. Emulator images let the
     # shell become root; anywhere else this prints nothing.
-    pid=$(adb shell pidof "$pkg" | tr -d '\r' || true)
-    if [ -n "$pid" ]; then
-        echo "--- main thread of the process ---"
-        adb shell "su 0 kill -3 $pid" >/dev/null 2>&1 || true
+    now=$(find_pid)
+    if [ -n "$now" ]; then
+        echo "--- main thread of process $now ---"
+        adb shell "su 0 kill -3 $now" >/dev/null 2>&1 || true
         sleep 3
-        { adb shell "su 0 sh -c 'cat /data/anr/traces.txt /data/anr/anr_* 2>/dev/null'" || true; } \
+        { adb shell "su 0 cat /data/anr/traces.txt" 2>/dev/null || true; } \
             | tr -d '\r' | awk '/^"main"/{f=1} f&&/^$/{exit} f' | head -n 60
     fi
 fi
