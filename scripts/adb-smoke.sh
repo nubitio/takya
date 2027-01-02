@@ -48,6 +48,15 @@ native_markers=(
     "vm-arr=9"
     "vm-field=10"
     "vm-npe=-1"
+    "vm-literal=virtualized-literal"
+    "vm-nested=42"
+    "vm-bool=2"
+    "vm-narrow=-238"
+    "vm-arrays=1533"
+    "vm-fields=-936"
+    "vm-caught=-7"
+    "vm-thrown=NumberFormatException"
+    "vm-private=true"
     "encrypted=takya-class-ok"
 )
 
