@@ -15,6 +15,9 @@
 # TAKYA_SMOKE_TAMPERED=1 is for the sample built with -PtakyaSampleTampered: its pinned
 # certificate is not the one that signs it and the policy is fail_fast, as in a repackaged app.
 # The smoke then asserts one thing, that the integrity check and the probes stop it.
+#
+# The sample built with -PtakyaSampleStrict is the sample as it is under fail_fast, and is
+# checked like the sample as it is: a probe that stops an app nobody touched costs it a line.
 set -euo pipefail
 
 apk=${1:?usage: adb-smoke.sh app-release.apk [takya-report.json]}
@@ -42,6 +45,7 @@ markers=(
     "asset=takya-asset-ok"
     "recomposed-0-times"
     "probe=passed"
+    "probe-expected=passed"
 )
 native_markers=(
     "vm-add=42"
@@ -75,6 +79,7 @@ if [ "$tampered" = 1 ]; then
         "integrity=aborted"
         "valid=false, signatureMatches=false"
         "probe=aborted"
+        "probe-expected=aborted"
     )
     native_markers=()
     report=
@@ -114,7 +119,7 @@ if [ "$native" = 1 ] && [ -z "$report" ] && [ "${TAKYA_SMOKE_REQUIRE_NATIVE:-0}"
 fi
 counters=()
 # The probes are plain DEX: they are injected with or without the native library.
-[ -n "$report" ] && counters+=(integrity_probes_injected)
+[ -n "$report" ] && counters+=(integrity_probes_injected integrity_probes_pinned)
 [ "$native" = 1 ] && [ -n "$report" ] && counters+=(methods_virtualized classes_encrypted)
 if [ "${#counters[@]}" -gt 0 ]; then
     for counter in "${counters[@]}"; do
@@ -130,6 +135,12 @@ fi
 
 adb install -r -g "$apk"
 adb shell am force-stop "$pkg" >/dev/null 2>&1 || true
+# The line the system logs when it starts the process of the app: it has its id.
+last_start() {
+    { adb logcat -d -t 3000 -s ActivityManager:I '*:S' 2>/dev/null || true; } \
+        | grep -F "Start proc " | grep -F ":$pkg/" | tail -n 1 || true
+}
+start_before=$(last_start)
 adb shell am start -W -n "$activity" >/dev/null
 # The log of this launch is the log of its process. It was "the log since the time the device
 # gave before the launch" (`logcat -T`), and on the API 26 emulator, in its first minutes, that
@@ -137,9 +148,18 @@ adb shell am start -W -n "$activity" >/dev/null
 # smoke failed on every marker with nothing to show. Clearing the log first is no alternative,
 # `adb logcat -c` fails on that image right after boot.
 # `am start -W` can return before the process exists, so its id is asked for until there is one.
+# A process that died before it was asked has none: its id is then taken from the line the
+# system logged for this launch, so that what it wrote before dying can still be read.
 pid=
 find_pid() {
     adb shell pidof "$pkg" | tr -d '\r' || true
+}
+started_pid() {
+    local line
+    line=$(last_start)
+    if [ -n "$line" ] && [ "$line" != "$start_before" ]; then
+        sed -n 's/.*Start proc \([0-9][0-9]*\):.*/\1/p' <<<"$line"
+    fi
 }
 app_log() {
     if [ -n "$pid" ]; then
@@ -150,7 +170,7 @@ app_log() {
 # it writes, not for a fixed time: an emulator that has just booted can need much longer than a
 # warm one, and a fixed wait then reads an empty log. A process that is gone ends the wait.
 if [ "$tampered" = 1 ]; then
-    last_marker="probe="
+    last_marker="probe-expected="
 else
     last_marker="recomposed-0-times"
 fi
@@ -159,6 +179,9 @@ while :; do
     sleep 3
     if [ -z "$pid" ]; then
         pid=$(find_pid)
+    fi
+    if [ -z "$pid" ]; then
+        pid=$(started_pid)
     fi
     log=$(app_log -s TakyaSample:I '*:S')
     if grep -qF -- "$last_marker" <<<"$log"; then

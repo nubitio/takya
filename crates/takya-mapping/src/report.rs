@@ -28,6 +28,9 @@ pub struct TakyaReport {
     pub static_strings_encrypted: u64,
     #[serde(default)]
     pub integrity_probes_injected: u64,
+    /// Of the injected probes, those that carry the byte they expect.
+    #[serde(default)]
+    pub integrity_probes_pinned: u64,
     #[serde(default)]
     pub integrity_probes_skipped: u64,
     #[serde(default)]
@@ -170,6 +173,7 @@ impl TakyaReport {
             methods_flattened: 0,
             static_strings_encrypted: 0,
             integrity_probes_injected: 0,
+            integrity_probes_pinned: 0,
             integrity_probes_skipped: 0,
             assets_encrypted: 0,
             assets_skipped: 0,

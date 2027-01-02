@@ -37,7 +37,10 @@ pub use crypto::{
     PayloadEntry, VaultPayload, decode_payload, decrypt_string, derive_key, encode_payload,
     encrypt_string, parse_seed_hex,
 };
-pub use distributed::{DistributedIntegrityPass, INTEGRITY_CLASS, PROBE_DESC};
+pub use distributed::{
+    DistributedIntegrityPass, EXPECTED_PROBE, INTEGRITY_CLASS, PIN_HEAD_LEN, PROBE_DESC,
+    probes_contradicting,
+};
 pub use error::{PassError, Result};
 pub use flatten::ControlFlowFlattenPass;
 pub use native_vault::{mask_native_key, unmask_native_key};
@@ -238,6 +241,10 @@ pub fn protect_app(
             )?;
         }
     }
+    let pin_head = {
+        let dexes: Vec<&DexFile> = containers.iter().flatten().collect();
+        distributed::expected_probes(config, &dexes, report)
+    };
     for ((name, _), logical) in files.iter().zip(&mut containers) {
         for dex in logical {
             ControlFlowFlattenPass.run(&mut PassContext {
@@ -256,7 +263,7 @@ pub fn protect_app(
                 vault: &mut vault,
                 dex_name: name.clone(),
             })?;
-            DistributedIntegrityPass.run(&mut PassContext {
+            DistributedIntegrityPass { pin_head }.run(&mut PassContext {
                 dex,
                 mapping,
                 config,

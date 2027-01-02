@@ -292,6 +292,7 @@ Campos útiles:
 | `resources.*` | Plan o resultado de ofuscación; `dry_run: true` si no se reescribió nada |
 | `integrity.*` | Política, hashes DEX y ruta del manifiesto embebido |
 | `integrity_probes_injected` / `assets_encrypted` | Probes distribuidos inyectados y assets cifrados |
+| `integrity_probes_pinned` | De los probes inyectados, los que llevan el byte que esperan del pin o del certificado. `0` sin `integrity` en la misma ejecución o con un runtime anterior |
 | `methods_virtualized` | Métodos cuyo cuerpo pasó al intérprete nativo (ADR-017) |
 | `methods_arithmetic_obfuscated` / `calls_hidden` | Métodos con MBA y sitios `invoke` ocultos |
 | `notes` | Variante, recorte de `baseline.prof`, avisos de re-firma |
@@ -309,6 +310,8 @@ Si la app falla al arrancar con `IllegalStateException: Takya vault key is missi
 `stringEncryption.signatureBinding` (ADR-011 / ADR-015) liga la clave del vault a la firma: la clave no se guarda, sino envuelta por cada huella aceptada, y el runtime la recupera del certificado de la app instalada. Con `vaultMode = "native"` el `.so` calcula el digest desde el APK Signing Block. Una app re-firmada no descifra sus strings ni los assets cifrados, sin un chequeo booleano que parchear. Pasa las huellas con `--bind-cert-sha256` (repetible) o deja que tome `--expected-cert-sha256`; incluye la *App Signing Key* de Play y, si pruebas el APK de CI, también esa clave. El APK tiene que estar firmado con esquema v2 o v3 para el digest nativo.
 
 `distributedIntegrity` inyecta `TakyaIntegrity.probe` en una fracción de métodos (`density`, 1–100, por defecto 8). Evita hot paths (`onDraw`, `onMeasure`, …) salvo que los desactives. Cada probe reacciona según `integrity.policy`: en `fail_fast` el método que lo lleva lanza `TakyaIntegrityException`; en `report_only` y `callback` el hallazgo solo va a la telemetría, porque un probe no tiene callback.
+
+Con `integrity` activo en la misma ejecución, la mitad de los probes (`integrity_probes_pinned` en el informe) llevan en la propia llamada el byte que esperan del pin o del certificado, y la política del build. Un APK reempaquetado que reescribe el pin (su certificado, `checkSignature` apagado, política `report_only`) pasa `TakyaIntegrity.check` y falla esos probes. Dos consecuencias: el runtime tiene que ser de la versión del CLI (con uno anterior el informe avisa y ningún probe lleva su byte), y no se puede volver a pasar `protect --integrity` con otros ajustes sobre un APK ya protegido así: `protect` lo rechaza y hay que partir otra vez de la salida de R8.
 
 `assetEncryption.globs` cifra assets (`secret/**`, `*.bin`, …). La app debe leerlos con `TakyaAssets.open(context, path)`, no con `AssetManager.open`. `takya-integrity.json` nunca se cifra.
 

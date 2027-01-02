@@ -179,6 +179,103 @@ public final class TakyaIntegrity {
     }
 
     /**
+     * Distributed integrity probe whose token carries the byte the build expects. {@link #probe}
+     * compares the app with what the pin says, so an app repackaged with another pin (another
+     * certificate, the signature check off, a softer policy) passes it. Here the expected byte
+     * is in the call, and each call has to be found and patched. {@code takya protect} writes
+     * these calls when it installs the pin in the same run.
+     *
+     * <p>Token, low bit first: {@code expected:8 | index:6 | source:1 | policy:2}; the bits
+     * above carry nothing. Source 1 compares byte {@code index} of the pin, source 0 byte
+     * {@code index} of the SHA-256 of the signing certificate, read as in {@link #check}.
+     *
+     * <p>A byte that does not match follows the policy of the build, which the token carries:
+     * the pinned one may be what was changed. Otherwise it reacts as {@link #probe} does. A
+     * certificate that cannot be read is no finding here; {@link #check} reports it.
+     */
+    public static void probeExpected(int token) {
+        boolean ok;
+        try {
+            ok =
+                    TakyaIntegritySignals.expectedProbeHolds(
+                            token,
+                            TakyaIntegrityPin.CONFIG,
+                            TakyaIntegritySignals.expectedProbeReadsPin(token)
+                                    ? null
+                                    : expectedProbeCert());
+        } catch (Throwable ignored) {
+            // As in probe(): a byte that could not be read must not crash the method.
+            return;
+        }
+        if (!ok) {
+            // Outside the catch above: under fail_fast the exception has to leave the probe.
+            reactToExpectedMismatch(token);
+        }
+    }
+
+    private static volatile byte[] expectedProbeCert;
+
+    /** Not through ProbeInputs: that needs a pin that parses, and this must work without one. */
+    private static byte[] expectedProbeCert() throws Exception {
+        byte[] hit = expectedProbeCert;
+        if (hit == null) {
+            Context context = currentApplication();
+            if (context == null) {
+                return null;
+            }
+            hit = signingCertSha256Bytes(context);
+            expectedProbeCert = hit;
+        }
+        return hit;
+    }
+
+    private static void reactToExpectedMismatch(int token) {
+        TakyaIntegrityConfig config = null;
+        Context context = null;
+        try {
+            config = TakyaIntegrityConfig.parse(TakyaIntegrityPin.CONFIG);
+            context = currentApplication();
+        } catch (Throwable ignored) {
+            // A pin that does not parse leaves both unset: they are only for the telemetry.
+        }
+        TakyaIntegrityPolicy policy = TakyaIntegritySignals.expectedProbePolicy(token);
+        if (policy != TakyaIntegrityPolicy.FAIL_FAST) {
+            if (probeReported) {
+                return;
+            }
+            probeReported = true;
+        }
+        boolean fromPin = TakyaIntegritySignals.expectedProbeReadsPin(token);
+        // A pin that is not the one of the build means a DEX that is not the one of the build.
+        TakyaIntegrityResult fragment =
+                new TakyaIntegrityResult(
+                        false,
+                        fromPin,
+                        !fromPin,
+                        false,
+                        false,
+                        false,
+                        false,
+                        TakyaNativeBridge.isAvailable(),
+                        java.util.Collections.singletonList(
+                                fromPin
+                                        ? "distributed integrity probe mismatch: pinned settings"
+                                        : "distributed integrity probe mismatch: signing"
+                                                + " certificate"));
+        if (config != null && context != null) {
+            try {
+                TakyaTelemetry.observe(context, config, fragment);
+                if (policy == TakyaIntegrityPolicy.FAIL_FAST) {
+                    TakyaTelemetry.flushBestEffort(context, 800);
+                }
+            } catch (Throwable ignored) {
+                // Telemetry must never change the integrity outcome.
+            }
+        }
+        TakyaIntegritySignals.applyPolicy(policy, fragment, null);
+    }
+
+    /**
      * What the probes compare against. Read once: a probe sits at the entry of app methods, and
      * parsing the pin, asking PackageManager and opening an asset on each call would be paid by
      * the app. Nothing that could not be read is kept, so the next probe tries again.

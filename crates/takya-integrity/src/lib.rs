@@ -31,7 +31,7 @@ pub use malware_list::{
 pub use manifest::{IntegrityManifest, MANIFEST_SCHEMA_V1};
 pub use policy::{IntegrityChecks, IntegrityPolicy, TelemetryManifest};
 pub use protect::{
-    IntegrityOptions, IntegrityReport, protect_integrity_bytes, protect_integrity_file,
+    IntegrityOptions, IntegrityReport, pinned_head, protect_integrity_bytes, protect_integrity_file,
 };
 pub use verify::{
     IntegrityVerification, verify_archive_bytes, verify_archive_file, verify_split_apks,

@@ -40,6 +40,17 @@ Este ADR cierra esas tres brechas sin implementar virtualización
    por proceso, para no fallar donde `check` acepta ni cargar el coste en
    cada llamada.
 
+   Esas comparaciones confían en el pin: quien reempaqueta y escribe en el
+   pin su propio certificado, apaga `checkSignature` o baja la política, las
+   pasa todas, y el pin es un solo sitio. Por eso, cuando `protect` instala
+   el pin en la misma ejecución, los probes cuyo tipo no comparaba nada, o
+   solo la cabecera `TKI1`, llaman a `TakyaIntegrity.probeExpected(token)`
+   y el token lleva el byte que el build espera: del propio pin (política,
+   flags, certificado) o del certificado que firma la app. También lleva la
+   política del build, que es la que se aplica si el byte no está. Son la
+   mitad de los probes y hay que encontrarlos uno a uno. `protect` se niega
+   a instalar un pin que contradiga a los probes que ya hay en el APK.
+
 3. **Cifrado de assets.** `assetEncryption.globs` cifra ficheros de
    `assets/` (APK) o `module/assets/` (AAB) con ChaCha20. Formato
    `TKA1 | flags | ciphertext`. La clave por fichero deriva del master del
@@ -58,7 +69,11 @@ Este ADR cierra esas tres brechas sin implementar virtualización
 - **Qué no mitiga:** la huella del certificado es pública. Un atacante con el
   APK original puede extraerla y parchear el runtime. Root + Frida puede
   interceptar el plaintext. El digest nativo exige un APK firmado con v2/v3;
-  un APK solo v1 no alimenta el unwrap nativo. Los probes son de cliente.
+  un APK solo v1 no alimenta el unwrap nativo. Los probes son de cliente:
+  anular `TakyaIntegrity.probe` y `probeExpected` en el runtime los apaga
+  todos, y el certificado que comparan sale de `PackageManager`, que un
+  hook puede falsear. Lo que `probeExpected` quita es que baste con
+  reescribir el pin.
 - **Falsos positivos:** igual que ADR-011 si `PackageManager` o el Signing
   Block no reflejan la firma esperada. Los probes en `fail_fast` abortan.
 
@@ -75,7 +90,13 @@ Este ADR cierra esas tres brechas sin implementar virtualización
 ## Consecuencias
 
 - `signatureBinding` + `vaultMode=native` deja de rechazarse.
-- El informe gana `integrity_probes_injected` y `assets_encrypted`.
+- El informe gana `integrity_probes_injected` y `assets_encrypted`, y
+  `integrity_probes_pinned`: cuántos probes llevan el byte que esperan.
+- Un APK protegido con `distributedIntegrity` e `integrity` no admite que se
+  le vuelva a pasar `protect --integrity` con otra política, otros chequeos
+  u otro certificado: hay que proteger de nuevo la salida de R8.
+- Con un runtime anterior, sin `probeExpected`, todos los probes quedan como
+  `probe` y el informe lo avisa.
 - El benchmark de `protect` activa los probes para medir tamaño y tiempo.
 - Seguimiento: MBA / constantes opacas y ocultación de llamadas (no en esta
   entrega). `@TakyaVirtualize` sigue reservado.

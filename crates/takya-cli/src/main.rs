@@ -624,6 +624,19 @@ fn protect_path(
     let vault_mode = VaultMode::parse(&resolved.string_encryption.vault_mode)
         .map_err(|e| CliError::config(format!("{e}")))?;
     let bind_certs = resolve_bind_certs(&resolved, vault_mode)?;
+    // Only an APK or an AAB gets a pin: for a bare DEX the stage is skipped and no probe may
+    // expect bytes of a pin that nobody installs.
+    let distributed_integrity_pin_head = if resolved.distributed_integrity.enabled
+        && resolved.integrity.enabled
+        && archive_kind(input).is_some()
+    {
+        Some(
+            takya_integrity::pinned_head(&integrity_options(&resolved)?)
+                .map_err(|e| CliError::protect(format!("integrity pass failed: {e}")))?,
+        )
+    } else {
+        None
+    };
     let pass_config = PassConfig {
         string_encryption_enabled: resolved.string_encryption.enabled,
         include_packages: resolved.string_encryption.include_packages.clone(),
@@ -655,6 +668,7 @@ fn protect_path(
             .clone(),
         distributed_integrity_hot_path_avoidance: resolved.distributed_integrity.hot_path_avoidance,
         distributed_integrity_hot_paths: resolved.distributed_integrity.hot_paths.clone(),
+        distributed_integrity_pin_head,
         asset_encryption_enabled: resolved.asset_encryption.enabled,
         asset_encryption_globs: resolved.asset_encryption.globs.clone(),
         virtualize_enabled: resolved.code_virtualization.enabled,
@@ -982,15 +996,12 @@ fn apply_class_payload(artifact: &Path, kind: ArchiveKind, report: &TakyaReport)
     Ok(())
 }
 
-fn apply_integrity(
-    artifact: &Path,
-    kind: ArchiveKind,
-    resolved: &ResolvedProtect,
-    report: &mut TakyaReport,
-) -> CliResult<()> {
+/// What the integrity stage pins for this build. The probes of `distributedIntegrity` are
+/// written earlier and carry bytes of that pin, so both read the settings from here.
+fn integrity_options(resolved: &ResolvedProtect) -> CliResult<IntegrityOptions> {
     let policy = IntegrityPolicy::parse(&resolved.integrity.policy)
         .map_err(|e| CliError::config(format!("{e}")))?;
-    let options = IntegrityOptions {
+    Ok(IntegrityOptions {
         policy,
         expected_cert_sha256: resolved.integrity.expected_cert_sha256.clone(),
         checks: IntegrityChecks {
@@ -1023,7 +1034,16 @@ fn apply_integrity(
             include_device_model: resolved.telemetry.include_device_model,
             attest_signing_key: resolved.telemetry.attest_signing_key,
         },
-    };
+    })
+}
+
+fn apply_integrity(
+    artifact: &Path,
+    kind: ArchiveKind,
+    resolved: &ResolvedProtect,
+    report: &mut TakyaReport,
+) -> CliResult<()> {
+    let options = integrity_options(resolved)?;
     let integrity_kind = match kind {
         ArchiveKind::Apk => IntegrityArchiveKind::Apk,
         ArchiveKind::Aab => IntegrityArchiveKind::Aab,
