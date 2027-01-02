@@ -12,6 +12,10 @@ abstract class DistributedIntegritySpec @Inject constructor(objects: ObjectFacto
     @get:org.gradle.api.tasks.Input
     val density: Property<Int> = objects.property(Int::class.java).convention(8)
 
+    /** Packages whose methods may get a probe: the app's own. Empty means every package. */
+    @get:org.gradle.api.tasks.Input
+    val includePackages: ListProperty<String> = objects.listProperty(String::class.java).convention(emptyList())
+
     @get:org.gradle.api.tasks.Input
     val excludePackages: ListProperty<String> = objects.listProperty(String::class.java).convention(emptyList())
 

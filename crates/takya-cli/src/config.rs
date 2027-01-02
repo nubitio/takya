@@ -116,6 +116,10 @@ pub struct DistributedIntegrityConfig {
     /// Percent of eligible methods that receive a probe (1–100). Default 8.
     #[serde(default = "default_probe_density")]
     pub density: u8,
+    /// Packages whose methods may get a probe: the app's own. Empty means every package that
+    /// is not excluded, the libraries included.
+    #[serde(default)]
+    pub include_packages: Vec<String>,
     #[serde(default)]
     pub exclude_packages: Vec<String>,
     #[serde(default)]
@@ -259,6 +263,7 @@ impl Default for DistributedIntegrityConfig {
         Self {
             enabled: false,
             density: 8,
+            include_packages: Vec::new(),
             exclude_packages: Vec::new(),
             exclude_methods: Vec::new(),
             hot_path_avoidance: true,
@@ -893,6 +898,25 @@ pub fn resolve_protect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distributed_integrity_takes_the_packages_of_the_app() {
+        let json = r#"{
+            "schema": "takya-config/v1",
+            "distributedIntegrity": { "enabled": true, "includePackages": ["com.example"] }
+        }"#;
+        let config: TakyaConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            config.distributed_integrity.include_packages,
+            vec!["com.example"]
+        );
+        assert!(
+            TakyaConfig::default()
+                .distributed_integrity
+                .include_packages
+                .is_empty()
+        );
+    }
 
     #[test]
     fn parses_v1_and_rejects_unknown_schema() {

@@ -63,6 +63,7 @@ class TakyaConfigJsonTest {
                     stripDebugInfo = false,
                     distributedIntegrityEnabled = false,
                     distributedIntegrityDensity = 8,
+                    distributedIntegrityIncludePackages = emptyList(),
                     distributedIntegrityExcludePackages = emptyList(),
                     distributedIntegrityExcludeMethods = emptyList(),
                     distributedIntegrityHotPathAvoidance = true,
@@ -156,6 +157,7 @@ class TakyaConfigJsonTest {
               "distributedIntegrity": {
                 "enabled": false,
                 "density": 8,
+                "includePackages": [],
                 "excludePackages": [],
                 "excludeMethods": [],
                 "hotPathAvoidance": true,
@@ -253,6 +255,7 @@ class TakyaConfigJsonTest {
                     stripDebugInfo = false,
                     distributedIntegrityEnabled = false,
                     distributedIntegrityDensity = 8,
+                    distributedIntegrityIncludePackages = emptyList(),
                     distributedIntegrityExcludePackages = emptyList(),
                     distributedIntegrityExcludeMethods = emptyList(),
                     distributedIntegrityHotPathAvoidance = true,

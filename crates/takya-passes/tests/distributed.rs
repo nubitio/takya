@@ -44,6 +44,50 @@ fn distributed_probes_are_injected_and_verify() {
     assert!(has_probe, "TakyaIntegrity.probe must be referenced");
 }
 
+/// How many probes the fixture gets with this include list, at full density.
+fn probes_with_include(include: &[&str]) -> u64 {
+    let mut report = TakyaReport::new();
+    let protected = protect_dex(
+        &stage1(),
+        "classes.dex",
+        None,
+        &PassConfig {
+            seed: Some(b"probe-seed".to_vec()),
+            string_encryption_enabled: false,
+            distributed_integrity_enabled: true,
+            distributed_integrity_density: 100,
+            distributed_integrity_include_packages: include.iter().map(|p| p.to_string()).collect(),
+            ..PassConfig::default()
+        },
+        &mut report,
+    )
+    .unwrap();
+    verify_dex(&protected).unwrap();
+    report.integrity_probes_injected
+}
+
+#[test]
+fn only_the_listed_packages_get_probes() {
+    let everywhere = probes_with_include(&[]);
+    assert!(everywhere > 0);
+    // The fixture's classes are all in `takya.fixtures`.
+    for same in [
+        "takya.fixtures",
+        "takya.fixtures.*",
+        "takya.fixtures.",
+        "takya",
+    ] {
+        assert_eq!(probes_with_include(&[same]), everywhere, "{same}");
+    }
+    for other in ["takya.fix", "takya.fixtures.ui", "com.example"] {
+        assert_eq!(probes_with_include(&[other]), 0, "{other}");
+    }
+    assert_eq!(
+        probes_with_include(&["com.example", "takya.fixtures"]),
+        everywhere
+    );
+}
+
 #[test]
 fn probes_are_polymorphic_across_seeds() {
     let bytes = stage1();

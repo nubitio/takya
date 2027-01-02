@@ -54,6 +54,7 @@ data class TakyaConfigModel(
     val stripDebugInfo: Boolean,
     val distributedIntegrityEnabled: Boolean,
     val distributedIntegrityDensity: Int,
+    val distributedIntegrityIncludePackages: List<String>,
     val distributedIntegrityExcludePackages: List<String>,
     val distributedIntegrityExcludeMethods: List<String>,
     val distributedIntegrityHotPathAvoidance: Boolean,
@@ -154,6 +155,7 @@ object TakyaConfigJson {
         sb.append("  \"distributedIntegrity\": {\n")
         sb.append("    \"enabled\": ").append(model.distributedIntegrityEnabled).append(",\n")
         sb.append("    \"density\": ").append(model.distributedIntegrityDensity).append(",\n")
+        sb.append("    \"includePackages\": ").append(stringArray(model.distributedIntegrityIncludePackages)).append(",\n")
         sb.append("    \"excludePackages\": ").append(stringArray(model.distributedIntegrityExcludePackages)).append(",\n")
         sb.append("    \"excludeMethods\": ").append(stringArray(model.distributedIntegrityExcludeMethods)).append(",\n")
         sb.append("    \"hotPathAvoidance\": ").append(model.distributedIntegrityHotPathAvoidance).append(",\n")
