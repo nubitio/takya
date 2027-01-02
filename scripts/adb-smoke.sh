@@ -59,11 +59,12 @@ native_markers=(
     "encrypted=takya-class-ok"
 )
 
-# The sample turns checkRootHiding on, and an emulator image that ships `su` is a rooted device:
-# the API 26 google_apis image has /system/xbin/su. There the signature and the DEX must still
-# match and the check has to say what it found, so the result is not valid.
-if [ -n "$(adb shell 'ls /system/xbin/su /system/bin/su 2>/dev/null' | tr -d '\r')" ]; then
-    echo "  note  the device has su: expecting the root finding instead of a valid result"
+# The sample turns checkRootHiding on. On an image where the app can see `su`, such as the
+# API 26 google_apis one (/system/xbin/su), the check must report it and the result is not
+# valid, while the signature and the DEX still match: TAKYA_SMOKE_EXPECT_ROOT=1 asserts that.
+# Whether `su` is there cannot be asked from the shell: the API 34 image has it too, and
+# SELinux hides it from apps.
+if [ "${TAKYA_SMOKE_EXPECT_ROOT:-0}" = 1 ]; then
     markers+=(
         "valid=false, signatureMatches=true, dexMatches=true"
         "rootHidingDetected=true"

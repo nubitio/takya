@@ -147,10 +147,17 @@ jobs:
     # API 26 is the oldest ART that class encryption supports (InMemoryDexClassLoader) and its
     # verifier and JNI checks are not the ones of a current release. Both are x86_64: the
     # hosted runners cannot run an arm64 image, so arm64 is only checked by hand.
+    #
+    # The API 26 image ships /system/xbin/su where an app can see it, so that job also checks
+    # that the root finding is reported; on API 34 SELinux hides it and the result is clean.
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 34]
+        include:
+          - api: 26
+            expect_root: "1"
+          - api: 34
+            expect_root: "0"
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -191,6 +198,7 @@ jobs:
           TARGET: google_apis
           ARCH: x86_64
           TAKYA_SMOKE_REQUIRE_NATIVE: "1"
+          TAKYA_SMOKE_EXPECT_ROOT: ${{ matrix.expect_root }}
         run: |
           set -euo pipefail
           image="system-images;android-${API};${TARGET};${ARCH}"
