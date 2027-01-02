@@ -32,6 +32,39 @@ if missing:
     sys.exit("workspace dependency missing version (needed for crates.io): " + ", ".join(missing))
 PY
 
+echo "publish.yml must publish every publishable crate, dependencies first."
+cargo metadata --locked --format-version 1 --no-deps | python3 -c '
+import json, re, sys
+
+workflow = open(".github/workflows/publish.yml").read()
+loops = re.findall(r"^\s*for crate in ([^;]+);", workflow, re.M)
+if len(loops) != 1:
+    sys.exit("expected one `for crate in ...;` publish loop in publish.yml, found %d" % len(loops))
+order = loops[0].split()
+
+packages = json.load(sys.stdin)["packages"]
+publishable = {p["name"] for p in packages if p["publish"] != []}
+# Dev-dependencies are not needed on crates.io to publish a crate.
+needs = {
+    p["name"]: {d["name"] for d in p["dependencies"] if d.get("kind") != "dev"} & publishable
+    for p in packages
+    if p["name"] in publishable
+}
+
+problems = []
+if len(order) != len(set(order)):
+    problems.append("a crate is listed twice")
+for name in sorted(publishable - set(order)):
+    problems.append(name + " is publishable and is not in the list (or set publish = false)")
+for name in sorted(set(order) - publishable):
+    problems.append(name + " is in the list and is not a publishable workspace crate")
+for index, name in enumerate(order):
+    for dep in sorted(needs.get(name, set()) - set(order[:index])):
+        problems.append(name + " is published before its dependency " + dep)
+if problems:
+    sys.exit("publish.yml crate order: " + "; ".join(problems))
+'
+
 # Leaf crates (no unpublished Takya dependencies) can dry-run against crates.io.
 for crate in takya-dex takya-mapping takya-res takya-attestation takya-app-attest; do
   cargo publish --dry-run -p "$crate" --locked
