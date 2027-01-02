@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use takya_vm::{Prim, VmError, VmHost, VmVault, execute, execute_with_host};
 
 use crate::apk_cert::own_apk_cert_sha256;
+use crate::guard::no_panic;
 use crate::sig_bind::recover_stored_key;
 
 /// The decoded vault. It does not change once installed, so a method that runs holds a
@@ -41,7 +42,9 @@ pub fn init_vault(
     } else {
         return Err("Takya VM key is missing".into());
     };
-    let vault = VmVault::decode(blobs, &resolved).map_err(|e| e.to_string())?;
+    let vault = no_panic("the VM vault", || {
+        VmVault::decode(blobs, &resolved).map_err(|e| e.to_string())
+    })?;
     *VAULT
         .lock()
         .map_err(|_| "VM vault lock poisoned".to_string())? = Some(Arc::new(vault));
@@ -51,11 +54,13 @@ pub fn init_vault(
 pub fn exec(id: i32, args: &[i64]) -> Result<u64, ExecError> {
     let vault = current()?;
     let packed: Vec<u64> = args.iter().map(|v| *v as u64).collect();
-    match execute(&vault, id as u32, &packed) {
-        Ok(value) => Ok(value.bits),
-        Err(VmError::DivByZero) => Err(ExecError::DivByZero),
-        Err(err) => Err(ExecError::State(err.to_string())),
-    }
+    no_panic("a virtualized method", || {
+        match execute(&vault, id as u32, &packed) {
+            Ok(value) => Ok(value.bits),
+            Err(VmError::DivByZero) => Err(ExecError::DivByZero),
+            Err(err) => Err(ExecError::State(err.to_string())),
+        }
+    })
 }
 
 /// Execute a phase-2 method. `objs` are handles already imported into `host`.
@@ -83,12 +88,14 @@ pub fn exec_with_host(
             args.push(bits);
         }
     }
-    match execute_with_host(&vault, id as u32, &args, host) {
-        Ok(value) => Ok((value.bits, value.kind)),
-        Err(VmError::DivByZero) => Err(ExecError::DivByZero),
-        Err(VmError::Thrown) => Err(ExecError::Thrown),
-        Err(err) => Err(ExecError::State(err.to_string())),
-    }
+    no_panic("a virtualized method", || {
+        match execute_with_host(&vault, id as u32, &args, host) {
+            Ok(value) => Ok((value.bits, value.kind)),
+            Err(VmError::DivByZero) => Err(ExecError::DivByZero),
+            Err(VmError::Thrown) => Err(ExecError::Thrown),
+            Err(err) => Err(ExecError::State(err.to_string())),
+        }
+    })
 }
 
 #[derive(Debug)]
@@ -96,6 +103,12 @@ pub enum ExecError {
     DivByZero,
     Thrown,
     State(String),
+}
+
+impl From<String> for ExecError {
+    fn from(message: String) -> Self {
+        Self::State(message)
+    }
 }
 
 #[cfg(test)]
