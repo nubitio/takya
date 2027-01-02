@@ -18,7 +18,6 @@ report=${2:-}
 pkg=io.nubit.takya.sample
 activity=$pkg/.MainActivity
 markers=(
-    "valid=true, signatureMatches=true, dexMatches=true"
     "endpoint=https://api.takya.example/v1/sample-secret"
     "params=literal-with-params|7|1099511627776|2.5|arg"
     "catch=before-parse-stage/handler-literal"
@@ -60,6 +59,20 @@ native_markers=(
     "encrypted=takya-class-ok"
 )
 
+# The sample turns checkRootHiding on. On an image where the app can see `su`, such as the
+# API 26 google_apis one (/system/xbin/su), the check must report it and the result is not
+# valid, while the signature and the DEX still match: TAKYA_SMOKE_EXPECT_ROOT=1 asserts that.
+# Whether `su` is there cannot be asked from the shell: the API 34 image has it too, and
+# SELinux hides it from apps.
+if [ "${TAKYA_SMOKE_EXPECT_ROOT:-0}" = 1 ]; then
+    markers+=(
+        "valid=false, signatureMatches=true, dexMatches=true"
+        "rootHidingDetected=true"
+    )
+else
+    markers+=("valid=true, signatureMatches=true, dexMatches=true")
+fi
+
 status=0
 # `unzip -l` into a variable, not a pipe: with pipefail, grep -q closing the pipe early fails it.
 entries=$(unzip -l "$apk")
@@ -96,14 +109,18 @@ if [ "$native" = 1 ] && [ -n "$report" ]; then
 fi
 
 adb install -r -g "$apk"
-adb logcat -c
+# Read the log from this moment on instead of clearing it first: on an API 26 emulator that has
+# just booted `adb logcat -c` fails with "failed to clear the 'main' log" and, under `set -e`,
+# took the smoke down before the app was started. The clear stays as a courtesy.
+adb logcat -c >/dev/null 2>&1 || true
+since=$(adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')
 adb shell am start -W -n "$activity" >/dev/null
 # The activity logs everything in onCreate; give ART time to verify and the first frame to draw.
 sleep 8
-log=$(adb logcat -d -s TakyaSample:I '*:S')
+log=$(adb logcat -d -T "$since" -s TakyaSample:I '*:S')
 
 # A VerifyError would abort the launch before any marker is logged.
-if adb logcat -d '*:E' | grep -q 'VerifyError'; then
+if adb logcat -d -T "$since" '*:E' | grep -q 'VerifyError'; then
     echo "  FAIL  ART reported a VerifyError"
     status=1
 fi
@@ -127,5 +144,12 @@ if [ "$native" = 1 ]; then
             status=1
         fi
     done
+fi
+if [ "$status" != 0 ]; then
+    # Without a device at hand the markers alone do not say why: show what crashed.
+    echo "--- what the sample logged ---"
+    sed 's/^.*TakyaSample: //' <<<"$log" | head -n 80
+    echo "--- fatal and AndroidRuntime lines since the launch ---"
+    adb logcat -d -T "$since" AndroidRuntime:E '*:F' | tail -n 60 || true
 fi
 exit $status

@@ -137,13 +137,28 @@ jobs:
           if-no-files-found: error
 
   device:
-    name: connectedCheck (sample on an emulator)
+    name: connectedCheck (sample on an emulator, API ${{ matrix.api }})
     runs-on: ubuntu-latest
     # Runs on pull requests and fails the build. It is the only job that compiles the runtime
     # against the Android SDK, protects a real R8 output and lets ART verify the result; while
     # it was best-effort and off pull requests, `main` stayed green with a sample that neither
     # built nor protected. The allow-list has no emulator action, hence the hand-roll.
-    timeout-minutes: 20
+    #
+    # API 26 is the oldest ART that class encryption supports (InMemoryDexClassLoader) and its
+    # verifier and JNI checks are not the ones of a current release. Both are x86_64: the
+    # hosted runners cannot run an arm64 image, so arm64 is only checked by hand.
+    #
+    # The API 26 image ships /system/xbin/su where an app can see it, so that job also checks
+    # that the root finding is reported; on API 34 SELinux hides it and the result is clean.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 26
+            expect_root: "1"
+          - api: 34
+            expect_root: "0"
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -179,10 +194,11 @@ jobs:
         run: ./gradlew :app:assembleRelease
       - name: Boot an emulator and smoke-test the protected APK
         env:
-          API: "34"
+          API: ${{ matrix.api }}
           TARGET: google_apis
           ARCH: x86_64
           TAKYA_SMOKE_REQUIRE_NATIVE: "1"
+          TAKYA_SMOKE_EXPECT_ROOT: ${{ matrix.expect_root }}
         run: |
           set -euo pipefail
           image="system-images;android-${API};${TARGET};${ARCH}"
