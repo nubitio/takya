@@ -96,14 +96,18 @@ if [ "$native" = 1 ] && [ -n "$report" ]; then
 fi
 
 adb install -r -g "$apk"
-adb logcat -c
+# Read the log from this moment on instead of clearing it first: on an API 26 emulator that has
+# just booted `adb logcat -c` fails with "failed to clear the 'main' log" and, under `set -e`,
+# took the smoke down before the app was started. The clear stays as a courtesy.
+adb logcat -c >/dev/null 2>&1 || true
+since=$(adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')
 adb shell am start -W -n "$activity" >/dev/null
 # The activity logs everything in onCreate; give ART time to verify and the first frame to draw.
 sleep 8
-log=$(adb logcat -d -s TakyaSample:I '*:S')
+log=$(adb logcat -d -T "$since" -s TakyaSample:I '*:S')
 
 # A VerifyError would abort the launch before any marker is logged.
-if adb logcat -d '*:E' | grep -q 'VerifyError'; then
+if adb logcat -d -T "$since" '*:E' | grep -q 'VerifyError'; then
     echo "  FAIL  ART reported a VerifyError"
     status=1
 fi
@@ -127,5 +131,10 @@ if [ "$native" = 1 ]; then
             status=1
         fi
     done
+fi
+if [ "$status" != 0 ]; then
+    # Without a device at hand the markers alone do not say why: show what crashed.
+    echo "--- fatal and AndroidRuntime lines since the launch ---"
+    adb logcat -d -T "$since" AndroidRuntime:E '*:F' | tail -n 60 || true
 fi
 exit $status
