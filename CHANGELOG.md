@@ -114,6 +114,17 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Corregido
 
+- **Baseline profile**: `protect` reescribe `baseline.prof` y `baseline.profm`
+  con los índices que los mismos métodos y clases tienen en el DEX nuevo, en
+  lugar de borrarlos. Antes solo se conservaba el perfil si las tablas de tipos
+  y métodos no cambiaban, y el renombrado del runtime las cambia siempre: una
+  app con cifrado de strings perdía su compilación AOT de arranque. Además el
+  perfil se ajustaba antes del paso de integridad, que vuelve a escribir el
+  DEX, de modo que el perfil que sí se conservaba apuntaba a un checksum que ya
+  no existía y ART lo descartaba. Ahora se ajusta al final. Lo que ya no está
+  en el DEX (una clase cifrada, una clase del runtime renombrada) sale del
+  perfil; `notes` dice cuántas entradas se conservan y cuántas se descartan.
+  Un contenedor con varios DEX cuyos índices cambian sigue perdiendo el perfil.
 - Verificación ECDSA cuando un emisor P-384 firma con SHA-256 (cadenas Pixel
   de fábrica).
 - PEM con `END` y `BEGIN` en la misma línea.

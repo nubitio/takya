@@ -734,9 +734,6 @@ fn protect_path(
                 &pass_config,
                 &mut report,
             )?;
-            report
-                .notes
-                .extend(refresh_baseline_profile(input, output, kind)?);
             clock.mark("strings");
         } else {
             copy_unmodified(input, output)?;
@@ -765,6 +762,11 @@ fn protect_path(
             apply_integrity(output, kind, &resolved, &mut report)?;
             clock.mark("integrity");
         }
+        // After the last step that writes a DEX: the profile names each DEX by its checksum.
+        report
+            .notes
+            .extend(refresh_baseline_profile(input, output, kind)?);
+        clock.mark("profile");
         if resolved.string_encryption.enabled
             || (resolved.resource_obfuscation.enabled && !resolved.resource_obfuscation.dry_run)
             || resolved.integrity.enabled

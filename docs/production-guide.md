@@ -295,7 +295,7 @@ Campos útiles:
 | `integrity_probes_pinned` | De los probes inyectados, los que llevan el byte que esperan del pin o del certificado. `0` sin `integrity` en la misma ejecución o con un runtime anterior |
 | `methods_virtualized` | Métodos cuyo cuerpo pasó al intérprete nativo (ADR-017) |
 | `methods_arithmetic_obfuscated` / `calls_hidden` | Métodos con MBA y sitios `invoke` ocultos |
-| `notes` | Variante, recorte de `baseline.prof`, avisos de re-firma |
+| `notes` | Variante, qué se hizo con `baseline.prof` (reescrito con los índices nuevos, o retirado si no se puede), avisos de re-firma |
 
 Si la app falla al arrancar con `IllegalStateException: Takya vault key is missing`, el runtime no está en el APK o R8 eliminó `TakyaStringVault`. Si un `Class.forName` deja de encontrar una clase, busca en `excluded_by_reason.reflection_or_jni` y en `warnings`; el literal debió quedar excluido. Tras modificar un APK hay que `zipalign` + `apksigner`; un AAB, `jarsigner`.
 
