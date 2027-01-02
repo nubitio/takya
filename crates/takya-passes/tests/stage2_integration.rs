@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 use takya_dex::{parse_dex, verify_dex};
 use takya_mapping::TakyaReport;
@@ -37,7 +38,15 @@ fn collect_classes(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The fixture is compiled once. The tests of this file are threads of one process and each
+/// one deleted and refilled the same directory, so now and then d8 read classes that another
+/// test was writing and failed with an internal error.
 fn compile_stage2_dex() -> Option<PathBuf> {
+    static DEX: OnceLock<Option<PathBuf>> = OnceLock::new();
+    DEX.get_or_init(build_stage2_dex).clone()
+}
+
+fn build_stage2_dex() -> Option<PathBuf> {
     let d8 = find_tool("d8")?;
     let root = repo_root();
     let out_dir = std::env::temp_dir().join(format!("takya-stage2-{}", std::process::id()));
