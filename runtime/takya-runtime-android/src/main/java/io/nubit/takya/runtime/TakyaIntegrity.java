@@ -52,6 +52,11 @@ public final class TakyaIntegrity {
 
     private TakyaIntegrity() {}
 
+    /**
+     * Runs the pinned checks on the calling thread and applies the pinned policy. It opens no
+     * connection on that thread. The first call of the process reads the installed APKs and
+     * hashes every {@code classes*.dex}; later calls reuse those hashes.
+     */
     public static TakyaIntegrityResult check(Context context) {
         return check(context, null);
     }
@@ -59,69 +64,196 @@ public final class TakyaIntegrity {
     /**
      * Distributed integrity probe injected by {@code takya protect}. {@code token}
      * selects a fragment kind and index so each call-site checks a different
-     * slice of the signature, DEX hash or pin. A mismatch follows the pinned
-     * policy. Host / missing-pin environments return without reacting.
+     * slice of the signature, DEX hash or pin. Host / missing-pin environments
+     * return without reacting.
+     *
+     * <p>A fragment that does not match follows the pinned policy. Under
+     * {@code fail_fast} the {@link TakyaIntegrityException} reaches the method that
+     * carries the probe. Under {@code report_only} and {@code callback} a probe has
+     * nobody to call: the finding goes to telemetry, once per process.
+     *
+     * <p>The fragments are read from the same places as {@link #check}, so a probe
+     * cannot fail on an app that {@code check} accepts.
      */
     public static void probe(int token) {
+        ProbeInputs inputs;
+        int kind = token & 3;
+        boolean ok;
         try {
-            TakyaIntegrityConfig config = TakyaIntegrityConfig.parse(TakyaIntegrityPin.CONFIG);
-            if (config == null) {
+            inputs = probeInputs();
+            if (inputs == null) {
                 return;
             }
-            Context context = currentApplication();
-            if (context == null) {
+            ok = probeFragmentMatches(inputs, kind, (token >>> 2) & 31);
+        } catch (Throwable ignored) {
+            // A probe must not crash a hot path because a fragment could not be read.
+            return;
+        }
+        if (!ok) {
+            // Outside the catch above: under fail_fast the exception has to leave the probe.
+            reactToProbeMismatch(inputs, kind);
+        }
+    }
+
+    private static boolean probeFragmentMatches(ProbeInputs inputs, int kind, int index) {
+        TakyaIntegrityConfig config = inputs.config;
+        if (kind == 0
+                && config.checkSignature
+                && config.expectedCertSha256 != null
+                && !config.expectedCertSha256.isEmpty()) {
+            byte[] actual = inputs.cert();
+            byte[] expected = inputs.expectedCert();
+            return actual != null
+                    && expected != null
+                    && index < actual.length
+                    && index < expected.length
+                    && actual[index] == expected[index];
+        }
+        if (kind == 1 && config.checkDex) {
+            byte[] digest = cachedDexDigest(inputs.context);
+            byte[][] listed = inputs.dexHashes();
+            if (digest == null || listed == null || listed.length == 0) {
+                return false;
+            }
+            // check() accepts an installed DEX whose hash is any of the listed ones.
+            for (int i = 0; i < listed.length; i++) {
+                byte[] expected = listed[i];
+                if (expected != null
+                        && digest[index % digest.length] == expected[index % expected.length]) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (kind == 2) {
+            byte[] pin = TakyaIntegrityPin.CONFIG;
+            return pin != null && pin.length >= 38 && pin[index % 4] == "TKI1".charAt(index % 4);
+        }
+        return true;
+    }
+
+    private static void reactToProbeMismatch(ProbeInputs inputs, int kind) {
+        TakyaIntegrityPolicy policy = TakyaIntegrityConfig.policyOf(inputs.config);
+        if (policy != TakyaIntegrityPolicy.FAIL_FAST) {
+            // Nothing stops the app here, so the probes of a hot path would repeat the full check
+            // on every call. Once is enough for the telemetry.
+            if (probeReported) {
                 return;
             }
-            int kind = token & 3;
-            int index = (token >>> 2) & 31;
-            boolean ok = true;
-            if (kind == 0 && config.expectedCertSha256 != null && !config.expectedCertSha256.isEmpty()) {
-                byte[] actual = nativeOrJavaCert(context);
-                byte[] expected = hexToBytes(config.expectedCertSha256);
-                ok = actual != null
-                        && expected != null
-                        && index < actual.length
-                        && index < expected.length
-                        && actual[index] == expected[index];
-            } else if (kind == 1 && config.checkDex) {
-                byte[] digest = cachedDexDigest(context);
-                TakyaIntegrityManifest manifest = loadManifest(context, new ArrayList<String>());
-                if (digest == null || manifest == null || manifest.dexHashes.isEmpty()) {
-                    ok = false;
-                } else {
-                    byte[] expected = hexToBytes(manifest.dexHashes.get(0));
-                    ok = expected != null
-                            && digest[index % digest.length] == expected[index % expected.length];
-                }
-            } else if (kind == 2) {
-                byte[] pin = TakyaIntegrityPin.CONFIG;
-                ok = pin != null && pin.length >= 38 && pin[index % 4] == "TKI1".charAt(index % 4);
-            }
-            if (!ok) {
-                TakyaIntegrityResult result = check(context);
-                if (result != null && !result.valid) {
-                    return;
-                }
-                // Fragment mismatch with an otherwise valid full check still
-                // follows policy so a patched check() is not the only gate.
-                TakyaIntegrityPolicy policy = TakyaIntegrityConfig.policyOf(config);
-                TakyaIntegritySignals.applyPolicy(
-                        policy,
-                        new TakyaIntegrityResult(
-                                false,
-                                false,
-                                kind != 1,
-                                false,
-                                false,
-                                false,
-                                false,
-                                TakyaNativeBridge.isAvailable(),
-                                java.util.Collections.singletonList("distributed integrity probe mismatch")),
-                        null);
+            probeReported = true;
+        }
+        TakyaIntegrityResult full;
+        try {
+            full = check(inputs.context);
+        } catch (TakyaIntegrityException abort) {
+            throw abort;
+        } catch (Throwable ignored) {
+            return;
+        }
+        if (full == null || !full.valid) {
+            // check() has reported it under the pinned policy.
+            return;
+        }
+        // The fragment does not match and the full check says the app is fine: the policy is
+        // applied all the same, so that a patched check() is not the only gate.
+        TakyaIntegrityResult fragment =
+                new TakyaIntegrityResult(
+                        false,
+                        false,
+                        kind != 1,
+                        false,
+                        false,
+                        false,
+                        false,
+                        TakyaNativeBridge.isAvailable(),
+                        java.util.Collections.singletonList("distributed integrity probe mismatch"));
+        try {
+            TakyaTelemetry.observe(inputs.context, inputs.config, fragment);
+            if (policy == TakyaIntegrityPolicy.FAIL_FAST) {
+                TakyaTelemetry.flushBestEffort(inputs.context, 800);
             }
         } catch (Throwable ignored) {
-            // A probe must not crash a hot path because of a missing API.
+            // Telemetry must never change the integrity outcome.
         }
+        TakyaIntegritySignals.applyPolicy(policy, fragment, null);
+    }
+
+    /**
+     * What the probes compare against. Read once: a probe sits at the entry of app methods, and
+     * parsing the pin, asking PackageManager and opening an asset on each call would be paid by
+     * the app. Nothing that could not be read is kept, so the next probe tries again.
+     */
+    private static final class ProbeInputs {
+        final TakyaIntegrityConfig config;
+        final Context context;
+        private volatile byte[] cert;
+        private volatile byte[] expectedCert;
+        private volatile byte[][] dexHashes;
+
+        ProbeInputs(TakyaIntegrityConfig config, Context context) {
+            this.config = config;
+            this.context = context;
+        }
+
+        /** The certificate digest that {@link #verifySignature} compares. */
+        byte[] cert() {
+            byte[] hit = cert;
+            if (hit == null) {
+                try {
+                    hit = signingCertSha256Bytes(context);
+                } catch (Exception e) {
+                    return null;
+                }
+                cert = hit;
+            }
+            return hit;
+        }
+
+        byte[] expectedCert() {
+            byte[] hit = expectedCert;
+            if (hit == null) {
+                hit = hexToBytes(config.expectedCertSha256);
+                expectedCert = hit;
+            }
+            return hit;
+        }
+
+        byte[][] dexHashes() {
+            byte[][] hit = dexHashes;
+            if (hit == null) {
+                TakyaIntegrityManifest manifest = loadManifest(context, new ArrayList<String>());
+                if (manifest == null || manifest.dexHashes.isEmpty()) {
+                    return null;
+                }
+                hit = new byte[manifest.dexHashes.size()][];
+                for (int i = 0; i < hit.length; i++) {
+                    hit[i] = hexToBytes(manifest.dexHashes.get(i));
+                }
+                dexHashes = hit;
+            }
+            return hit;
+        }
+    }
+
+    private static volatile ProbeInputs probeInputs;
+    private static volatile boolean probeReported;
+
+    private static ProbeInputs probeInputs() {
+        ProbeInputs hit = probeInputs;
+        if (hit != null) {
+            return hit;
+        }
+        TakyaIntegrityConfig config = TakyaIntegrityConfig.parse(TakyaIntegrityPin.CONFIG);
+        if (config == null) {
+            return null;
+        }
+        Context context = currentApplication();
+        if (context == null) {
+            return null;
+        }
+        hit = new ProbeInputs(config, context);
+        probeInputs = hit;
+        return hit;
     }
 
     private static volatile byte[] cachedDex;
@@ -155,20 +287,6 @@ public final class TakyaIntegrity {
             } finally {
                 zip.close();
             }
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private static byte[] nativeOrJavaCert(Context context) {
-        if (TakyaNativeBridge.isAvailable()) {
-            byte[] nativeDigest = TakyaNativeBridge.certSha256();
-            if (nativeDigest != null && nativeDigest.length == 32) {
-                return nativeDigest;
-            }
-        }
-        try {
-            return signingCertSha256Bytes(context);
         } catch (Exception e) {
             return null;
         }
@@ -559,7 +677,23 @@ public final class TakyaIntegrity {
                 TakyaMalwareSignals.packageNamesFromListJson(
                         listBytes == null ? "" : new String(listBytes, StandardCharsets.UTF_8));
         if (config.malwareListUrl != null && config.malwareListUrl.startsWith("https://")) {
-            String remote = fetchHttps(config.malwareListUrl);
+            // Never fetched here: see TakyaRemoteList.
+            String remote =
+                    TakyaRemoteList.lastKnown(
+                            config.malwareListUrl,
+                            new java.io.File(
+                                    context.getCacheDir(),
+                                    "takya-malware-"
+                                            + TakyaMalwareSignals.hashPackage(config.malwareListUrl)
+                                                    .substring(0, 16)
+                                            + ".json"),
+                            System.currentTimeMillis(),
+                            new TakyaRemoteList.Fetcher() {
+                                @Override
+                                public String fetch(String url) {
+                                    return fetchHttps(url);
+                                }
+                            });
             if (remote != null) {
                 List<String> extra = TakyaMalwareSignals.packageNamesFromListJson(remote);
                 for (int i = 0; i < extra.size(); i++) {
@@ -1320,32 +1454,9 @@ public final class TakyaIntegrity {
                         sourceDir, context.getApplicationInfo().splitSourceDirs);
         try {
             boolean matches = true;
-            List<String> installedHashes = new ArrayList<String>();
-            List<String> installedNames = new ArrayList<String>();
-            for (int p = 0; p < apkPaths.size(); p++) {
-                ZipFile zip = null;
-                try {
-                    zip = new ZipFile(apkPaths.get(p));
-                    Enumeration<? extends ZipEntry> entries = zip.entries();
-                    while (entries.hasMoreElements()) {
-                        ZipEntry entry = entries.nextElement();
-                        String name = entry.getName();
-                        if (!TakyaIntegrityManifest.isRootClassesDex(name)) {
-                            continue;
-                        }
-                        installedNames.add(name);
-                        installedHashes.add(sha256Of(zip.getInputStream(entry)));
-                    }
-                } finally {
-                    if (zip != null) {
-                        try {
-                            zip.close();
-                        } catch (Exception ignored) {
-                            // ignore
-                        }
-                    }
-                }
-            }
+            InstalledDex installed = installedDex(apkPaths);
+            List<String> installedHashes = installed.hashes;
+            List<String> installedNames = installed.names;
             for (int i = 0; i < manifest.dexNames.size(); i++) {
                 String listed = manifest.dexNames.get(i);
                 String apkName = TakyaIntegrityManifest.apkDexName(listed);
@@ -1381,6 +1492,72 @@ public final class TakyaIntegrity {
             findings.add("DEX verification failed: " + e.getMessage());
             return false;
         }
+    }
+
+    /** The {@code classes*.dex} of the installed APKs and their SHA-256, in the order found. */
+    private static final class InstalledDex {
+        final String key;
+        final List<String> names;
+        final List<String> hashes;
+
+        InstalledDex(String key, List<String> names, List<String> hashes) {
+            this.key = key;
+            this.names = names;
+            this.hashes = hashes;
+        }
+    }
+
+    private static volatile InstalledDex installedDex;
+
+    /**
+     * Hashes the DEX of the installed APKs once per process. An app can hold tens of megabytes
+     * of DEX and {@link #check} is called more than once (and by every probe that fails); the
+     * installed files do not change while the process lives, and the key notices if they do.
+     */
+    private static InstalledDex installedDex(List<String> apkPaths) throws Exception {
+        StringBuilder key = new StringBuilder();
+        for (int p = 0; p < apkPaths.size(); p++) {
+            java.io.File apk = new java.io.File(apkPaths.get(p));
+            key.append(apkPaths.get(p))
+                    .append('|')
+                    .append(apk.length())
+                    .append('|')
+                    .append(apk.lastModified())
+                    .append('\n');
+        }
+        InstalledDex hit = installedDex;
+        if (hit != null && hit.key.equals(key.toString())) {
+            return hit;
+        }
+        List<String> names = new ArrayList<String>();
+        List<String> hashes = new ArrayList<String>();
+        for (int p = 0; p < apkPaths.size(); p++) {
+            ZipFile zip = null;
+            try {
+                zip = new ZipFile(apkPaths.get(p));
+                Enumeration<? extends ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    String name = entry.getName();
+                    if (!TakyaIntegrityManifest.isRootClassesDex(name)) {
+                        continue;
+                    }
+                    names.add(name);
+                    hashes.add(sha256Of(zip.getInputStream(entry)));
+                }
+            } finally {
+                if (zip != null) {
+                    try {
+                        zip.close();
+                    } catch (Exception ignored) {
+                        // ignore
+                    }
+                }
+            }
+        }
+        hit = new InstalledDex(key.toString(), names, hashes);
+        installedDex = hit;
+        return hit;
     }
 
     private static boolean isDebuggable(Context context) {

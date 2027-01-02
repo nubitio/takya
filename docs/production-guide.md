@@ -144,6 +144,8 @@ integrity {
 
 Un APK firmado en local con la upload key **no** coincidirá con esa huella. Para builds internas usa la huella del keystore de ese build; para Play, la App Signing Key.
 
+`TakyaIntegrity.check` corre en el hilo que lo llama y no abre conexiones en él. La primera llamada del proceso lee los APK instalados y calcula el SHA-256 de cada `classes*.dex`; las siguientes reutilizan ese resultado. Si el arranque de tu app es sensible y su DEX es grande, haz la primera llamada fuera del hilo principal.
+
 `takya protect --integrity` escribe la política, los chequeos y el certificado en `TakyaIntegrityPin.CONFIG` dentro del DEX **antes** de hashear. `assets/takya-integrity.json` solo aporta los hashes DEX: reescribir el JSON o quitarlo no cambia `fail_fast` a `report_only`. El CLI y `takya-runtime-android` deben ser de la misma versión; si falta `TakyaIntegrityPin`, protect falla.
 
 ### Chequeos de entorno (opt-in)
@@ -253,6 +255,8 @@ integrity {
 
 El CLI acepta `--check-root-hiding`, `--check-malware`, `--root-hiding-threshold`, `--malware-list-url` y `--malware-allowlist`. El AAR declara `<queries>` para gestores de root y la lista curada; **no** declara `QUERY_ALL_PACKAGES`. Una app financiera puede justificar ese permiso ante Play si documenta el caso; no es el valor por defecto.
 
+Con `--malware-list-url`, el runtime añade a la lista empaquetada la que publiques en esa dirección HTTPS. No la descarga durante el chequeo: usa la última copia guardada en la caché de la app y la renueva en segundo plano cada 6 horas. El primer chequeo tras instalar, o tras borrar la caché, solo ve la lista empaquetada.
+
 Los hallazgos usan `ROOT_HIDING_DETECTED` y `MALWARE_DETECTED`. Un bootloader desbloqueado de QA puede alcanzar el umbral: empieza en `report_only`. En servidor, contrasta `RootOfTrust` con el `verifiedbootstate` del cliente (`boot_state_cross_check`).
 
 ## 5. dry-run antes de ofuscar recursos
@@ -304,7 +308,7 @@ Si la app falla al arrancar con `IllegalStateException: Takya vault key is missi
 
 `stringEncryption.signatureBinding` (ADR-011 / ADR-015) liga la clave del vault a la firma: la clave no se guarda, sino envuelta por cada huella aceptada, y el runtime la recupera del certificado de la app instalada. Con `vaultMode = "native"` el `.so` calcula el digest desde el APK Signing Block. Una app re-firmada no descifra sus strings ni los assets cifrados, sin un chequeo booleano que parchear. Pasa las huellas con `--bind-cert-sha256` (repetible) o deja que tome `--expected-cert-sha256`; incluye la *App Signing Key* de Play y, si pruebas el APK de CI, también esa clave. El APK tiene que estar firmado con esquema v2 o v3 para el digest nativo.
 
-`distributedIntegrity` inyecta `TakyaIntegrity.probe` en una fracción de métodos (`density`, 1–100, por defecto 8). Evita hot paths (`onDraw`, `onMeasure`, …) salvo que los desactives. Cada probe reacciona según `integrity.policy`.
+`distributedIntegrity` inyecta `TakyaIntegrity.probe` en una fracción de métodos (`density`, 1–100, por defecto 8). Evita hot paths (`onDraw`, `onMeasure`, …) salvo que los desactives. Cada probe reacciona según `integrity.policy`: en `fail_fast` el método que lo lleva lanza `TakyaIntegrityException`; en `report_only` y `callback` el hallazgo solo va a la telemetría, porque un probe no tiene callback.
 
 `assetEncryption.globs` cifra assets (`secret/**`, `*.bin`, …). La app debe leerlos con `TakyaAssets.open(context, path)`, no con `AssetManager.open`. `takya-integrity.json` nunca se cifra.
 

@@ -32,7 +32,13 @@ Este ADR cierra esas tres brechas sin implementar virtualización
    byte de hash DEX o byte del pin `TKI1`). Densidad, exclusiones y evitación
    de hot paths (`onDraw`, `onMeasure`, …) son configurables.
    `@TakyaIntegrityProbe` fuerza el probe. No hay un único sitio que anular.
-   Cada probe reacciona según la política pinned.
+   Cada probe reacciona según la política pinned: en `fail_fast` lanza
+   `TakyaIntegrityException` desde el método que lo lleva; en `report_only`
+   y `callback` no hay a quién avisar y el hallazgo va a la telemetría, una
+   vez por proceso. El probe lee lo mismo que `TakyaIntegrity.check` (el
+   certificado de `PackageManager` y los hashes DEX del manifiesto), una vez
+   por proceso, para no fallar donde `check` acepta ni cargar el coste en
+   cada llamada.
 
 3. **Cifrado de assets.** `assetEncryption.globs` cifra ficheros de
    `assets/` (APK) o `module/assets/` (AAB) con ChaCha20. Formato

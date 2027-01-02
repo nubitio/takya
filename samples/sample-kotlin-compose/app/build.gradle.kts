@@ -64,6 +64,11 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
 }
 
+// -PtakyaSampleTampered builds what a repackaged app looks like to the runtime: the pinned
+// certificate is not the one that signs the APK, under `fail_fast`. scripts/adb-smoke.sh checks
+// on a device that the integrity check and the probes stop it (TAKYA_SMOKE_TAMPERED=1).
+val tampered = providers.gradleProperty("takyaSampleTampered").isPresent
+
 takya {
     enabled.set(true)
     localBinaryPath.set(rootProject.layout.projectDirectory.file("../../target/debug/takya"))
@@ -110,10 +115,21 @@ takya {
                 enabled.set(true)
                 globs.add("secret/**")
             }
+            distributedIntegrity {
+                // Off in the tampered build: a probe injected anywhere would stop the sample
+                // before it logs what the smoke reads. ProbeCases calls the probe itself.
+                enabled.set(!tampered)
+            }
             integrity {
                 enabled.set(true)
-                expectedCertSha256.set("7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91")
-                policy.set("report_only")
+                expectedCertSha256.set(
+                    if (tampered) {
+                        "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+                    } else {
+                        "7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91"
+                    },
+                )
+                policy.set(if (tampered) "fail_fast" else "report_only")
                 checkSignature.set(true)
                 checkDex.set(true)
                 checkDebug.set(true)
