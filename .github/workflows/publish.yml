@@ -74,7 +74,7 @@ jobs:
           set -euo pipefail
           test -n "${CARGO_REGISTRY_TOKEN}"
           # scripts/publish-dry-run.sh checks this list: every publishable crate, dependencies first.
-          for crate in takya-dex takya-mapping takya-res takya-attestation takya-app-attest takya-vm takya-passes takya-integrity takya-cli; do
+          for crate in takya-dex takya-mapping takya-res takya-attestation takya-vm takya-passes takya-integrity takya-cli; do
             cargo publish -p "$crate" --locked
             sleep 20
           done

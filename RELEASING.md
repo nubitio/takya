@@ -49,13 +49,14 @@ Until those namespaces and secrets exist, consumers keep using GitHub Releases a
 ### What each registry publishes
 
 - **crates.io** — in dependency order:
-  `takya-dex`, `takya-mapping`, `takya-res`, `takya-attestation`, `takya-app-attest`, `takya-vm`,
-  `takya-passes`, `takya-integrity`, `takya-cli`. The list lives in `publish.yml`, and
+  `takya-dex`, `takya-mapping`, `takya-res`, `takya-attestation`, `takya-vm`, `takya-passes`,
+  `takya-integrity`, `takya-cli`. The list lives in `publish.yml`, and
   `scripts/publish-dry-run.sh` fails when a publishable crate is missing from it or comes before
   one of its Takya dependencies: a publication cannot be taken back, so a list that stops halfway
   leaves the first crates on crates.io without the rest. `takya-runtime-jni` and `takya-ios-core`
   have `publish = false` (they ship inside the AAR and the XCFramework), as do the two example
-  servers. `fuzz/` is not a workspace member for publication.
+  servers and `takya-app-attest`, which stays off crates.io while iOS is a preview (ADR-019); a
+  backend can depend on it from git. `fuzz/` is not a workspace member for publication.
 - **Maven Central** — `io.nubit.takya:takya-runtime-android`. The AAR build signs publications when
   the in-memory GPG properties are set, attaches sources and an empty javadoc jar, and
   `./gradlew :centralPortalBundle` zips `build/dist-repository`. The workflow uploads that bundle to
