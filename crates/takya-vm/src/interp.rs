@@ -777,7 +777,7 @@ fn step_host(
             } else if matches!(kind, ArrayKind::Object) {
                 set_slot(regs, d, value)?;
             } else {
-                set32(regs, d, value as i32)?;
+                set32(regs, d, widen_array(kind, value))?;
             }
             *pc += 4;
         }
@@ -968,7 +968,7 @@ fn step_host(
                 }
             }
             let result = host.invoke(kind, &method_ref, &args)?;
-            *pending_result = Some(result.bits);
+            *pending_result = Some(widen_result(result.kind, result.bits));
             *pc += 5 + argc;
         }
         Op::CheckCast => {
@@ -1075,7 +1075,32 @@ fn store_field(regs: &mut [u64], d: u8, kind: FieldKind, value: u64) -> Result<(
     match kind {
         FieldKind::Wide => set64(regs, d, value),
         FieldKind::Object => set_slot(regs, d, value),
+        FieldKind::Byte => set32(regs, d, value as u8 as i8 as i32),
+        FieldKind::Short => set32(regs, d, value as u16 as i16 as i32),
+        FieldKind::Char => set32(regs, d, i32::from(value as u16)),
         _ => set32(regs, d, value as i32),
+    }
+}
+
+/// The int a narrow array element widens to. A host may hand back only the bits of the
+/// element, and `byte` and `short` are signed: 0xff read from a `byte[]` is -1.
+fn widen_array(kind: ArrayKind, value: u64) -> i32 {
+    match kind {
+        ArrayKind::Byte => i32::from(value as u8 as i8),
+        ArrayKind::Short => i32::from(value as u16 as i16),
+        ArrayKind::Char => i32::from(value as u16),
+        _ => value as i32,
+    }
+}
+
+/// The int a narrow return value widens to, for the same reason.
+fn widen_result(kind: Prim, bits: u64) -> u64 {
+    match kind {
+        Prim::Boolean => u64::from(bits & 0xff != 0),
+        Prim::Byte => i32::from(bits as u8 as i8) as u32 as u64,
+        Prim::Short => i32::from(bits as u16 as i16) as u32 as u64,
+        Prim::Char => u64::from(bits as u16),
+        _ => bits,
     }
 }
 

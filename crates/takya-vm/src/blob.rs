@@ -88,6 +88,19 @@ impl MethodBlob {
             tries: Vec::new(),
         }
     }
+
+    /// Whether the method needs the object host to run: it takes or returns an object, or
+    /// its body names a string, a type, a field or a method, or catches an exception. A
+    /// method of primitives only may still call another method, and that call is the host's.
+    pub fn needs_host(&self) -> bool {
+        self.ret == Prim::Object
+            || self.args.contains(&Prim::Object)
+            || !self.strings.is_empty()
+            || !self.types.is_empty()
+            || !self.fields.is_empty()
+            || !self.methods.is_empty()
+            || !self.tries.is_empty()
+    }
 }
 
 /// App-wide vault: ISA table plus concatenated method blobs.

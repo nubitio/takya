@@ -266,7 +266,6 @@ pub fn protect_app(
             })?;
         }
     }
-    crate::virtualize::virtualize_app(&mut containers, mapping, config, &build.master, report)?;
     let vault_needed = !vault.is_empty()
         || config.asset_encryption_enabled
         || (config.signature_binding && config.vault_mode.is_native());
@@ -294,6 +293,11 @@ pub fn protect_app(
             }
         }
     }
+    // After the renaming: a virtualized body names the classes, methods and fields it uses in
+    // its blob, out of reach of any later rewrite of the DEX. Translated earlier, a body with
+    // an encrypted string kept calling the decoder by its canonical name, which no longer
+    // exists at run time.
+    crate::virtualize::virtualize_app(&mut containers, mapping, config, &build.master, report)?;
     crate::class_encrypt::encrypt_classes_app(
         &mut containers,
         mapping,
