@@ -13,27 +13,40 @@ Versión publicada: [v1.1.0](https://github.com/nubitio/takya/releases/tag/v1.1.
 
 ## Qué hace hoy
 
+La versión publicada es la **v1.1.0**. `main` va por delante: lo que aparece en la segunda tabla solo existe compilando desde el código y saldrá en la próxima versión. El CLI, el plugin y el AAR de la v1.1.0 no lo incluyen.
+
+### Publicado en v1.1.0
+
 | Capacidad | Qué cubre |
 |---|---|
 | **Motor DEX** | Parseo, IR, reescritura y verificación de DEX v035–v041 (incluye contenedor), multidex, Adler-32 y SHA-1. |
-| **Pases DEX** | Cifrado de strings, ofuscación de recursos, integridad embebida, aplanado opt-in, MBA opt-in, ocultación de llamadas, virtualización opt-in, cifrado de clases opt-in y recorte de `SourceFile`. |
+| **Pases DEX** | Cifrado de strings, ofuscación de recursos, integridad embebida, aplanado opt-in y recorte de `SourceFile`. |
 | **Polimorfismo por build** | Semilla `OsRng` por defecto, o `--seed` / `TAKYA_BUILD_SEED` para builds reproducibles. Claves, particiones de bóveda y nombres sintéticos cambian entre builds. La semilla no entra en el APK. Principio de Kerckhoffs: el algoritmo es público. |
 | **`@TakyaFlatten`** | Aplanado de control de flujo opt-in, por anotación (plugin) o por lista/patrón en `controlFlowFlattening.methods`. Un gate de liveness prioriza que el DEX pase el verificador de ART. |
-| **`@TakyaVirtualize`** | Virtualización opt-in (fases 1–2): estáticos e instancia, con objetos, arrays, campos, llamadas y excepciones, pasan a un stub DEX y un intérprete nativo con ISA aleatoria por build. Ver [ADR-017](docs/adr/ADR-017-virtualizacion-de-codigo.md) y [ADR-020](docs/adr/ADR-020-virtualizacion-de-codigo-fase-2.md). |
-| **`@TakyaEncryptClass`** | Cifrado opt-in de clases: el DEX de las clases seleccionadas pasa a un payload `TKC1` empaquetado; el runtime nativo lo descifra y lo carga con `InMemoryDexClassLoader` (API 26+). Ver [ADR-022](docs/adr/ADR-022-cifrado-de-clases.md). |
-| **`@TakyaObfuscateArithmetic`** | MBA y constantes opacas opt-in (`arithmeticObfuscation`). Intensidad `low`/`medium`/`high`. Conserva overflow wrapping y la máscara de desplazamientos. Ver [ADR-016](docs/adr/ADR-016-mba-y-ocultacion-de-llamadas.md). |
-| **`@TakyaHideCalls`** | Ocultación opt-in de `invoke-*` hacia `callHiding.targets`. Trampolines + `TakyaCalls` (vault, caché, `MethodHandle` en API 26+). |
-| **Cifrado de strings** | Literales `const-string` elegibles a una bóveda ChaCha20, clave por build, exclusiones para reflexión, enums, Compose y JNI. Modos de bóveda `dex` y `native`. Opt-in `signatureBinding` / `--bind-to-signature`: la clave se envuelve con la huella del certificado. En modo `native` el `.so` calcula el digest desde el APK Signing Block. Una re-firma no descifra. |
-| **Integridad distribuida** | Opt-in `distributedIntegrity`: probes polimórficos en métodos de la app (densidad, exclusiones, hot paths). `@TakyaIntegrityProbe` fuerza el probe. |
-| **Cifrado de assets** | Opt-in `assetEncryption.globs`. Lectura con `TakyaAssets.open` / `TakyaAssetInputStream`. |
+| **Cifrado de strings** | Literales `const-string` elegibles a una bóveda ChaCha20, clave por build, exclusiones para reflexión, enums, Compose y JNI. Modos de bóveda `dex` y `native`. Opt-in `signatureBinding` / `--bind-to-signature` (modo `dex`): la clave se envuelve con la huella del certificado y una re-firma no descifra. |
 | **Pin de integridad DEX** | Política, chequeos y SHA-256 del certificado esperado quedan en `TakyaIntegrityPin.CONFIG` **antes** de hashear. `assets/takya-integrity.json` solo aporta hashes DEX. |
 | **Root, hooking y emulador** | Chequeos opt-in (`checkRoot`, `checkHooking`, `checkEmulator`), apagados por defecto. Heurísticas de cliente, con fallback Java si el `.so` no carga. |
 | **Malware en pantalla** | Opt-in (`checkOverlay`, `checkAccessibility`, `checkScreenCapture`, `checkAppClone`, `checkDeveloperOptions`, `checkVpn`). Helpers `TakyaScreenGuard` para overlay, `FLAG_SECURE` y captura. Ver [ADR-012](docs/adr/ADR-012-defensas-malware-en-pantalla.md). |
-| **Root oculto y malware instalado** | Opt-in (`checkRootHiding`, `checkMalware`). Zygisk/Shamiko/DenyList y lista curada de paquetes. Ver [ADR-021](docs/adr/ADR-021-root-oculto-y-malware-instalado.md). |
-| **Key Attestation** | Helper `TakyaKeyAttestation` / `TakyaServerNonce` y verificación en backend (`takya verify-attestation` o `examples/attestation-server`). Contrastado con cadenas reales de fábrica, RKP y la raíz ECDSA de 2026. Play Integrity es opcional y vive fuera del AAR. Ver [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md). |
-| **Telemetría de amenazas** | Opt-in, apagada por defecto. El desarrollador pinea un endpoint HTTPS propio; lotes firmados, cola local, colector `examples/telemetry-server`. Sin servidor de Takya. Ver [ADR-014](docs/adr/ADR-014-telemetria-de-amenazas.md). |
+| **Key Attestation** | Helper `TakyaKeyAttestation` en el AAR y verificación en backend con `takya verify-attestation` (cadena, challenge, paquete/certificado, revocación). Experimental en esta versión: ver [ADR-010](docs/adr/ADR-010-key-attestation.md). |
 | **Políticas** | `report_only`, `callback` y `fail_fast`. La ausencia del manifiesto no degrada `fail_fast` a `report_only`. |
-| **iOS (preview)** | Fase 1: SDK RASP `TakyaIOS` (SPM, iOS 15+) y núcleo Rust `takya-ios-core`. Fase 2: App Attest / DeviceCheck (`TakyaAppAttest`, `takya-app-attest`). **Sin ofuscación de código.** Ver [ADR-018](docs/adr/ADR-018-soporte-ios.md), [ADR-019](docs/adr/ADR-019-app-attest-en-ios.md) y [ios/README.md](ios/README.md). |
+
+### En `main`, sin publicar
+
+**Experimental** quiere decir que la pieza solo se ha comprobado con el sample de este repositorio en un emulador, y que ya falló con código corriente que los tests de host daban por bueno. Pruébala con tu app en dispositivos reales antes de activarla en producción. Las tres reescriben bytecode o lo sacan del DEX, y un error ahí es un fallo en runtime de tu app.
+
+| Capacidad | Estado | Qué cubre |
+|---|---|---|
+| **`@TakyaVirtualize`** | Experimental | Virtualización opt-in (fases 1–2): estáticos e instancia, con objetos, arrays, campos, llamadas y excepciones, pasan a un stub DEX y un intérprete nativo con ISA aleatoria por build. Ver [ADR-017](docs/adr/ADR-017-virtualizacion-de-codigo.md) y [ADR-020](docs/adr/ADR-020-virtualizacion-de-codigo-fase-2.md). |
+| **`@TakyaEncryptClass`** | Experimental | Cifrado opt-in de clases: el DEX de las clases seleccionadas pasa a un payload `TKC1` empaquetado; el runtime nativo lo descifra y lo carga con `InMemoryDexClassLoader` (API 26+). Ver [ADR-022](docs/adr/ADR-022-cifrado-de-clases.md). |
+| **`@TakyaObfuscateArithmetic`** | Experimental | MBA y constantes opacas opt-in (`arithmeticObfuscation`). Intensidad `low`/`medium`/`high`. Conserva overflow wrapping y la máscara de desplazamientos. Ver [ADR-016](docs/adr/ADR-016-mba-y-ocultacion-de-llamadas.md). |
+| **`@TakyaHideCalls`** | Sin publicar | Ocultación opt-in de `invoke-*` hacia `callHiding.targets`. Trampolines + `TakyaCalls` (vault, caché, `MethodHandle` en API 26+). |
+| **Binding de firma en modo `native`** | Sin publicar | Con `vaultMode = "native"` y `signatureBinding`, el `.so` calcula el digest del certificado desde el APK Signing Block. Ver [ADR-015](docs/adr/ADR-015-anti-reempaquetado-nativo-integridad-distribuida-y-assets.md). |
+| **Integridad distribuida** | Sin publicar | Opt-in `distributedIntegrity`: probes polimórficos en métodos de la app (densidad, exclusiones, hot paths). `@TakyaIntegrityProbe` fuerza el probe. |
+| **Cifrado de assets** | Sin publicar | Opt-in `assetEncryption.globs`. Lectura con `TakyaAssets.open` / `TakyaAssetInputStream`. |
+| **Root oculto y malware instalado** | Sin publicar | Opt-in (`checkRootHiding`, `checkMalware`). Zygisk/Shamiko/DenyList y lista curada de paquetes. Ver [ADR-021](docs/adr/ADR-021-root-oculto-y-malware-instalado.md). |
+| **Key Attestation en producción** | Sin publicar | `TakyaServerNonce`, `examples/attestation-server` y verificación contrastada con cadenas reales de fábrica, RKP y la raíz ECDSA de 2026. Play Integrity es opcional y vive fuera del AAR. Ver [ADR-013](docs/adr/ADR-013-key-attestation-produccion.md). |
+| **Telemetría de amenazas** | Sin publicar | Opt-in, apagada por defecto. El desarrollador pinea un endpoint HTTPS propio; lotes firmados, cola local, colector `examples/telemetry-server`. Sin servidor de Takya. Ver [ADR-014](docs/adr/ADR-014-telemetria-de-amenazas.md). |
+| **iOS** | Preview | Fase 1: SDK RASP `TakyaIOS` (SPM, iOS 15+) y núcleo Rust `takya-ios-core`. Fase 2: App Attest / DeviceCheck (`TakyaAppAttest`, `takya-app-attest`). **Sin ofuscación de código.** Ver [ADR-018](docs/adr/ADR-018-soporte-ios.md), [ADR-019](docs/adr/ADR-019-app-attest-en-ios.md) y [ios/README.md](ios/README.md). |
 
 Otras piezas del mismo pipeline: reglas `-keep` para R8, ofuscación de `resources.arsc` / AXML (APK) y `resources.pb` (AAB) con lista blanca, informe JSON y HTML, y verificación offline (`takya verify-integrity`).
 
@@ -115,8 +128,6 @@ takya verify-attestation --chain chain.pem --challenge "$NONCE" \
   "stringEncryption": { "enabled": true },
   "resourceObfuscation": { "enabled": true, "dryRun": true },
   "controlFlowFlattening": { "enabled": false },
-  "codeVirtualization": { "enabled": false, "methods": [], "onUnsupported": "error" },
-  "classEncryption": { "enabled": false, "classes": [], "packages": [], "entryPoints": [] },
   "integrity": {
     "enabled": true,
     "policy": "report_only",
@@ -130,10 +141,11 @@ takya verify-attestation --chain chain.pem --challenge "$NONCE" \
     "checkAppClone": false,
     "checkDeveloperOptions": false,
     "checkVpn": false
-  },
-  "telemetry": { "enabled": false }
+  }
 }
 ```
+
+Este es el esquema de la v1.1.0, que rechaza las claves que no conoce. Las secciones `codeVirtualization`, `classEncryption`, `arithmeticObfuscation`, `callHiding`, `distributedIntegrity`, `assetEncryption` y `telemetry` solo las entiende un CLI compilado desde `main`.
 
 `expectedCertSha256` acepta hex de 64 caracteres o bytes separados por `:`. Con Play App Signing hay que pegar la huella de la **App Signing Key**. Empieza en `report_only` y mide falsos positivos antes de `fail_fast`.
 
@@ -166,12 +178,9 @@ takya {
             controlFlowFlattening {
                 enabled.set(true) // también @TakyaFlatten en el código
             }
-            codeVirtualization {
-                enabled.set(true) // también @TakyaVirtualize en el código
-            }
-            classEncryption {
-                enabled.set(true) // también @TakyaEncryptClass; API 26+
-            }
+            // Solo en `main` (experimental), no en el plugin 1.1.0:
+            // codeVirtualization { enabled.set(true) } // también @TakyaVirtualize
+            // classEncryption { enabled.set(true) }    // también @TakyaEncryptClass; API 26+
             resourceObfuscation {
                 enabled.set(true)
                 whitelist.add("mipmap/ic_launcher*")
