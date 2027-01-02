@@ -10,6 +10,9 @@ authors.workspace = true
 readme = "../../README.md"
 keywords.workspace = true
 categories = ["authentication", "development-tools"]
+# Not on crates.io while iOS is a preview (ADR-019): a published version cannot be taken back, and
+# this verifier has not been checked against an attestation from a physical device in this tree.
+publish = false
 
 [dependencies]
 thiserror.workspace = true
