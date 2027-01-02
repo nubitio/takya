@@ -356,8 +356,10 @@ fn rewrite_stub(
         };
         method_shorty(dex, method.method_idx).unwrap_or_default()
     };
-    let needs_objects = blob.ret == Prim::Object || blob.args.contains(&Prim::Object);
-    if needs_objects {
+    // The stub picks the native entry, and only the `*2` entries run with an object host.
+    // Chosen by the signature alone, a method of primitives that calls another method ran
+    // without one and failed with "object host is not available".
+    if blob.needs_host() {
         return rewrite_object_stub(dex, class_i, direct, method_i, blob);
     }
     let exec_name = match blob.ret {
