@@ -160,6 +160,53 @@ pub fn parse_integrity_payload(raw: &serde_json::Value) -> IntegrityVerdict {
     }
 }
 
+/// The assertion a service account trades for an access token (RFC 7523): a JWT signed with
+/// `RS256`, which is RSASSA-PKCS1-v1_5 over SHA-256. It is the only JWT this server writes, so
+/// it is built here with the `rsa` crate the attestation checks already use, not with a JWT
+/// library.
+fn service_account_assertion(
+    client_email: &str,
+    private_key_pem: &str,
+    now: u64,
+) -> Result<String, String> {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use rsa::pkcs1::DecodeRsaPrivateKey as _;
+    use rsa::pkcs8::DecodePrivateKey as _;
+    use sha2::Digest as _;
+
+    // Google writes the key as PKCS#8; a key converted by hand may be PKCS#1.
+    let key = if private_key_pem.contains("BEGIN RSA PRIVATE KEY") {
+        rsa::PrivateKey::from_pkcs1_pem(private_key_pem).map_err(|e| e.to_string())
+    } else {
+        rsa::PrivateKey::from_pkcs8_pem(private_key_pem).map_err(|e| e.to_string())
+    }
+    .map_err(|e| format!("service account private key: {e}"))?;
+    let claims = serde_json::json!({
+        "iss": client_email,
+        "scope": "https://www.googleapis.com/auth/playintegrity",
+        "aud": "https://oauth2.googleapis.com/token",
+        "iat": now,
+        "exp": now + 3600,
+    });
+    let signing_input = format!(
+        "{}.{}",
+        URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256","typ":"JWT"}"#),
+        URL_SAFE_NO_PAD.encode(claims.to_string())
+    );
+    let digest = sha2::Sha256::digest(signing_input.as_bytes());
+    let signature = key
+        .sign(
+            rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha256>(),
+            digest.as_slice(),
+        )
+        .map_err(|e| format!("signing the service account assertion: {e}"))?;
+    Ok(format!(
+        "{signing_input}.{}",
+        URL_SAFE_NO_PAD.encode(signature)
+    ))
+}
+
 async fn service_account_access_token(
     http: &reqwest::Client,
     credentials_path: &str,
@@ -174,19 +221,8 @@ async fn service_account_access_token(
     let private_key = creds["private_key"]
         .as_str()
         .ok_or("service account missing private_key")?;
-    let now = crate::revocation::unix_now();
-    let claims = serde_json::json!({
-        "iss": client_email,
-        "scope": "https://www.googleapis.com/auth/playintegrity",
-        "aud": "https://oauth2.googleapis.com/token",
-        "iat": now,
-        "exp": now + 3600,
-    });
-    let header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
-    let key = jsonwebtoken::EncodingKey::from_rsa_pem(private_key.as_bytes())
-        .map_err(|e| format!("service account private key: {e}"))?;
     let assertion =
-        jsonwebtoken::encode(&header, &claims, &key).map_err(|e| format!("jwt: {e}"))?;
+        service_account_assertion(client_email, private_key, crate::revocation::unix_now())?;
     let response = http
         .post("https://oauth2.googleapis.com/token")
         .form(&[
@@ -204,4 +240,81 @@ async fn service_account_access_token(
         .as_str()
         .map(ToOwned::to_owned)
         .ok_or_else(|| "oauth token response missing access_token".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use rsa::pkcs1::EncodeRsaPrivateKey as _;
+    use rsa::pkcs8::EncodePrivateKey as _;
+    use sha2::Digest as _;
+
+    fn json_part(part: &str) -> serde_json::Value {
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(part).expect("base64url")).expect("JSON")
+    }
+
+    fn assert_signed_by(key: &rsa::PrivateKey, assertion: &str) {
+        let (signing_input, signature) = assertion.rsplit_once('.').expect("three parts");
+        let signature = URL_SAFE_NO_PAD.decode(signature).expect("base64url");
+        key.to_public_key()
+            .verify(
+                rsa::Pkcs1v15Sign::new::<rsa::sha2::Sha256>(),
+                sha2::Sha256::digest(signing_input.as_bytes()).as_slice(),
+                &signature,
+            )
+            .expect("the signature covers header.claims");
+    }
+
+    #[test]
+    fn the_assertion_is_an_rs256_jwt_the_public_key_verifies() {
+        let key = <rsa::PrivateKey as rsa::Generate>::generate();
+        let pkcs8 = key.to_pkcs8_pem(Default::default()).expect("PKCS#8");
+
+        let assertion = service_account_assertion(
+            "robot@example.iam.gserviceaccount.com",
+            &pkcs8,
+            1_800_000_000,
+        )
+        .expect("assertion");
+
+        let parts: Vec<&str> = assertion.split('.').collect();
+        assert_eq!(parts.len(), 3);
+        assert_eq!(
+            json_part(parts[0]),
+            serde_json::json!({"alg": "RS256", "typ": "JWT"})
+        );
+        assert_eq!(
+            json_part(parts[1]),
+            serde_json::json!({
+                "iss": "robot@example.iam.gserviceaccount.com",
+                "scope": "https://www.googleapis.com/auth/playintegrity",
+                "aud": "https://oauth2.googleapis.com/token",
+                "iat": 1_800_000_000_u64,
+                "exp": 1_800_003_600_u64,
+            })
+        );
+        assert_signed_by(&key, &assertion);
+
+        // The same key written as PKCS#1 signs the same assertion: RS256 has no randomness.
+        let pkcs1 = key.to_pkcs1_pem(Default::default()).expect("PKCS#1");
+        assert_eq!(
+            service_account_assertion(
+                "robot@example.iam.gserviceaccount.com",
+                &pkcs1,
+                1_800_000_000
+            )
+            .expect("assertion"),
+            assertion
+        );
+    }
+
+    #[test]
+    fn a_key_that_is_not_one_is_refused_without_quoting_it() {
+        let err = service_account_assertion("robot@example.com", "not-a-key-material", 1)
+            .expect_err("no key");
+        assert!(err.starts_with("service account private key:"), "{err}");
+        assert!(!err.contains("not-a-key-material"), "{err}");
+    }
 }
