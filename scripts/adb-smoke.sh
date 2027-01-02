@@ -134,6 +134,8 @@ if [ "$native" = 1 ]; then
 fi
 if [ "$status" != 0 ]; then
     # Without a device at hand the markers alone do not say why: show what crashed.
+    echo "--- what the sample logged ---"
+    sed 's/^.*TakyaSample: //' <<<"$log" | head -n 80
     echo "--- fatal and AndroidRuntime lines since the launch ---"
     adb logcat -d -T "$since" AndroidRuntime:E '*:F' | tail -n 60 || true
 fi
