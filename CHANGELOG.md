@@ -151,6 +151,26 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   de la app anfitriona: llega a Java como `IllegalStateException`, igual que
   cualquier otro error de esas llamadas. Los chequeos de detección (root,
   hooking, emulador, mapas) no cambian.
+- Los probes de `distributedIntegrity` no podían detener la app: en
+  `fail_fast`, `TakyaIntegrity.probe` capturaba la `TakyaIntegrityException`
+  que él mismo provocaba y el método seguía como si nada. Ahora la excepción
+  sale del probe. En `report_only` y `callback` un probe no tiene a quién
+  avisar: el hallazgo va a la telemetría, una vez por proceso.
+- Un probe compara ahora los mismos datos que `TakyaIntegrity.check` (el
+  certificado que da `PackageManager`, y cualquiera de los hashes DEX del
+  manifiesto), y solo si `checkSignature` / `checkDex` están activos. Antes
+  leía el certificado por otra vía (el APK Signing Block, con el `.so`) y
+  comparaba un solo hash DEX, así que podía discrepar de `check` en una app
+  legítima. Los datos se leen una vez por proceso, no en cada llamada al
+  método que lleva el probe.
+- `TakyaIntegrity.check` calculaba el SHA-256 de todos los `classes*.dex`
+  instalados en cada llamada. Ahora lo hace una vez por proceso.
+- Con `malwareListUrl`, `TakyaIntegrity.check` descargaba la lista en el hilo
+  que lo llamaba. En el hilo principal Android lo impide y la lista remota
+  no se usaba nunca, sin aviso; en otro hilo el chequeo esperaba a la red.
+  Ahora `check` no descarga nada: usa la última copia descargada (se
+  guarda en la caché de la app) y la renueva en segundo plano cada 6 horas.
+  El primer chequeo tras instalar solo ve la lista empaquetada en el APK.
 
 ### Cambiado
 
