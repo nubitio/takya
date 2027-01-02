@@ -127,6 +127,25 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   `@TakyaEncryptClass` completas y con su nombre. Antes R8 podía integrar
   el método en sus llamadores o quitarle la anotación y la protección se
   omitía sin aviso. Se permite renombrar y eliminar código sin uso.
+- Virtualización, fallos que solo aparecían en un dispositivo:
+  - un método virtualizado que llamaba a otro dejaba el hilo esperándose a
+    sí mismo (el candado de la bóveda seguía tomado durante la llamada);
+  - un método solo de primitivos que llamaba a otro método fallaba con
+    `object host is not available`: el stub elegía la entrada nativa por la
+    firma y no por lo que el cuerpo necesita;
+  - las llamadas que devuelven `boolean`, `byte`, `short` o `char` daban
+    siempre 0, y los elementos y campos `byte` / `short` se leían sin signo;
+  - los arrays se leían y escribían con las funciones JNI de `int[]` fuera
+    cual fuera su tipo: CheckJNI abortaba el proceso y, sin CheckJNI, un
+    `byte[]` devolvía cuatro elementos como uno. Ahora decide el tipo real
+    del array (`float[]`, `double[]`, `boolean[]`, `char[]`…), también en
+    `fill-array-data`;
+  - un cuerpo con literales cifrados llamaba al decodificador por su nombre
+    canónico, que ya no existe tras el renombrado por build: la
+    virtualización corre ahora después del renombrado;
+  - una excepción lanzada por el método llamado, o una clase, método o campo
+    inexistente en runtime, abortaba el proceso en la siguiente llamada JNI.
+    Ahora llega al `catch` del método virtualizado o a quien lo llamó.
 
 ### Cambiado
 
