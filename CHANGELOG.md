@@ -120,6 +120,16 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Corregido
 
+- **Alineación de las `.so`**: el README y la guía de producción indican
+  `zipalign -f -P 16 4`, y el plugin alinea igual antes de firmar. `protect`
+  vuelve a escribir el APK y deja sin alinear a página las `.so` que van sin
+  comprimir. El `zipalign -f 4` que documentábamos no las alineaba: con
+  build-tools 34, una app con `extractNativeLibs="false"` fallaba al
+  instalarse (`Failed to extract native libraries, res=-2`). Con build-tools
+  35 o posterior no se notaba, porque ese `apksigner` las realinea a 16 KB al
+  firmar. El `-p` del plugin las alineaba a 4 KB; con un `zipalign` sin `-P`
+  sigue haciéndolo, y ahora avisa. `scripts/adb-smoke.sh` comprueba la
+  alineación a 16 KB del APK antes de instalarlo.
 - **Baseline profile**: `protect` reescribe `baseline.prof` y `baseline.profm`
   con los índices que los mismos métodos y clases tienen en el DEX nuevo, en
   lugar de borrarlos. Antes solo se conservaba el perfil si las tablas de tipos

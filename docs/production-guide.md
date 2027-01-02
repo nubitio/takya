@@ -25,9 +25,11 @@ takya protect \
   --report-html takya-report.html
 
 # 3. Re-alinear y re-firmar (Takya modificó el APK, la firma anterior ya no vale):
-zipalign -f 4 app-hardened.apk app-aligned.apk
+zipalign -f -P 16 4 app-hardened.apk app-aligned.apk
 apksigner sign --ks release.jks --out app-final.apk app-aligned.apk
 ```
+
+`protect` vuelve a escribir el APK y deja sin alinear a página las `.so` que van sin comprimir. `-P 16` las alinea a 16 KB, que es lo que pide Google Play; existe desde build-tools 35. Con build-tools 34 o anterior usa `-p`, que las alinea a 4 KB: sin `-p` ni `-P`, una app con `extractNativeLibs="false"` (lo habitual con `minSdk` 23+) falla al instalarse con `INSTALL_FAILED_INVALID_APK: Failed to extract native libraries`. El `apksigner` de build-tools 35 o posterior vuelve a alinearlas a 16 KB al firmar; los anteriores no. Compruébalo sobre el APK firmado con `zipalign -c -P 16 4 app-final.apk`. El plugin Gradle alinea igual cuando firma.
 
 El `mapping.txt` es opcional, pero sin él la selección de métodos por nombre (`controlFlowFlattening.methods`) y `includePackages` solo ven los nombres ya renombrados por R8. Para un AAB, re-firma con `jarsigner`.
 

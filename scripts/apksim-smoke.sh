@@ -114,7 +114,7 @@ unprotected=samples/sample-kotlin-compose/app/build/intermediates/apk/release/pa
 unzip -oq "$unprotected" classes.dex -d "$work"
 mv "$work/classes.dex" "$work/classes2.dex"
 (cd "$work" && zip -q patched.apk classes2.dex)
-"$build_tools/zipalign" -f -p 4 "$work/patched.apk" "$work/patched-aligned.apk"
+"$build_tools/zipalign" -f -P 16 4 "$work/patched.apk" "$work/patched-aligned.apk"
 "$build_tools/apksigner" sign --ks "$keystore" --ks-pass pass:takya-sample "$work/patched-aligned.apk" 2>/dev/null
 start takya-patched "$work/patched-aligned.apk"
 expect "$work/takya-patched.log" "valid=false, signatureMatches=true, dexMatches=false"
@@ -130,7 +130,7 @@ unzip -p "$compose" assets/takya-integrity.json |
     sed "s/7faf26e1f2cd013827574da951bd77ebc800727caa64999b8b9f978e04535f91/$theirs/" \
         >"$work/forged/assets/takya-integrity.json"
 (cd "$work/forged" && zip -q ../forged.apk assets/takya-integrity.json)
-"$build_tools/zipalign" -f -p 4 "$work/forged.apk" "$work/forged-aligned.apk"
+"$build_tools/zipalign" -f -P 16 4 "$work/forged.apk" "$work/forged-aligned.apk"
 "$build_tools/apksigner" sign --ks "$work/other.jks" --ks-pass pass:other-key "$work/forged-aligned.apk" 2>/dev/null
 start takya-forged "$work/forged-aligned.apk"
 expect "$work/takya-forged.log" "valid=false, signatureMatches=false"

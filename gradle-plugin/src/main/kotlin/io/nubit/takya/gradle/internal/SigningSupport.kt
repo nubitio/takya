@@ -54,15 +54,22 @@ object SigningSupport {
             )
         }
         val aligned = File(apk.parentFile, apk.nameWithoutExtension + "-aligned.apk")
-        execOperations.exec { spec ->
-            spec.commandLine(
-                zipalign.absolutePath,
-                "-p",
-                "-f",
-                "4",
-                apk.absolutePath,
-                aligned.absolutePath,
+        val sixteenKb =
+            execOperations.exec { spec ->
+                spec.commandLine(zipalignCommand(zipalign, apk, aligned, sixteenKbPages = true))
+                spec.isIgnoreExitValue = true
+            }
+        if (sixteenKb.exitValue != 0) {
+            // A zipalign older than build-tools 35 has no -P and exits with its usage text.
+            logger.warn(
+                "Takya: {} could not align APK {} for 16 KB pages; aligning for 4 KB pages instead. " +
+                    "Google Play asks for 16 KB: use build-tools 35 or newer.",
+                zipalign.name,
+                apk.name,
             )
+            execOperations.exec { spec ->
+                spec.commandLine(zipalignCommand(zipalign, apk, aligned, sixteenKbPages = false))
+            }
         }
         aligned.copyTo(apk, overwrite = true)
         aligned.delete()
@@ -88,6 +95,23 @@ object SigningSupport {
         }
         logger.lifecycle("Takya: re-signed APK {} with apksigner", apk.name)
     }
+
+    /**
+     * `takya protect` writes the APK again, so its stored `.so` files are no longer page-aligned,
+     * and Android refuses to install an APK with `extractNativeLibs="false"` in that state.
+     * `-P 16` aligns them for 16 KB pages, which Google Play asks for and 4 KB devices accept;
+     * `-p` is the 4 KB alignment that a zipalign without `-P` still has. An apksigner of
+     * build-tools 35 or newer aligns them to 16 KB again when it signs; an older one does not.
+     */
+    internal fun zipalignCommand(
+        zipalign: File,
+        apk: File,
+        aligned: File,
+        sixteenKbPages: Boolean,
+    ): List<String> =
+        listOf(zipalign.absolutePath) +
+            (if (sixteenKbPages) listOf("-P", "16") else listOf("-p")) +
+            listOf("-f", "4", apk.absolutePath, aligned.absolutePath)
 
     fun resignAab(
         execOperations: ExecOperations,
