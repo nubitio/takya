@@ -85,10 +85,10 @@ impl<'a, 'local> JniHost<'a, 'local> {
             return Ok(JClass::from(local));
         }
         let name = jni_class_name(desc);
-        let class = self
-            .env
-            .find_class(&name)
-            .map_err(|e| VmError::Host(format!("FindClass {name}: {e}")))?;
+        let class = match self.env.find_class(&name) {
+            Ok(class) => class,
+            Err(e) => return Err(self.raised(format!("FindClass {name}: {e}"))),
+        };
         self.check_exception()?;
         let global = self
             .env
@@ -96,6 +96,17 @@ impl<'a, 'local> JniHost<'a, 'local> {
             .map_err(|e| VmError::Host(e.to_string()))?;
         self.classes.insert(desc.to_string(), global);
         Ok(class)
+    }
+
+    /// The error of a JNI call that failed. When the call raised a Java exception (the callee
+    /// threw, or a class, method or field does not exist at run time) that exception is the
+    /// error: it is taken out of the JNI environment, where it would abort the next call, and
+    /// handed to the interpreter so that a `catch` or the caller of the method sees it.
+    fn raised(&mut self, error: impl std::fmt::Display) -> VmError {
+        match self.check_exception() {
+            Err(thrown) => thrown,
+            Ok(()) => VmError::Host(error.to_string()),
+        }
     }
 
     fn check_exception(&mut self) -> Result<()> {
@@ -114,6 +125,31 @@ impl<'a, 'local> JniHost<'a, 'local> {
         let handle = self.import_object(&thrown)?;
         self.pending = Some(self.export_object(handle).as_raw());
         Err(VmError::Thrown)
+    }
+
+    /// The element type of a primitive array, the first of `candidates` it is an instance of.
+    /// JNI has one set of region functions per element type and the wrong one is undefined
+    /// behaviour: CheckJNI aborts the process, and without it an `int` read of a `byte[]`
+    /// returns four elements as one. The instruction narrows the type down (`aget` reads an
+    /// `int[]` or a `float[]`) and the array itself decides.
+    fn elem_of(&mut self, array: &JObject, candidates: &[Elem]) -> Result<Elem> {
+        for &elem in candidates {
+            let desc = elem.array_desc();
+            if !self.classes.contains_key(desc) {
+                self.class_of(desc)?;
+            }
+            let class = <&JClass>::from(self.classes[desc].as_obj());
+            let matches = self
+                .env
+                .is_instance_of(array, class)
+                .map_err(|e| VmError::Host(e.to_string()))?;
+            if matches {
+                return Ok(elem);
+            }
+        }
+        Err(VmError::Host(
+            "the array's element type does not match the instruction".into(),
+        ))
     }
 
     fn field_sig(kind: FieldKind, declared: &str) -> String {
@@ -239,43 +275,16 @@ impl VmHost for JniHost<'_, '_> {
         if index < 0 || index >= len {
             return Err(VmError::ArrayIndex { index, length: len });
         }
-        let value = match kind {
-            ArrayKind::Object => {
-                let arr = jni::objects::JObjectArray::from(obj);
-                let elem = self
-                    .env
-                    .get_object_array_element(&arr, index)
-                    .map_err(|e| VmError::Host(e.to_string()))?;
-                self.push_local(elem.as_raw())
-            }
-            ArrayKind::Wide => {
-                let mut buf = [0i64; 1];
-                let arr = jni::objects::JLongArray::from(obj);
-                if self
-                    .env
-                    .get_long_array_region(&arr, index, &mut buf)
-                    .is_err()
-                {
-                    let obj = self.obj(array)?;
-                    let arr = jni::objects::JDoubleArray::from(obj);
-                    let mut db = [0f64; 1];
-                    self.env
-                        .get_double_array_region(&arr, index, &mut db)
-                        .map_err(|e| VmError::Host(e.to_string()))?;
-                    db[0].to_bits()
-                } else {
-                    buf[0] as u64
-                }
-            }
-            _ => {
-                let mut buf = [0i32; 1];
-                let arr = jni::objects::JIntArray::from(obj);
-                if self.env.get_int_array_region(&arr, index, &mut buf).is_ok() {
-                    buf[0] as u32 as u64
-                } else {
-                    read_small_array(self.env, &self.obj(array)?, index, kind)?
-                }
-            }
+        let value = if matches!(kind, ArrayKind::Object) {
+            let arr = jni::objects::JObjectArray::from(obj);
+            let elem = self
+                .env
+                .get_object_array_element(&arr, index)
+                .map_err(|e| VmError::Host(e.to_string()))?;
+            self.push_local(elem.as_raw())
+        } else {
+            let elem = self.elem_of(&obj, Elem::read_by(kind))?;
+            read_element(self.env, obj, index, elem)?
         };
         self.check_exception()?;
         Ok(value)
@@ -287,66 +296,55 @@ impl VmHost for JniHost<'_, '_> {
             return Err(VmError::ArrayIndex { index, length: len });
         }
         let obj = self.obj(array)?;
-        match kind {
-            ArrayKind::Object => {
-                let arr = jni::objects::JObjectArray::from(obj);
-                let elem = self.export_object(value);
-                self.env
-                    .set_object_array_element(&arr, index, elem)
-                    .map_err(|e| VmError::Host(e.to_string()))?;
-            }
-            ArrayKind::Wide => {
-                let arr = jni::objects::JLongArray::from(obj);
-                let buf = [value as i64];
-                if self.env.set_long_array_region(&arr, index, &buf).is_err() {
-                    let obj = self.obj(array)?;
-                    let arr = jni::objects::JDoubleArray::from(obj);
-                    let db = [f64::from_bits(value)];
-                    self.env
-                        .set_double_array_region(&arr, index, &db)
-                        .map_err(|e| VmError::Host(e.to_string()))?;
-                }
-            }
-            _ => {
-                let arr = jni::objects::JIntArray::from(self.obj(array)?);
-                let buf = [value as i32];
-                if self.env.set_int_array_region(&arr, index, &buf).is_err() {
-                    write_small_array(self.env, &self.obj(array)?, index, kind, value)?;
-                }
-            }
+        if matches!(kind, ArrayKind::Object) {
+            let arr = jni::objects::JObjectArray::from(obj);
+            let elem = self.export_object(value);
+            self.env
+                .set_object_array_element(&arr, index, elem)
+                .map_err(|e| VmError::Host(e.to_string()))?;
+        } else {
+            let elem = self.elem_of(&obj, Elem::read_by(kind))?;
+            write_element(self.env, obj, index, elem, value)?;
         }
         self.check_exception()
     }
 
     fn fill_array(&mut self, array: u64, width: u16, data: &[u8]) -> Result<()> {
-        let count = data.len() / width.max(1) as usize;
-        for i in 0..count {
-            let at = i * width as usize;
-            let value = match width {
-                1 => data[at] as u64,
-                2 => u16::from_le_bytes(data[at..at + 2].try_into().unwrap()) as u64,
-                4 => u32::from_le_bytes(data[at..at + 4].try_into().unwrap()) as u64,
-                8 => u64::from_le_bytes(data[at..at + 8].try_into().unwrap()),
-                _ => return Err(VmError::Host("bad fill-array width".into())),
-            };
-            let kind = match width {
-                8 => ArrayKind::Wide,
-                2 => ArrayKind::Short,
-                1 => ArrayKind::Byte,
-                _ => ArrayKind::Int,
-            };
-            self.aput(array, i as i32, kind, value)?;
+        // The payload only says how wide an element is: two bytes fill a `short[]` or a
+        // `char[]`, four an `int[]` or a `float[]`.
+        let candidates: &[Elem] = match width {
+            1 => &[Elem::Byte, Elem::Boolean],
+            2 => &[Elem::Short, Elem::Char],
+            4 => &[Elem::Int, Elem::Float],
+            8 => &[Elem::Long, Elem::Double],
+            _ => return Err(VmError::Host("bad fill-array width".into())),
+        };
+        let width = usize::from(width);
+        let len = self.array_length(array)?;
+        let count = data.len() / width;
+        if count > len as usize {
+            return Err(VmError::ArrayIndex {
+                index: len,
+                length: len,
+            });
         }
-        Ok(())
+        let elem = self.elem_of(&self.obj(array)?, candidates)?;
+        for (i, chunk) in data.chunks_exact(width).enumerate() {
+            let mut bytes = [0u8; 8];
+            bytes[..width].copy_from_slice(chunk);
+            let value = u64::from_le_bytes(bytes);
+            write_element(self.env, self.obj(array)?, i as i32, elem, value)?;
+        }
+        self.check_exception()
     }
 
     fn iget(&mut self, obj: u64, field: &FieldRef, kind: FieldKind) -> Result<u64> {
         let recv = self.obj(obj)?;
         let sig = Self::field_sig(kind, &field.ty);
-        let value = self
-            .env
-            .get_field(&recv, &field.name, &sig)
-            .map_err(|e| VmError::Host(e.to_string()))?;
+        let value = match self.env.get_field(&recv, &field.name, &sig) {
+            Ok(value) => value,
+            Err(e) => return Err(self.raised(e)),
+        };
         self.check_exception()?;
         jvalue_bits(self, value, kind)
     }
@@ -360,19 +358,20 @@ impl VmHost for JniHost<'_, '_> {
             0
         });
         let jv = bits_jvalue(kind, value, &keep);
-        self.env
-            .set_field(&recv, &field.name, &sig, jv)
-            .map_err(|e| VmError::Host(e.to_string()))?;
+        match self.env.set_field(&recv, &field.name, &sig, jv) {
+            Ok(value) => value,
+            Err(e) => return Err(self.raised(e)),
+        };
         self.check_exception()
     }
 
     fn sget(&mut self, field: &FieldRef, kind: FieldKind) -> Result<u64> {
         let class = self.class_of(&field.class)?;
         let sig = Self::field_sig(kind, &field.ty);
-        let value = self
-            .env
-            .get_static_field(&class, &field.name, &sig)
-            .map_err(|e| VmError::Host(e.to_string()))?;
+        let value = match self.env.get_static_field(&class, &field.name, &sig) {
+            Ok(value) => value,
+            Err(e) => return Err(self.raised(e)),
+        };
         self.check_exception()?;
         jvalue_bits(self, value, kind)
     }
@@ -386,13 +385,14 @@ impl VmHost for JniHost<'_, '_> {
             0
         });
         let jv = bits_jvalue(kind, value, &keep);
-        let fid = self
-            .env
-            .get_static_field_id(&class, &field.name, &sig)
-            .map_err(|e| VmError::Host(e.to_string()))?;
-        self.env
-            .set_static_field(&class, fid, jv)
-            .map_err(|e| VmError::Host(e.to_string()))?;
+        let fid = match self.env.get_static_field_id(&class, &field.name, &sig) {
+            Ok(value) => value,
+            Err(e) => return Err(self.raised(e)),
+        };
+        match self.env.set_static_field(&class, fid, jv) {
+            Ok(value) => value,
+            Err(e) => return Err(self.raised(e)),
+        };
         self.check_exception()
     }
 
@@ -432,19 +432,25 @@ impl VmHost for JniHost<'_, '_> {
         let class = self.class_of(&method.class)?;
         let ret = return_type(method.ret);
         let owned = if matches!(kind, InvokeKind::Static) {
-            let mid = self
+            let mid = match self
                 .env
                 .get_static_method_id(&class, &method.name, &method.sig)
-                .map_err(|e| VmError::Host(e.to_string()))?;
+            {
+                Ok(value) => value,
+                Err(e) => return Err(self.raised(e)),
+            };
             let raw_args = jvalues(&jargs);
-            unsafe {
+            let called = unsafe {
                 self.env
                     .call_static_method_unchecked(&class, mid, ret, &raw_args)
-                    .map_err(|e| VmError::Host(e.to_string()))?
+            };
+            match called {
+                Ok(value) => value,
+                Err(e) => return Err(self.raised(e)),
             }
         } else if matches!(kind, InvokeKind::Direct | InvokeKind::Super) {
             let recv = recv.ok_or(VmError::NullPointer)?;
-            call_nonvirtual(
+            let called = call_nonvirtual(
                 self.env,
                 &recv,
                 &class,
@@ -452,12 +458,20 @@ impl VmHost for JniHost<'_, '_> {
                 &method.sig,
                 ret,
                 &jargs,
-            )?
+            );
+            match called {
+                Ok(value) => value,
+                Err(e) => return Err(self.raised(e)),
+            }
         } else {
             let recv = recv.ok_or(VmError::NullPointer)?;
-            self.env
+            match self
+                .env
                 .call_method(&recv, &method.name, &method.sig, &jargs)
-                .map_err(|e| VmError::Host(e.to_string()))?
+            {
+                Ok(value) => value,
+                Err(e) => return Err(self.raised(e)),
+            }
         };
         self.check_exception()?;
         Ok(owned_bits(self, owned, method.ret))
@@ -507,6 +521,13 @@ impl VmHost for JniHost<'_, '_> {
     }
 
     fn exception_for(&mut self, err: &VmError) -> Result<u64> {
+        // A JNI call that fails because a class, method or field does not exist at run time
+        // returns its error with the Java exception still pending. Adopt it as the exception
+        // of the virtualized method: any other JNI call made while it is pending, such as
+        // the `throw_new` below, aborts the process.
+        if self.pending.is_none() {
+            let _ = self.check_exception();
+        }
         if let Some(pending) = self.pending {
             return self.import_object(&unsafe { JObject::from_raw(pending) });
         }
@@ -641,7 +662,13 @@ fn owned_bits(
         Prim::Long => value.j().unwrap_or(0) as u64,
         Prim::Double => value.d().unwrap_or(0.0).to_bits(),
         Prim::Float => value.f().unwrap_or(0.0).to_bits() as u64,
-        _ => value.i().unwrap_or(0) as u32 as u64,
+        // Each narrow type has its own variant: reading a `boolean` result as an int fails,
+        // and the fallback made every such call return 0.
+        Prim::Boolean => u64::from(value.z().unwrap_or(false)),
+        Prim::Byte => value.b().unwrap_or(0) as u8 as u64,
+        Prim::Short => value.s().unwrap_or(0) as u16 as u64,
+        Prim::Char => u64::from(value.c().unwrap_or(0)),
+        Prim::Int => value.i().unwrap_or(0) as u32 as u64,
     };
     HostValue { kind: ret, bits }
 }
@@ -650,80 +677,130 @@ fn jvalues(args: &[JValue]) -> Vec<jvalue> {
     args.iter().map(|v| v.as_jni()).collect()
 }
 
-fn read_small_array(env: &mut JNIEnv, obj: &JObject, index: i32, kind: ArrayKind) -> Result<u64> {
-    match kind {
-        ArrayKind::Boolean => {
-            let mut buf = [0u8; 1];
-            let arr = jni::objects::JBooleanArray::from(unsafe { JObject::from_raw(obj.as_raw()) });
-            env.get_boolean_array_region(&arr, index, &mut buf)
-                .map_err(|e| VmError::Host(e.to_string()))?;
-            Ok(u64::from(buf[0] != 0))
+/// The element type of a primitive array.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Elem {
+    Boolean,
+    Byte,
+    Char,
+    Short,
+    Int,
+    Float,
+    Long,
+    Double,
+}
+
+impl Elem {
+    fn array_desc(self) -> &'static str {
+        match self {
+            Self::Boolean => "[Z",
+            Self::Byte => "[B",
+            Self::Char => "[C",
+            Self::Short => "[S",
+            Self::Int => "[I",
+            Self::Float => "[F",
+            Self::Long => "[J",
+            Self::Double => "[D",
         }
-        ArrayKind::Byte => {
-            let mut buf = [0i8; 1];
-            let arr = jni::objects::JByteArray::from(unsafe { JObject::from_raw(obj.as_raw()) });
-            env.get_byte_array_region(&arr, index, &mut buf)
-                .map_err(|e| VmError::Host(e.to_string()))?;
-            Ok(buf[0] as u8 as u64)
-        }
-        ArrayKind::Char => {
-            let mut buf = [0u16; 1];
-            let arr = jni::objects::JCharArray::from(unsafe { JObject::from_raw(obj.as_raw()) });
-            env.get_char_array_region(&arr, index, &mut buf)
-                .map_err(|e| VmError::Host(e.to_string()))?;
-            Ok(u64::from(buf[0]))
-        }
-        ArrayKind::Short => {
-            let mut buf = [0i16; 1];
-            let arr = jni::objects::JShortArray::from(unsafe { JObject::from_raw(obj.as_raw()) });
-            env.get_short_array_region(&arr, index, &mut buf)
-                .map_err(|e| VmError::Host(e.to_string()))?;
-            Ok(buf[0] as u16 as u64)
-        }
-        _ => {
-            let mut buf = [0f32; 1];
-            let arr = jni::objects::JFloatArray::from(unsafe { JObject::from_raw(obj.as_raw()) });
-            env.get_float_array_region(&arr, index, &mut buf)
-                .map_err(|e| VmError::Host(e.to_string()))?;
-            Ok(buf[0].to_bits() as u64)
+    }
+
+    /// The element types an array instruction of this kind may meet. The verifier lets
+    /// `aget` and `aput` work on a `float[]` and the wide forms on a `double[]`; the narrow
+    /// forms are exact, and `byte` and `boolean` stand in for each other only as a guard.
+    fn read_by(kind: ArrayKind) -> &'static [Elem] {
+        match kind {
+            ArrayKind::Boolean => &[Elem::Boolean, Elem::Byte],
+            ArrayKind::Byte => &[Elem::Byte, Elem::Boolean],
+            ArrayKind::Char => &[Elem::Char],
+            ArrayKind::Short => &[Elem::Short],
+            ArrayKind::Int => &[Elem::Int, Elem::Float],
+            ArrayKind::Wide => &[Elem::Long, Elem::Double],
+            ArrayKind::Object => &[],
         }
     }
 }
 
-fn write_small_array(
-    env: &mut JNIEnv,
-    obj: &JObject,
-    index: i32,
-    kind: ArrayKind,
-    value: u64,
-) -> Result<()> {
-    match kind {
-        ArrayKind::Boolean => {
-            let arr = jni::objects::JBooleanArray::from(unsafe { JObject::from_raw(obj.as_raw()) });
-            env.set_boolean_array_region(&arr, index, &[u8::from(value != 0)])
-                .map_err(|e| VmError::Host(e.to_string()))
+/// One element, as the bits of its type: the interpreter widens them.
+fn read_element(env: &mut JNIEnv, obj: JObject, index: i32, elem: Elem) -> Result<u64> {
+    use jni::objects as o;
+    let host = |e: jni::errors::Error| VmError::Host(e.to_string());
+    Ok(match elem {
+        Elem::Boolean => {
+            let mut buf = [0u8; 1];
+            env.get_boolean_array_region(o::JBooleanArray::from(obj), index, &mut buf)
+                .map_err(host)?;
+            u64::from(buf[0] != 0)
         }
-        ArrayKind::Byte => {
-            let arr = jni::objects::JByteArray::from(unsafe { JObject::from_raw(obj.as_raw()) });
-            env.set_byte_array_region(&arr, index, &[value as i8])
-                .map_err(|e| VmError::Host(e.to_string()))
+        Elem::Byte => {
+            let mut buf = [0i8; 1];
+            env.get_byte_array_region(o::JByteArray::from(obj), index, &mut buf)
+                .map_err(host)?;
+            buf[0] as u8 as u64
         }
-        ArrayKind::Char => {
-            let arr = jni::objects::JCharArray::from(unsafe { JObject::from_raw(obj.as_raw()) });
-            env.set_char_array_region(&arr, index, &[value as u16])
-                .map_err(|e| VmError::Host(e.to_string()))
+        Elem::Char => {
+            let mut buf = [0u16; 1];
+            env.get_char_array_region(o::JCharArray::from(obj), index, &mut buf)
+                .map_err(host)?;
+            u64::from(buf[0])
         }
-        ArrayKind::Short => {
-            let arr = jni::objects::JShortArray::from(unsafe { JObject::from_raw(obj.as_raw()) });
-            env.set_short_array_region(&arr, index, &[value as i16])
-                .map_err(|e| VmError::Host(e.to_string()))
+        Elem::Short => {
+            let mut buf = [0i16; 1];
+            env.get_short_array_region(o::JShortArray::from(obj), index, &mut buf)
+                .map_err(host)?;
+            buf[0] as u16 as u64
         }
-        _ => {
-            let arr = jni::objects::JFloatArray::from(unsafe { JObject::from_raw(obj.as_raw()) });
-            env.set_float_array_region(&arr, index, &[f32::from_bits(value as u32)])
-                .map_err(|e| VmError::Host(e.to_string()))
+        Elem::Int => {
+            let mut buf = [0i32; 1];
+            env.get_int_array_region(o::JIntArray::from(obj), index, &mut buf)
+                .map_err(host)?;
+            buf[0] as u32 as u64
+        }
+        Elem::Float => {
+            let mut buf = [0f32; 1];
+            env.get_float_array_region(o::JFloatArray::from(obj), index, &mut buf)
+                .map_err(host)?;
+            u64::from(buf[0].to_bits())
+        }
+        Elem::Long => {
+            let mut buf = [0i64; 1];
+            env.get_long_array_region(o::JLongArray::from(obj), index, &mut buf)
+                .map_err(host)?;
+            buf[0] as u64
+        }
+        Elem::Double => {
+            let mut buf = [0f64; 1];
+            env.get_double_array_region(o::JDoubleArray::from(obj), index, &mut buf)
+                .map_err(host)?;
+            buf[0].to_bits()
+        }
+    })
+}
+
+fn write_element(env: &mut JNIEnv, obj: JObject, index: i32, elem: Elem, value: u64) -> Result<()> {
+    use jni::objects as o;
+    match elem {
+        Elem::Boolean => env.set_boolean_array_region(
+            o::JBooleanArray::from(obj),
+            index,
+            &[u8::from(value & 0xff != 0)],
+        ),
+        Elem::Byte => env.set_byte_array_region(o::JByteArray::from(obj), index, &[value as i8]),
+        Elem::Char => env.set_char_array_region(o::JCharArray::from(obj), index, &[value as u16]),
+        Elem::Short => {
+            env.set_short_array_region(o::JShortArray::from(obj), index, &[value as i16])
+        }
+        Elem::Int => env.set_int_array_region(o::JIntArray::from(obj), index, &[value as i32]),
+        Elem::Float => env.set_float_array_region(
+            o::JFloatArray::from(obj),
+            index,
+            &[f32::from_bits(value as u32)],
+        ),
+        Elem::Long => env.set_long_array_region(o::JLongArray::from(obj), index, &[value as i64]),
+        Elem::Double => {
+            env.set_double_array_region(o::JDoubleArray::from(obj), index, &[f64::from_bits(value)])
         }
     }
+    .map_err(|e| VmError::Host(e.to_string()))
 }
 
 fn call_nonvirtual(
@@ -793,7 +870,49 @@ fn call_nonvirtual(
                 );
                 jni::objects::JValueOwned::Float(v)
             }
-            _ => {
+            // The JNI function has to match the declared return type: the int variant on a
+            // `boolean` method is an error that CheckJNI aborts on.
+            jni::signature::ReturnType::Primitive(jni::signature::Primitive::Boolean) => {
+                let v = ((*iface).CallNonvirtualBooleanMethodA).unwrap()(
+                    ptr,
+                    recv.as_raw(),
+                    class.as_raw(),
+                    mid.into_raw(),
+                    raw_args.as_ptr(),
+                );
+                jni::objects::JValueOwned::Bool(v)
+            }
+            jni::signature::ReturnType::Primitive(jni::signature::Primitive::Byte) => {
+                let v = ((*iface).CallNonvirtualByteMethodA).unwrap()(
+                    ptr,
+                    recv.as_raw(),
+                    class.as_raw(),
+                    mid.into_raw(),
+                    raw_args.as_ptr(),
+                );
+                jni::objects::JValueOwned::Byte(v)
+            }
+            jni::signature::ReturnType::Primitive(jni::signature::Primitive::Char) => {
+                let v = ((*iface).CallNonvirtualCharMethodA).unwrap()(
+                    ptr,
+                    recv.as_raw(),
+                    class.as_raw(),
+                    mid.into_raw(),
+                    raw_args.as_ptr(),
+                );
+                jni::objects::JValueOwned::Char(v)
+            }
+            jni::signature::ReturnType::Primitive(jni::signature::Primitive::Short) => {
+                let v = ((*iface).CallNonvirtualShortMethodA).unwrap()(
+                    ptr,
+                    recv.as_raw(),
+                    class.as_raw(),
+                    mid.into_raw(),
+                    raw_args.as_ptr(),
+                );
+                jni::objects::JValueOwned::Short(v)
+            }
+            jni::signature::ReturnType::Primitive(jni::signature::Primitive::Int) => {
                 let v = ((*iface).CallNonvirtualIntMethodA).unwrap()(
                     ptr,
                     recv.as_raw(),

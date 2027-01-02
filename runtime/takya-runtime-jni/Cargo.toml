@@ -20,5 +20,10 @@ libc = "0.2"
 sha2 = "0.10"
 takya-vm = { path = "../../crates/takya-vm", default-features = false }
 
+[dev-dependencies]
+# The translator, to build a vault for the tests. The library itself ships the interpreter only.
+takya-dex = { workspace = true }
+takya-vm = { path = "../../crates/takya-vm", features = ["translate"] }
+
 [lints.clippy]
 all = { level = "deny", priority = -1 }

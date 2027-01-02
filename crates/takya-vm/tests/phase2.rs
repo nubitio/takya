@@ -247,6 +247,37 @@ fn const_string_and_array_round_trip() {
 }
 
 #[test]
+fn narrow_array_elements_widen_as_their_type() {
+    // A host may return only the bits of the element: 0xff from a byte[] is -1, from a
+    // char[] it is 255.
+    let dex = build_stage1_ir();
+    let isa = IsaKeys::from_master(&[7u8; 32]);
+    let read = |opcode: u16, stored: i32| {
+        // aget-<kind> v0, v1, v2; return v0 with v1 = array, v2 = index
+        let body = code(3, 2, vec![opcode, 0x0201, 0x000f]);
+        let blob = translate_method(1, &dex, &body, "ILI", true, &isa).unwrap();
+        let vault = takya_vm::VmVault {
+            isa: isa.clone(),
+            encrypted: false,
+            methods: vec![blob],
+        };
+        let mut host = MockHost::new();
+        let array = host.new_array("[I", 1).unwrap();
+        host.aput(array, 0, ArrayKind::Int, stored as u32 as u64)
+            .unwrap();
+        execute_with_host(&vault, 1, &[array, 0], &mut host)
+            .unwrap()
+            .bits as u32 as i32
+    };
+    assert_eq!(read(0x0048, 0xff), -1, "aget-byte");
+    assert_eq!(read(0x0048, 0x7f), 127, "aget-byte");
+    assert_eq!(read(0x004a, 0xffff), -1, "aget-short");
+    assert_eq!(read(0x0049, 0xffff), 65535, "aget-char");
+    assert_eq!(read(0x0047, 1), 1, "aget-boolean");
+    assert_eq!(read(0x0044, -5), -5, "aget");
+}
+
+#[test]
 fn array_bounds_and_negative_size() {
     let mut host = MockHost::new();
     assert!(matches!(
