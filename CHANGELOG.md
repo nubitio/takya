@@ -179,6 +179,12 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   pasa `cliVersion` / `runtimeVersion` por defecto a **1.1.0**.
 - Las raíces hardware embebidas incluyen RSA de fábrica y
   `CN=Key Attestation CA1`. Origen: `https://android.googleapis.com/attestation/root`.
+- El servidor de ejemplo de atestación ya no depende de `jsonwebtoken`
+  (avisos GHSA-h395-gr6q-cpjc en la 9.x). Solo firmaba el JWT con el que la
+  cuenta de servicio pide su token para Play Integrity; ahora lo firma con
+  el crate `rsa` que ya usaba la verificación de atestación. Las versiones
+  corregidas de `jsonwebtoken` traían un segundo `rsa` antiguo o una
+  biblioteca en C.
 
 ## [1.1.0] - 2026-12-31
 
