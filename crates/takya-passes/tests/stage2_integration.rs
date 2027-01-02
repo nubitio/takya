@@ -388,3 +388,38 @@ fn signature_binding_removes_the_raw_key_from_the_dex() {
         "bound vault must not store the raw key"
     );
 }
+
+/// The fixture calls reflection. While its package is protected that is worth a warning; once
+/// the package is out of scope its literals stay in clear text anyway and the report is silent.
+#[test]
+fn a_class_the_pass_leaves_alone_is_not_warned_about() {
+    let Some(dex_path) = compile_stage2_dex() else {
+        eprintln!("skipping stage2 integration: javac or d8 unavailable");
+        return;
+    };
+    let bytes = fs::read(&dex_path).unwrap();
+    let warnings = |include: &str| {
+        let mut report = TakyaReport::new();
+        let config = PassConfig {
+            seed: Some(b"stage2-scope".to_vec()),
+            include_packages: vec![include.into()],
+            ..PassConfig::default()
+        };
+        protect_dex(&bytes, "classes.dex", None, &config, &mut report).unwrap();
+        report
+    };
+    let inside = warnings("takya.fixtures");
+    assert!(inside.warnings.iter().any(|w| w.category == "reflection"));
+    let mut seen = inside.warnings.clone();
+    seen.dedup();
+    assert_eq!(
+        seen.len(),
+        inside.warnings.len(),
+        "no warning twice in a row"
+    );
+
+    let outside = warnings("com.example.other");
+    assert_eq!(outside.strings_encrypted, 0);
+    assert!(outside.warnings.is_empty(), "{:?}", outside.warnings);
+    assert_eq!(outside.strings_analyzed, inside.strings_analyzed);
+}

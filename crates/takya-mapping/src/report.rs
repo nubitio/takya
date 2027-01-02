@@ -202,12 +202,16 @@ impl TakyaReport {
         class: Option<String>,
         method: Option<String>,
     ) {
-        self.warnings.push(ReportWarning {
+        let warning = ReportWarning {
             category: category.into(),
             message: message.into(),
             class,
             method,
-        });
+        };
+        // The same finding at ten call sites of one method is one thing to read.
+        if !self.warnings.contains(&warning) {
+            self.warnings.push(warning);
+        }
     }
 }
 
@@ -229,4 +233,30 @@ pub fn write_report(path: &Path, report: &TakyaReport) -> Result<()> {
 pub fn read_report(path: &Path) -> Result<TakyaReport> {
     let text = fs::read_to_string(path).map_err(|e| MappingError::Report(e.to_string()))?;
     serde_json::from_str(&text).map_err(|e| MappingError::Report(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_same_warning_is_kept_once() {
+        let mut report = TakyaReport::new();
+        for _ in 0..3 {
+            report.warn(
+                "reflection",
+                "wrapper keeps literals",
+                Some("a.B".into()),
+                None,
+            );
+        }
+        report.warn(
+            "reflection",
+            "wrapper keeps literals",
+            Some("a.C".into()),
+            None,
+        );
+        report.warn("jni", "wrapper keeps literals", Some("a.B".into()), None);
+        assert_eq!(report.warnings.len(), 3);
+    }
 }

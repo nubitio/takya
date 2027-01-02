@@ -196,7 +196,10 @@ fn analyze_class(
     let is_enum = is_enum_class(ctx.dex, class_i);
     let package_reason = package_exclusion(ctx, &original);
 
-    if original.contains("compose") || class_desc.contains("compose") {
+    // A class the pass leaves alone has nothing to be warned about: on a real app the report
+    // was thousands of lines about libraries, and none about the app.
+    let in_scope = package_reason.is_none() && !class_keep;
+    if in_scope && (original.contains("compose") || class_desc.contains("compose")) {
         ctx.report.warn(
             "compose",
             format!("Compose-related class observed: {original}"),
@@ -249,8 +252,13 @@ fn analyze_method(
     };
     let method_name = method_name(ctx.dex, method.method_idx);
     let method_keep = method_has_keep(ctx.dex, class_i, method.method_idx);
-    let mut sensitive = sensitive_argument_pcs(ctx, code, original_class, &method_name)?;
-    sensitive.extend(wrapper_argument_pcs(ctx, class_i, code, wrappers)?);
+    // The literals of a kept or excluded method stay in clear text whatever they feed, so the
+    // search for reflection and JNI arguments, and its warnings, is for the others.
+    let mut sensitive = Default::default();
+    if !(class_keep || method_keep || package_reason.is_some()) {
+        sensitive = sensitive_argument_pcs(ctx, code, original_class, &method_name)?;
+        sensitive.extend(wrapper_argument_pcs(ctx, class_i, code, wrappers)?);
+    }
     let decoded = walk_instructions(&code.insns)?;
     for insn in decoded {
         if insn.opcode != 0x1a && insn.opcode != 0x1b {

@@ -125,6 +125,12 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   en el DEX (una clase cifrada, una clase del runtime renombrada) sale del
   perfil; `notes` dice cuántas entradas se conservan y cuántas se descartan.
   Un contenedor con varios DEX cuyos índices cambian sigue perdiendo el perfil.
+- **Informe**: el pase de strings solo avisa de reflexión, JNI y Compose en
+  las clases que protege. Antes avisaba también en las excluidas, cuyos
+  literales quedan en claro de todos modos: en `nubit-mobile-skeleton` el
+  informe tenía 2.487 avisos, ninguno sobre el código de la app, y ahora
+  tiene 4. Un aviso idéntico (misma categoría, mensaje, clase y método) se
+  guarda una sola vez. Lo que se cifra y lo que se excluye no cambia.
 - Verificación ECDSA cuando un emisor P-384 firma con SHA-256 (cadenas Pixel
   de fábrica).
 - PEM con `END` y `BEGIN` en la misma línea.
