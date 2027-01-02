@@ -135,9 +135,32 @@ adb install -r -g "$apk"
 adb logcat -c >/dev/null 2>&1 || true
 since=$(adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')
 adb shell am start -W -n "$activity" >/dev/null
-# The activity logs everything in onCreate; give ART time to verify and the first frame to draw.
-sleep 8
-log=$(adb logcat -d -T "$since" -s TakyaSample:I '*:S')
+# The activity logs everything in onCreate and in its first composition. Wait for the last line
+# it writes, not for a fixed time: an emulator that has just booted can need much longer than a
+# warm one, and a fixed wait then reads an empty log. A process that is gone ends the wait.
+if [ "$tampered" = 1 ]; then
+    last_marker="probe="
+else
+    last_marker="recomposed-0-times"
+fi
+deadline=$((SECONDS + ${TAKYA_SMOKE_TIMEOUT:-90}))
+while :; do
+    sleep 3
+    log=$(adb logcat -d -T "$since" -s TakyaSample:I '*:S')
+    if grep -qF -- "$last_marker" <<<"$log"; then
+        break
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+        echo "  note  no \"$last_marker\" line after ${TAKYA_SMOKE_TIMEOUT:-90}s"
+        break
+    fi
+    if [ -z "$(adb shell pidof "$pkg" | tr -d '\r')" ]; then
+        echo "  note  the process is gone"
+        # What it logged before it died.
+        log=$(adb logcat -d -T "$since" -s TakyaSample:I '*:S')
+        break
+    fi
+done
 
 # A VerifyError would abort the launch before any marker is logged.
 if adb logcat -d -T "$since" '*:E' | grep -q 'VerifyError'; then
@@ -171,5 +194,19 @@ if [ "$status" != 0 ]; then
     sed 's/^.*TakyaSample: //' <<<"$log" | head -n 80
     echo "--- fatal and AndroidRuntime lines since the launch ---"
     adb logcat -d -T "$since" AndroidRuntime:E '*:F' | tail -n 60 || true
+    # Neither a marker nor a crash means a process that never started or that hangs.
+    echo "--- process: $(adb shell pidof "$pkg" | tr -d '\r' || true) ---"
+    echo "--- warnings of the system and the runtime about the app since the launch ---"
+    adb logcat -d -T "$since" '*:W' | grep -E "$pkg|ANR|dex2oat|Zygote" | tail -n 40 || true
+    # A process that is alive and silent hangs somewhere: ask it where. Emulator images let the
+    # shell become root; anywhere else this prints nothing.
+    pid=$(adb shell pidof "$pkg" | tr -d '\r' || true)
+    if [ -n "$pid" ]; then
+        echo "--- main thread of the process ---"
+        adb shell "su 0 kill -3 $pid" >/dev/null 2>&1 || true
+        sleep 3
+        { adb shell "su 0 sh -c 'cat /data/anr/traces.txt /data/anr/anr_* 2>/dev/null'" || true; } \
+            | tr -d '\r' | awk '/^"main"/{f=1} f&&/^$/{exit} f' | head -n 60
+    fi
 fi
 exit $status
