@@ -110,8 +110,9 @@ takya protect \
 # reproducible: --seed <hex>  o  TAKYA_BUILD_SEED=<hex>
 # por defecto: entropía OsRng nueva en cada invocación
 
-# 3. Realinear y volver a firmar
-zipalign -f 4 app-hardened.apk app-aligned.apk
+# 3. Realinear y volver a firmar (-P 16 alinea las .so a 16 KB y pide build-tools 35+;
+#    con uno anterior usa -p, que las alinea a 4 KB: sin ninguno de los dos no se instala)
+zipalign -f -P 16 4 app-hardened.apk app-aligned.apk
 apksigner sign --ks release.jks --out app-final.apk app-aligned.apk
 
 # 4. Comprobar integridad offline y, si aplica, una cadena de atestación

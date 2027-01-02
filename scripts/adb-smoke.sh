@@ -133,6 +133,26 @@ if [ "${#counters[@]}" -gt 0 ]; then
     done
 fi
 
+# `takya protect` writes the APK again, so whoever signs it must page-align its stored `.so`
+# files: the sample does not extract them, and a device refuses such an APK when they are not
+# page-aligned. 16 KB is what Google Play asks for and 4 KB devices accept. An install cannot
+# tell 4 KB from 16 KB, so this is the only place that sees the difference.
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+zipalign=$(ls -d "$sdk"/build-tools/*/zipalign 2>/dev/null | sort -V | tail -n 1 || true)
+# Into a variable, not a pipe, for the same reason as `unzip -l` above.
+zipalign_usage=$([ -n "$zipalign" ] && "$zipalign" 2>&1 || true)
+if [ -z "$zipalign" ]; then
+    echo "  skip  16 KB alignment: no zipalign under \$ANDROID_HOME/build-tools"
+elif ! grep -q -- '-P ' <<<"$zipalign_usage"; then
+    echo "  skip  16 KB alignment: $zipalign has no -P (build-tools 35 or newer)"
+elif "$zipalign" -c -P 16 4 "$apk" >/dev/null 2>&1; then
+    echo "  ok    native libraries aligned for 16 KB pages"
+else
+    echo "  FAIL  native libraries not aligned for 16 KB pages:"
+    { "$zipalign" -c -v -P 16 4 "$apk" 2>&1 || true; } | grep 'BAD' | sed 's/^/        /'
+    status=1
+fi
+
 adb install -r -g "$apk"
 adb shell am force-stop "$pkg" >/dev/null 2>&1 || true
 # The line the system logs when it starts the process of the app: it has its id.
