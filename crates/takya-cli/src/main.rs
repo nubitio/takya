@@ -658,6 +658,10 @@ fn protect_path(
         strip_debug_info: resolved.strip_debug_info,
         distributed_integrity_enabled: resolved.distributed_integrity.enabled,
         distributed_integrity_density: resolved.distributed_integrity.density,
+        distributed_integrity_include_packages: resolved
+            .distributed_integrity
+            .include_packages
+            .clone(),
         distributed_integrity_exclude_packages: resolved
             .distributed_integrity
             .exclude_packages
@@ -693,6 +697,17 @@ fn protect_path(
     let mut report = TakyaReport::new();
     if let Some(variant) = &resolved.variant {
         report.notes.push(format!("variant: {variant}"));
+    }
+    if resolved.distributed_integrity.enabled
+        && resolved.distributed_integrity.include_packages.is_empty()
+    {
+        report.warn(
+            "distributed_integrity",
+            "distributedIntegrity.includePackages is empty: probes go into every package of the \
+             DEX, the libraries the app ships included. List the packages of the app",
+            None,
+            None,
+        );
     }
     let archive = archive_kind(input);
     let mut clock = StageClock::start();

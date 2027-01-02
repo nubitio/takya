@@ -166,6 +166,9 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
     abstract val distributedIntegrityDensity: Property<Int>
 
     @get:Input
+    abstract val distributedIntegrityIncludePackages: ListProperty<String>
+
+    @get:Input
     abstract val distributedIntegrityExcludePackages: ListProperty<String>
 
     @get:Input
@@ -292,6 +295,7 @@ abstract class GenerateTakyaConfigTask : DefaultTask() {
                 stripDebugInfo = stripDebugInfo.get(),
                 distributedIntegrityEnabled = distributedIntegrityEnabled.get(),
                 distributedIntegrityDensity = distributedIntegrityDensity.get(),
+                distributedIntegrityIncludePackages = distributedIntegrityIncludePackages.get(),
                 distributedIntegrityExcludePackages = distributedIntegrityExcludePackages.get(),
                 distributedIntegrityExcludeMethods = distributedIntegrityExcludeMethods.get(),
                 distributedIntegrityHotPathAvoidance = distributedIntegrityHotPathAvoidance.get(),

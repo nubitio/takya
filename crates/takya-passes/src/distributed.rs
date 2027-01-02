@@ -169,6 +169,7 @@ fn inject_probes(
         if excluded_package(&package, ctx) {
             continue;
         }
+        let in_scope = included_package(&package, ctx);
         let class_probe = class_has_probe(ctx.dex, class_i);
         let Some(data) = ctx.dex.classes[class_i].class_data.clone() else {
             continue;
@@ -192,6 +193,9 @@ fn inject_probes(
                 let annotated =
                     class_probe || method_has_probe(ctx.dex, class_i, method.method_idx);
                 if !annotated {
+                    if !in_scope {
+                        continue;
+                    }
                     if ctx.config.distributed_integrity_hot_path_avoidance
                         && is_hot_path(ctx, &method_name)
                     {
@@ -415,6 +419,15 @@ fn excluded_package(package: &str, ctx: &PassContext<'_>) -> bool {
         .distributed_integrity_exclude_packages
         .iter()
         .any(|prefix| package.starts_with(prefix))
+}
+
+/// Whether the density may pick methods of `package`. `@TakyaIntegrityProbe` does not ask.
+fn included_package(package: &str, ctx: &PassContext<'_>) -> bool {
+    let include = &ctx.config.distributed_integrity_include_packages;
+    include.is_empty()
+        || include
+            .iter()
+            .any(|pattern| crate::strings::package_matches(package, pattern))
 }
 
 fn excluded_method(ctx: &PassContext<'_>, class: &str, method: &str) -> bool {

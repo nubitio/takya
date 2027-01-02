@@ -8,6 +8,12 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
 
 ### Añadido
 
+- **`distributedIntegrity.includePackages`** (JSON y DSL del plugin): los
+  paquetes cuyos métodos pueden recibir un probe. Vacío, como hasta ahora,
+  reparte los probes por todos los paquetes no excluidos, y `protect` avisa:
+  en `nubit-mobile-skeleton`, con densidad 30, eran 1.826 probes, la mayoría
+  en librerías; con `["io.nubit"]` son 143. `@TakyaIntegrityProbe` sigue
+  forzando el probe fuera de la lista.
 - **Cifrado de clases / packing DEX** ([ADR-022](docs/adr/ADR-022-cifrado-de-clases.md)):
   `@TakyaEncryptClass` o `classEncryption.classes` / `packages` extrae las
   clases seleccionadas a un DEX cifrado `TKC1` (asset empaquetado o vault).
@@ -138,6 +144,9 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   descifraba el payload obtenía los nombres de toda la app. Si una clase
   cifrada usa un call site o un method handle, las tablas se conservan enteras
   como antes.
+- Un patrón de paquete terminado en `.*` (`com.example.*`) no coincidía con
+  nada en `stringEncryption.includePackages` / `excludePackages`. Ahora
+  `com.example`, `com.example.` y `com.example.*` son el mismo patrón.
 - Verificación ECDSA cuando un emisor P-384 firma con SHA-256 (cadenas Pixel
   de fábrica).
 - PEM con `END` y `BEGIN` en la misma línea.

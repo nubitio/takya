@@ -61,6 +61,8 @@ pub struct PassConfig {
     pub distributed_integrity_enabled: bool,
     /// Percent of eligible methods that receive a probe (1–100).
     pub distributed_integrity_density: u8,
+    /// Packages whose methods may get a probe. Empty: every package that is not excluded.
+    pub distributed_integrity_include_packages: Vec<String>,
     pub distributed_integrity_exclude_packages: Vec<String>,
     pub distributed_integrity_exclude_methods: Vec<String>,
     pub distributed_integrity_hot_path_avoidance: bool,
@@ -125,6 +127,7 @@ impl Default for PassConfig {
             strip_debug_info: false,
             distributed_integrity_enabled: false,
             distributed_integrity_density: 8,
+            distributed_integrity_include_packages: Vec::new(),
             distributed_integrity_exclude_packages: Vec::new(),
             distributed_integrity_exclude_methods: Vec::new(),
             distributed_integrity_hot_path_avoidance: true,

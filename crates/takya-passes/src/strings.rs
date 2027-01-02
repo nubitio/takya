@@ -454,8 +454,10 @@ fn package_exclusion(ctx: &PassContext<'_>, original_dotted: &str) -> Option<Str
     None
 }
 
-fn package_matches(name: &str, pattern: &str) -> bool {
-    let pat = pattern.trim_end_matches('.').trim_end_matches('*');
+/// A pattern names a package and everything below it: `com.app`, `com.app.` and `com.app.*`
+/// are the same pattern.
+pub(crate) fn package_matches(name: &str, pattern: &str) -> bool {
+    let pat = pattern.trim_end_matches(['.', '*']);
     name == pat || name.starts_with(&format!("{pat}."))
 }
 
@@ -682,4 +684,19 @@ fn invoke_registers(insns: &[u16], pc: usize, opcode: u8) -> Vec<u16> {
     let f = (packed >> 12) & 0x0f;
     let regs = [c, d, e, f, g];
     regs.iter().take(count as usize).copied().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::package_matches;
+
+    #[test]
+    fn a_pattern_is_a_package_and_what_is_below_it() {
+        for pattern in ["com.app", "com.app.", "com.app.*", "com.app*"] {
+            assert!(package_matches("com.app", pattern), "{pattern}");
+            assert!(package_matches("com.app.ui", pattern), "{pattern}");
+            assert!(!package_matches("com.apple", pattern), "{pattern}");
+            assert!(!package_matches("com", pattern), "{pattern}");
+        }
+    }
 }
