@@ -146,6 +146,11 @@ Todos los cambios notables de Takya se documentan aquí. El formato sigue
   - una excepción lanzada por el método llamado, o una clase, método o campo
     inexistente en runtime, abortaba el proceso en la siguiente llamada JNI.
     Ahora llega al `catch` del método virtualizado o a quien lo llamó.
+- Un panic del runtime nativo al descifrar un string, un asset o el payload
+  de clases, o al ejecutar un método virtualizado, ya no aborta el proceso
+  de la app anfitriona: llega a Java como `IllegalStateException`, igual que
+  cualquier otro error de esas llamadas. Los chequeos de detección (root,
+  hooking, emulador, mapas) no cambian.
 
 ### Cambiado
 

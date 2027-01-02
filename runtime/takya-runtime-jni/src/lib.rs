@@ -8,6 +8,7 @@ mod assets;
 mod classes;
 mod ct;
 mod detect;
+mod guard;
 mod integrity;
 mod maps;
 mod root_hiding;
@@ -302,7 +303,9 @@ extern "system" fn native_decrypt_string(
     let mut masked_key = env.convert_byte_array(&masked_key).unwrap_or_default();
     let mut nonce = env.convert_byte_array(&nonce).unwrap_or_default();
     let payload = env.convert_byte_array(&payload).unwrap_or_default();
-    let result = decrypt_masked_vault_entry(&masked_key, &nonce, &payload, id, salt);
+    let result = guard::no_panic("a string", || {
+        decrypt_masked_vault_entry(&masked_key, &nonce, &payload, id, salt)
+    });
     crate::wipe::wipe_bytes(&mut masked_key);
     crate::wipe::wipe_bytes(&mut nonce);
     match result {
@@ -330,8 +333,9 @@ extern "system" fn native_decrypt_bound_string(
     let bind_table = env.convert_byte_array(&bind_table).unwrap_or_default();
     let mut nonce = env.convert_byte_array(&nonce).unwrap_or_default();
     let payload = env.convert_byte_array(&payload).unwrap_or_default();
-    let result =
-        decrypt_bound_vault_entry(&bind_table, &nonce, &payload, id, salt, native_mode != 0);
+    let result = guard::no_panic("a string", || {
+        decrypt_bound_vault_entry(&bind_table, &nonce, &payload, id, salt, native_mode != 0)
+    });
     crate::wipe::wipe_bytes(&mut nonce);
     match result {
         Ok(text) => env
@@ -394,15 +398,17 @@ extern "system" fn native_decrypt_asset(
     let bind_table = env.convert_byte_array(&bind_table).unwrap_or_default();
     let mut vault_key = env.convert_byte_array(&vault_key).unwrap_or_default();
     let mut vault_nonce = env.convert_byte_array(&vault_nonce).unwrap_or_default();
-    let result = decrypt_asset(
-        &blob,
-        &path,
-        &bind_table,
-        &vault_key,
-        &vault_nonce,
-        native_mode != 0,
-        signature_bound != 0,
-    );
+    let result = guard::no_panic("an asset", || {
+        decrypt_asset(
+            &blob,
+            &path,
+            &bind_table,
+            &vault_key,
+            &vault_nonce,
+            native_mode != 0,
+            signature_bound != 0,
+        )
+    });
     crate::wipe::wipe_bytes(&mut vault_key);
     crate::wipe::wipe_bytes(&mut vault_nonce);
     match result {
@@ -432,7 +438,9 @@ extern "system" fn native_decrypt_class_payload(
     let blob = env.convert_byte_array(&blob).unwrap_or_default();
     let mut key = env.convert_byte_array(&key).unwrap_or_default();
     let bind_table = env.convert_byte_array(&bind_table).unwrap_or_default();
-    let result = decrypt_class_payload(&blob, &key, &bind_table, signature_bound != 0);
+    let result = guard::no_panic("the class payload", || {
+        decrypt_class_payload(&blob, &key, &bind_table, signature_bound != 0)
+    });
     crate::wipe::wipe_bytes(&mut key);
     match result {
         Ok(mut plain) => {
@@ -485,6 +493,11 @@ fn vm_fail(env: &mut JNIEnv, err: vm::ExecError) {
         }
         vm::ExecError::Thrown => {}
         vm::ExecError::State(message) => {
+            // An exception left pending by the call that failed would make this throw abort
+            // the process: the state error replaces it.
+            if env.exception_check().unwrap_or(false) {
+                let _ = env.exception_clear();
+            }
             let _ = env.throw_new("java/lang/IllegalStateException", message);
         }
     }
