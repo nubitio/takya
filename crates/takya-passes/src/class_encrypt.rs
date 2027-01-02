@@ -8,9 +8,10 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 use takya_dex::{
-    ClassData, ClassDef, CodeItem, DexFile, EncodedField, EncodedMethod, IndexKind, IndexMaps,
-    NO_INDEX, opcode_info, remap_annotations_directory, remap_debug_info, remap_encoded_value,
-    remap_instruction_indices, verify_dex, walk_instructions, write_dex,
+    ClassData, ClassDef, CodeItem, DebugOp, DexFile, EncodedAnnotation, EncodedField,
+    EncodedMethod, EncodedValue, IndexKind, IndexMaps, NO_INDEX, opcode_info,
+    remap_annotations_directory, remap_debug_info, remap_encoded_value, remap_instruction_indices,
+    verify_dex, walk_instructions, write_dex,
 };
 use takya_mapping::descriptor_to_dotted;
 
@@ -519,22 +520,256 @@ fn build_payload_dex(containers: &[Vec<DexFile>], selected: &BTreeSet<String>) -
             if local.is_empty() {
                 continue;
             }
-            match dest.as_mut() {
-                None => {
-                    let mut filtered = dex.clone();
-                    filtered.classes = local;
-                    dest = Some(filtered);
+            let used = Used::by(dex, &local)?;
+            let target = match dest.as_mut() {
+                // Call sites and method handles name ids by position: with one in use the
+                // tables stay whole, as they are in the app.
+                None if used.dynamic => {
+                    let mut whole = dex.clone();
+                    whole.classes = local;
+                    dest = Some(whole);
+                    continue;
                 }
-                Some(target) => {
-                    for class in &local {
-                        copy_class(target, dex, class)?;
-                    }
-                }
+                None => dest.insert(empty_like(dex)),
+                Some(target) => target,
+            };
+            let maps = build_maps(target, dex, &used)?;
+            for class in &local {
+                copy_class(target, class, &maps)?;
             }
         }
     }
     dest.ok_or_else(|| PassError::Message("class encryption produced an empty payload".into()))
 }
+
+/// A DEX of the same version as `dex` with nothing in it.
+fn empty_like(dex: &DexFile) -> DexFile {
+    let mut empty = dex.clone();
+    empty.strings.clear();
+    empty.types.clear();
+    empty.protos.clear();
+    empty.fields.clear();
+    empty.methods.clear();
+    empty.classes.clear();
+    empty.call_sites.clear();
+    empty.method_handles.clear();
+    empty.hiddenapi = None;
+    empty
+}
+
+/// The ids of a DEX that a set of its classes names, directly or through another id. The
+/// payload carries these and no more: the rest of the app's tables would only add weight and
+/// hand whoever decrypts it the names of the whole app.
+#[derive(Default)]
+struct Used {
+    strings: BTreeSet<u32>,
+    types: BTreeSet<u32>,
+    protos: BTreeSet<u32>,
+    fields: BTreeSet<u32>,
+    methods: BTreeSet<u32>,
+    /// A call site or a method handle is in use.
+    dynamic: bool,
+}
+
+impl Used {
+    fn by(dex: &DexFile, classes: &[ClassDef]) -> Result<Self> {
+        let mut used = Self::default();
+        for class in classes {
+            used.class(class)?;
+        }
+        if used.dynamic {
+            // Not followed: every id stays.
+            used.strings = (0..dex.strings.len() as u32).collect();
+            used.types = (0..dex.types.len() as u32).collect();
+            used.protos = (0..dex.protos.len() as u32).collect();
+            used.fields = (0..dex.fields.len() as u32).collect();
+            used.methods = (0..dex.methods.len() as u32).collect();
+            return Ok(used);
+        }
+        let missing = |table: &str| PassError::Message(format!("payload names a missing {table}"));
+        for index in &used.methods {
+            let method = dex
+                .methods
+                .get(*index as usize)
+                .ok_or_else(|| missing("method id"))?;
+            used.types.insert(u32::from(method.class_idx));
+            used.protos.insert(u32::from(method.proto_idx));
+            used.strings.insert(method.name_idx);
+        }
+        for index in &used.fields {
+            let field = dex
+                .fields
+                .get(*index as usize)
+                .ok_or_else(|| missing("field id"))?;
+            used.types.insert(u32::from(field.class_idx));
+            used.types.insert(u32::from(field.type_idx));
+            used.strings.insert(field.name_idx);
+        }
+        for index in &used.protos {
+            let proto = dex
+                .protos
+                .get(*index as usize)
+                .ok_or_else(|| missing("proto id"))?;
+            used.strings.insert(proto.shorty_idx);
+            used.types.insert(proto.return_type_idx);
+            used.types
+                .extend(proto.parameters.iter().map(|p| u32::from(*p)));
+        }
+        for index in &used.types {
+            used.strings.insert(
+                *dex.types
+                    .get(*index as usize)
+                    .ok_or_else(|| missing("type id"))?,
+            );
+        }
+        Ok(used)
+    }
+
+    fn class(&mut self, class: &ClassDef) -> Result<()> {
+        self.types.insert(class.class_idx);
+        if class.superclass_idx != NO_INDEX {
+            self.types.insert(class.superclass_idx);
+        }
+        self.types
+            .extend(class.interfaces.iter().map(|i| u32::from(*i)));
+        if class.source_file_idx != NO_INDEX {
+            self.strings.insert(class.source_file_idx);
+        }
+        if let Some(dir) = &class.annotations {
+            for item in &dir.class_annotations {
+                self.annotation(&item.annotation);
+            }
+            for field in &dir.fields {
+                self.fields.insert(field.field_idx);
+                for item in &field.annotations {
+                    self.annotation(&item.annotation);
+                }
+            }
+            for method in &dir.methods {
+                self.methods.insert(method.method_idx);
+                for item in &method.annotations {
+                    self.annotation(&item.annotation);
+                }
+            }
+            for parameter in &dir.parameters {
+                self.methods.insert(parameter.method_idx);
+                for item in parameter.parameter_annotations.iter().flatten() {
+                    self.annotation(&item.annotation);
+                }
+            }
+        }
+        for value in class.static_values.iter().flatten() {
+            self.value(value);
+        }
+        let Some(data) = &class.class_data else {
+            return Ok(());
+        };
+        for field in data.static_fields.iter().chain(&data.instance_fields) {
+            self.fields.insert(field.field_idx);
+        }
+        for method in data.direct_methods.iter().chain(&data.virtual_methods) {
+            self.methods.insert(method.method_idx);
+            if let Some(code) = &method.code {
+                self.code(code)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn code(&mut self, code: &CodeItem) -> Result<()> {
+        for insn in walk_instructions(&code.insns)? {
+            let Some(index) = insn.index else {
+                continue;
+            };
+            match opcode_info(insn.opcode).index {
+                IndexKind::None => {}
+                IndexKind::String => {
+                    self.strings.insert(index);
+                }
+                IndexKind::Type => {
+                    self.types.insert(index);
+                }
+                IndexKind::Field => {
+                    self.fields.insert(index);
+                }
+                IndexKind::Method => {
+                    self.methods.insert(index);
+                    self.protos.extend(insn.proto_index);
+                }
+                IndexKind::Proto => {
+                    self.protos.insert(index);
+                }
+                IndexKind::CallSite | IndexKind::MethodHandle => self.dynamic = true,
+            }
+        }
+        if let Some(debug) = &code.debug_info {
+            self.strings.extend(debug.parameter_names.iter().flatten());
+            for op in &debug.ops {
+                match op {
+                    DebugOp::StartLocal {
+                        name_idx, type_idx, ..
+                    } => {
+                        self.strings.extend(name_idx);
+                        self.types.extend(type_idx);
+                    }
+                    DebugOp::StartLocalExtended {
+                        name_idx,
+                        type_idx,
+                        sig_idx,
+                        ..
+                    } => {
+                        self.strings.extend(name_idx);
+                        self.types.extend(type_idx);
+                        self.strings.extend(sig_idx);
+                    }
+                    DebugOp::SetFile(file) => self.strings.extend(file),
+                    _ => {}
+                }
+            }
+        }
+        for handler in &code.handlers {
+            self.types.extend(handler.typed.iter().map(|(ty, _)| *ty));
+        }
+        Ok(())
+    }
+
+    fn annotation(&mut self, annotation: &EncodedAnnotation) {
+        self.types.insert(annotation.type_idx);
+        for (name, value) in &annotation.elements {
+            self.strings.insert(*name);
+            self.value(value);
+        }
+    }
+
+    /// The same reading of each value as `remap_encoded_value`, which rewrites them.
+    fn value(&mut self, value: &EncodedValue) {
+        match value {
+            EncodedValue::String(index) | EncodedValue::Enum(index) => {
+                self.strings.insert(*index);
+            }
+            EncodedValue::Type(index) => {
+                self.types.insert(*index);
+            }
+            EncodedValue::Field(index) => {
+                self.fields.insert(*index);
+            }
+            EncodedValue::Method(index) => {
+                self.methods.insert(*index);
+            }
+            EncodedValue::MethodType(index) => {
+                self.protos.insert(*index);
+            }
+            EncodedValue::MethodHandle(_) => self.dynamic = true,
+            EncodedValue::Array(values) => values.iter().for_each(|v| self.value(v)),
+            EncodedValue::Annotation(annotation) => self.annotation(annotation),
+            _ => {}
+        }
+    }
+}
+
+/// In a map, the place of an id the payload does not carry. Past every table, so a reference
+/// the search for used ids missed fails when the payload is written or verified.
+const UNUSED: u32 = u32::MAX;
 
 struct OwnedMaps {
     strings: Vec<u32>,
@@ -546,74 +781,71 @@ struct OwnedMaps {
     method_handles: Vec<u32>,
 }
 
-fn build_maps(dst: &mut DexFile, src: &DexFile) -> Result<OwnedMaps> {
-    let mut strings = Vec::with_capacity(src.strings.len());
-    for s in &src.strings {
-        strings.push(dst.intern_string(&s.to_string_lossy()));
-    }
-    let mut types = Vec::with_capacity(src.types.len());
-    for i in 0..src.types.len() {
-        let desc = src
-            .type_descriptor(i as u32)
-            .ok_or_else(|| PassError::Message("bad type id while merging payload".into()))?;
-        types.push(dst.intern_type(&desc));
-    }
-    let mut protos = Vec::with_capacity(src.protos.len());
-    for proto in &src.protos {
-        let ret = src
-            .type_descriptor(proto.return_type_idx)
-            .ok_or_else(|| PassError::Message("bad proto return".into()))?;
-        let params: Result<Vec<String>> = proto
+/// Where the ids of `src` that `used` names are in `dst`, interning them there. An id that is not
+/// used has no place: [`UNUSED`].
+fn build_maps(dst: &mut DexFile, src: &DexFile, used: &Used) -> Result<OwnedMaps> {
+    let bad = |what: &str| PassError::Message(format!("bad {what} while merging payload"));
+    let descriptor = |index: u32, what: &str| src.type_descriptor(index).ok_or_else(|| bad(what));
+    let signature = |proto: &takya_dex::ProtoId| -> Result<(String, Vec<String>)> {
+        let parameters = proto
             .parameters
             .iter()
-            .map(|p| {
-                src.type_descriptor(u32::from(*p))
-                    .ok_or_else(|| PassError::Message("bad proto param".into()))
-            })
-            .collect();
-        let params = params?;
-        let param_refs: Vec<&str> = params.iter().map(String::as_str).collect();
-        protos.push(u32::from(dst.intern_proto(&ret, &param_refs)));
+            .map(|p| descriptor(u32::from(*p), "proto param"))
+            .collect::<Result<Vec<_>>>()?;
+        Ok((
+            descriptor(proto.return_type_idx, "proto return")?,
+            parameters,
+        ))
+    };
+    let mut strings = vec![UNUSED; src.strings.len()];
+    for index in &used.strings {
+        let text = src.string_lossy(*index).ok_or_else(|| bad("string id"))?;
+        strings[*index as usize] = dst.intern_string(&text);
     }
-    let mut fields = Vec::with_capacity(src.fields.len());
-    for field in &src.fields {
-        let class = src
-            .type_descriptor(u32::from(field.class_idx))
-            .ok_or_else(|| PassError::Message("bad field class".into()))?;
-        let ty = src
-            .type_descriptor(u32::from(field.type_idx))
-            .ok_or_else(|| PassError::Message("bad field type".into()))?;
-        let name = src
-            .string_lossy(field.name_idx)
-            .ok_or_else(|| PassError::Message("bad field name".into()))?;
-        fields.push(dst.intern_field(&class, &name, &ty));
+    let mut types = vec![UNUSED; src.types.len()];
+    for index in &used.types {
+        types[*index as usize] = dst.intern_type(&descriptor(*index, "type id")?);
     }
-    let mut methods = Vec::with_capacity(src.methods.len());
-    for method in &src.methods {
-        let class = src
-            .type_descriptor(u32::from(method.class_idx))
-            .ok_or_else(|| PassError::Message("bad method class".into()))?;
-        let name = src
-            .string_lossy(method.name_idx)
-            .ok_or_else(|| PassError::Message("bad method name".into()))?;
+    let mut protos = vec![UNUSED; src.protos.len()];
+    for index in &used.protos {
         let proto = src
             .protos
-            .get(method.proto_idx as usize)
-            .ok_or_else(|| PassError::Message("bad method proto".into()))?;
-        let ret = src
-            .type_descriptor(proto.return_type_idx)
-            .ok_or_else(|| PassError::Message("bad method return".into()))?;
-        let params: Result<Vec<String>> = proto
-            .parameters
-            .iter()
-            .map(|p| {
-                src.type_descriptor(u32::from(*p))
-                    .ok_or_else(|| PassError::Message("bad method param".into()))
-            })
-            .collect();
-        let params = params?;
-        let param_refs: Vec<&str> = params.iter().map(String::as_str).collect();
-        methods.push(dst.intern_method(&class, &name, &ret, &param_refs));
+            .get(*index as usize)
+            .ok_or_else(|| bad("proto id"))?;
+        let (ret, parameters) = signature(proto)?;
+        let parameters: Vec<&str> = parameters.iter().map(String::as_str).collect();
+        protos[*index as usize] = u32::from(dst.intern_proto(&ret, &parameters));
+    }
+    let mut fields = vec![UNUSED; src.fields.len()];
+    for index in &used.fields {
+        let field = src
+            .fields
+            .get(*index as usize)
+            .ok_or_else(|| bad("field id"))?;
+        let class = descriptor(u32::from(field.class_idx), "field class")?;
+        let ty = descriptor(u32::from(field.type_idx), "field type")?;
+        let name = src
+            .string_lossy(field.name_idx)
+            .ok_or_else(|| bad("field name"))?;
+        fields[*index as usize] = dst.intern_field(&class, &name, &ty);
+    }
+    let mut methods = vec![UNUSED; src.methods.len()];
+    for index in &used.methods {
+        let method = src
+            .methods
+            .get(*index as usize)
+            .ok_or_else(|| bad("method id"))?;
+        let class = descriptor(u32::from(method.class_idx), "method class")?;
+        let name = src
+            .string_lossy(method.name_idx)
+            .ok_or_else(|| bad("method name"))?;
+        let proto = src
+            .protos
+            .get(usize::from(method.proto_idx))
+            .ok_or_else(|| bad("method proto"))?;
+        let (ret, parameters) = signature(proto)?;
+        let parameters: Vec<&str> = parameters.iter().map(String::as_str).collect();
+        methods[*index as usize] = dst.intern_method(&class, &name, &ret, &parameters);
     }
     Ok(OwnedMaps {
         strings,
@@ -626,8 +858,7 @@ fn build_maps(dst: &mut DexFile, src: &DexFile) -> Result<OwnedMaps> {
     })
 }
 
-fn copy_class(dst: &mut DexFile, src: &DexFile, class: &ClassDef) -> Result<()> {
-    let maps = build_maps(dst, src)?;
+fn copy_class(dst: &mut DexFile, class: &ClassDef, maps: &OwnedMaps) -> Result<()> {
     let mut copied = class.clone();
     copied.class_idx = map_u32(&maps.types, class.class_idx)?;
     if class.superclass_idx != NO_INDEX {
@@ -666,7 +897,7 @@ fn copy_class(dst: &mut DexFile, src: &DexFile, class: &ClassDef) -> Result<()> 
         }
     }
     if let Some(data) = &mut copied.class_data {
-        remap_class_data(data, &maps)?;
+        remap_class_data(data, maps)?;
     }
     dst.classes.push(copied);
     Ok(())
@@ -718,7 +949,8 @@ fn remap_code(code: &mut CodeItem, maps: &OwnedMaps) -> Result<()> {
 fn map_u32(map: &[u32], idx: u32) -> Result<u32> {
     map.get(idx as usize)
         .copied()
-        .ok_or_else(|| PassError::Message(format!("payload remap index {idx} out of range")))
+        .filter(|new| *new != UNUSED)
+        .ok_or_else(|| PassError::Message(format!("payload remap index {idx} has no place")))
 }
 
 fn stub_selected(dex: &mut DexFile, selected: &BTreeSet<String>) -> Result<()> {

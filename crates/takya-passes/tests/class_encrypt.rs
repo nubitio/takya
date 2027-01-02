@@ -1,4 +1,7 @@
-use takya_dex::{parse_dex, verify_dex, write_dex};
+mod common;
+
+use common::named_code;
+use takya_dex::{DexFile, parse_dex, verify_dex, write_dex};
 use takya_mapping::TakyaReport;
 use takya_passes::{
     PassConfig, class_payload_key, decrypt_class_payload, encrypt_class_payload, protect_dex,
@@ -54,6 +57,47 @@ fn encrypts_unreferenced_helper_and_roundtrips_payload() {
         app.class_by_descriptor("Lio/nubit/takya/runtime/TakyaClassVault;")
             .is_some()
     );
+}
+
+#[test]
+fn the_payload_carries_only_what_its_class_names() {
+    let bytes = takya_dex::build_stage1_dex().unwrap();
+    let original = parse_dex(&bytes).unwrap();
+    let mut report = TakyaReport::new();
+    protect_dex(
+        &bytes,
+        "classes.dex",
+        None,
+        &helper_only_config(),
+        &mut report,
+    )
+    .unwrap();
+    let master = takya_passes::derive_key(Some(b"class-enc")).unwrap();
+    let plain = decrypt_class_payload(
+        &class_payload_key(&master),
+        &report.class_encryption_payload,
+    )
+    .unwrap();
+    let payload = parse_dex(&plain).unwrap();
+
+    let helper = "Ltakya/fixtures/Helper;";
+    assert_eq!(named_code(&payload, helper), named_code(&original, helper));
+    assert_eq!(payload.classes.len(), 1);
+    let texts = |dex: &DexFile| -> Vec<String> {
+        dex.strings.iter().map(|s| s.to_string_lossy()).collect()
+    };
+    assert_eq!(
+        texts(&payload),
+        [
+            "<init>",
+            "Ljava/lang/Object;",
+            "Ltakya/fixtures/Helper;",
+            "Stage1.java",
+            "V"
+        ],
+        "the names of the rest of the app stay out of the payload"
+    );
+    assert!(payload.methods.len() < original.methods.len());
 }
 
 #[test]
